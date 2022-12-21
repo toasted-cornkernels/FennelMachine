@@ -326,12 +326,12 @@
        [{:mods [:alt]
          :key :space
          :action "lib.modal:activate-modal"}
-        {:mods [:alt]
-         :key :n
-         :action "apps:next-app"}
-        {:mods [:alt]
-         :key :p
-         :action "apps:prev-app"}
+        ;; {:mods [:alt]
+        ;;  :key :n
+        ;;  :action "apps:next-app"}
+        ;; {:mods [:alt]
+        ;;  :key :p
+        ;;  :action "apps:prev-app"}
         {:mods [:cmd :ctrl]
          :key "`"
          :action hs.toggleConsole}
@@ -385,16 +385,6 @@
         :launch "emacs:maximize"
         :items []
         :keys []})
-
-(local grammarly-config
-       {:key "Grammarly"
-        :items (concat
-                menu-items
-                [{:mods [:ctrl]
-                  :key :c
-                  :title "Return to Emacs"
-                  :action "grammarly:back-to-emacs"}])
-        :keys ""})
 
 (local hammerspoon-config
        {:key "Hammerspoon"
@@ -461,7 +451,6 @@
         chrome-config
         firefox-config
         emacs-config
-        grammarly-config
         hammerspoon-config
         slack-config])
 
@@ -475,6 +464,8 @@
         :hyper {:key :F18}
         :modules {:windows {:center-ratio "80:50"}}})
 
+(local repl (require :repl))
+(repl.run (repl.start))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports
