@@ -88,6 +88,8 @@ TITLE is a title of the window (the caller is responsible to set that right)"
     (unless (bound-and-true-p global-edit-with-emacs-mode)
       (global-edit-with-emacs-mode 1))
     (with-current-buffer buffer
+      (put 'spacehammer--caller-pid 'permanent-local t)
+      (setq-local spacehammer--caller-pid pid)
       (delete-region (point-min) (point-max))
       (clipboard-yank)
       (deactivate-mark)
@@ -112,31 +114,39 @@ TITLE is a title of the window (the caller is responsible to set that right)"
 (defvar systemwide-edit-previous-app-pid nil
   "Last app that invokes `spacehammer/edit-with-emacs'.")
 
+(defvar spacehammer--caller-pid nil
+  "Buffer-local process ID of the app that invoked the edit buffer.")
+
 (defun spacehammer/finish-edit-with-emacs ()
   (interactive)
-  (run-hook-with-args
-   'spacehammer/before-finish-edit-with-emacs-hook
-   (buffer-name (current-buffer))
-   systemwide-edit-previous-app-pid)
+  (let ((caller-pid (or spacehammer--caller-pid
+                        systemwide-edit-previous-app-pid)))
+    (run-hook-with-args
+     'spacehammer/before-finish-edit-with-emacs-hook
+     (buffer-name (current-buffer))
+     caller-pid)
 
-  (clipboard-kill-ring-save (point-min) (point-max))
-  (kill-buffer)
-  (delete-frame)
-  (call-process (executable-find "hs") nil 0 nil "-c"
-                (concat "require(\"emacs\").switchToAppAndPasteFromClipboard (\"" systemwide-edit-previous-app-pid "\")"))
-  (setq systemwide-edit-previous-app-pid nil))
+    (clipboard-kill-ring-save (point-min) (point-max))
+    (kill-buffer)
+    (delete-frame)
+    (call-process (executable-find "hs") nil 0 nil "-c"
+                  (concat "require(\"emacs\").switchToAppAndPasteFromClipboard (\""
+                          caller-pid "\")"))
+    (setq systemwide-edit-previous-app-pid nil)))
 
 (defun spacehammer/cancel-edit-with-emacs ()
   (interactive)
-  (run-hook-with-args
-   'spacehammer/before-cancel-edit-with-emacs-hook
-   (buffer-name (current-buffer))
-   systemwide-edit-previous-app-pid)
+  (let ((caller-pid (or spacehammer--caller-pid
+                        systemwide-edit-previous-app-pid)))
+    (run-hook-with-args
+     'spacehammer/before-cancel-edit-with-emacs-hook
+     (buffer-name (current-buffer))
+     caller-pid)
 
-  (kill-buffer)
-  (delete-frame)
-  (spacehammer/switch-to-app systemwide-edit-previous-app-pid)
-  (setq systemwide-edit-previous-app-pid nil))
+    (kill-buffer)
+    (delete-frame)
+    (spacehammer/switch-to-app caller-pid)
+    (setq systemwide-edit-previous-app-pid nil)))
 
 ;;;; System-wide org capture
 (defvar systemwide-capture-previous-app-pid nil
