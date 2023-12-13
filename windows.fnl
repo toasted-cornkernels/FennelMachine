@@ -312,9 +312,11 @@
   Emacs' windmove. Prefers the frontmost of the candidates."
   (let [dir {:h :West :j :South :k :North :l :East}
         names {:h :left :j :below :k :above :l :right}
-        win (hs.window.focusedWindow)]
-    (when (not (and win (: win (.. :focusWindow (. dir arrow)) nil true true)))
-      (minibuffer.message (.. "No window " (. names arrow))))))
+        win (hs.window.frontmostWindow)]
+    (if win
+        (: hs.window.filter.defaultCurrentSpace (.. :focusWindow (. dir arrow))
+           win true true)
+        (minibuffer.message (.. "No window " (. names arrow))))))
 
 (fn jump-window-left []
   (jump-window :h))
