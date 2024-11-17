@@ -101,6 +101,8 @@
                             "get-in not found")
                     (is.ok? (same? (c.merge {:a 1} nil {:b 2}) {:a 1 :b 2})
                             :merge)
+                    (is.table-eq? (c.merge {:a 2 :c 3} {:a 1 :b 2})
+                                  {:a 1 :b 2 :c 3} :merge-overwrites)
                     (is.ok? (same? (c.merge-with #(+ $1 $2) {:a 1} {:a 2})
                                    {:a 3})
                             :merge-with)
