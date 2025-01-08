@@ -556,7 +556,10 @@
    - Set grid margins from config.fnl like {:grid {:margins [10 10]}}
    - Set the grid dimensions from config.fnl like {:grid {:size \"3x2\"}}"
   (hs.grid.setMargins (or (get-in config [:grid :margins]) [0 0]))
-  (hs.grid.setGrid (or (get-in config [:grid :size]) :3x2)))
+  (hs.grid.setGrid (or (get-in config [:grid :size]) :3x2))
+  (when-let [grid-ui (get-in config [:grid :ui])]
+            (each [key value (pairs grid-ui)]
+              (tset hs.grid.ui key value))))
 
 ;; Exports ==========================================
 ;; ==================================================
