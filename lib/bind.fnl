@@ -58,7 +58,7 @@ Ensure the correct action is referenced in config.fnl." action
   Returns a function to remove bindings.
   "
   (let [modal (hs.hotkey.modal.new [] nil)]
-    (doseq [{: key : mods : action : repeat} items]
+    (doseq [{: key : mods : action : repeat} (or items [])]
            (let [mods (or mods [])
                  action-fn (action->fn action)]
              (if repeat
