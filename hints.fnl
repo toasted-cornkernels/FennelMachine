@@ -37,6 +37,16 @@ click, e.g. Cmd to open a link in a new tab. Before the last key:
                    Chromium's) and in the focused text field
   Shift-P          park: stay in hint mode after each action, e.g. to
                    Cmd-click several files; Shift-P again leaves
+  SPC              voice: labels become numbers to say, \"12\", \"right click
+                   12\", or say what's on it, \"click Downloads\"; in Korean
+                   and Japanese too (12번 클릭, 12番をクリック). Digits
+                   typed pick a number too, RET when it's a prefix of
+                   another. SPC again, or \"stop dictation\", goes back
+                   to keys. Whisper makes out the language, but hears
+                   better told: a e k j (or \"switch to auto\",
+                   \"switch to English\", \"한국어로 전환\", \"日本語に
+                   切り替え\"...) listen for any, English, Korean or
+                   Japanese from then on
   /                switch to `search`
   TAB              switch to scroll mode (`scroll-mode`); TAB there
                    switches back
@@ -58,6 +68,7 @@ M-RET hovers.
 "
 
 (local minibuffer (require :lib.minibuffer))
+(local vh (require :lib.voice-hints))
 (local which-key (require :lib.which-key))
 (local {: ordered-windows} (require :lib.ordered-windows))
 
@@ -1180,6 +1191,8 @@ M-RET hovers.
    [nil "Any time:"]
    ["DEL" "delete a typed key, or the first pick"]
    ["x" "clear the text selection"]
+   ["SPC" (if (and state state.voice) "back to keys" "voice: say a label's number")]
+   ["a e k j" "voice: listen for any language, English, 한국어, 日本語"]
    ["/" "search by text"]
    ["TAB" "scroll mode"]
    ["?" "hide this HUD"]
@@ -1267,8 +1280,15 @@ M-RET hovers.
               :w (- w (* 2 hud-pad-x)) :h (- h (* 2 hud-pad-y))}
       : text}]))
 
+(local language-setting "hints.voice.language")
+
+(fn voice-language []
+  "The language voice hints listen for: \"auto\" for whisper to tell."
+  (or (hs.settings.get language-setting) :auto))
+
 (fn hud-title []
   (.. (if state.parked? "Hints (parked)" "Hints")
+      (if state.voice (.. " · voice, " (vh.language-label (voice-language))) "")
       (if state.action
           (.. ": " (. action-names state.action)
               (if (not state.from) ""
@@ -1340,6 +1360,7 @@ M-RET hovers.
 (fn hide-hints []
   "Leave hint, scroll or caret mode."
   (when state
+    (when state.voice ((. (require :voice) :cancel-hearing)))
     (: state.tap :stop)
     (when state.scroller
       (: state.scroller :stop))
@@ -1352,7 +1373,9 @@ M-RET hovers.
     (set state nil)))
 
 (fn label! [candidates]
-  (let [labels (make-labels (length candidates))]
+  (let [labels (if (and state state.voice)
+                   (fcollect [i 1 (length candidates)] (tostring i))
+                   (make-labels (length candidates)))]
     (each [i c (ipairs candidates)]
       (set c.label (. labels i)))))
 
@@ -1432,6 +1455,183 @@ M-RET hovers.
           (set state.from nil)
           (set state.typed "")))
     (render)))
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Voice
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; Labels become numbers, which whisper hears far better than letters, and
+;; voice.fnl's `hear' listens for one (lib/voice-hints reads it).
+
+(var listen nil)
+;; `show-voice-hints' asks for voice once the hints are up.
+(var voice-next? false)
+
+(fn pick [hint action flags]
+  "Do ACTION on HINT as if its label had been typed: the first of two picks,
+another pick while parked, or the last."
+  (let [all state.hints
+        from state.from]
+    (if (and (. pair-actions action) (not from))
+        (do (set state.from hint)
+            (set state.typed "")
+            (render)
+            (when state.voice (listen)))
+        (let [act (if (. pair-actions action)
+                      #(activate-pair from hint action flags all)
+                      #(activate-hint hint action flags))]
+          (if state.parked?
+              (let [shown state]
+                (set state.typed "")
+                (set state.action nil)
+                (set state.from nil)
+                (render)
+                (act)
+                (hs.timer.doAfter (if (= action :drag) 1 refresh-delay)
+                                  #(do (refresh shown)
+                                       (when (and (= state shown) state.voice)
+                                         (listen)))))
+              (do (hide-hints)
+                  (act)))))))
+
+(fn accept-typed [flags]
+  "RET picks the number typed, when it's also the start of others."
+  (let [hint (accumulate [found nil _ h (ipairs state.hints) &until found]
+               (when (= h.label state.typed) h))]
+    (when hint (pick hint state.action flags))))
+
+(fn say-again [text]
+  (minibuffer.message text)
+  (listen))
+
+(fn quoted [text]
+  "TEXT quoted, cut short: whisper can make up a screenful."
+  (let [n (utf8.len text)
+        cut (if (and n (> n 40)) (.. (text:sub 1 (- (utf8.offset text 41) 1)) "…") text)]
+    (.. "“" cut "”")))
+
+(fn hint-texts []
+  (icollect [_ h (ipairs state.hints)]
+    (do (when (not h.text) (set h.text (or (element-text h.element) "")))
+        h.text)))
+
+(fn heard-name [name action retry]
+  "Pick what shows NAME, or narrow the labels down to the candidates; if
+nothing does, RETRY."
+  (let [hints state.hints
+        texts (hint-texts)
+        found (icollect [_ i (ipairs (vh.match-name name texts))] (. hints i))]
+    (case (length found)
+      0 (retry)
+      1 (pick (. found 1) action {})
+      n (do (label! found)
+            (set state.hints found)
+            (set state.typed "")
+            (render)
+            (say-again (.. n " things say " (quoted name) ": say a number"))))))
+
+(fn set-voice-language [lang]
+  "Listen for LANG from now on, starting over if listening."
+  (hs.settings.set language-setting lang)
+  (minibuffer.message (.. "Voice: listening for " (vh.language-label lang)))
+  (when (and state state.voice)
+    ((. (require :voice) :cancel-hearing))
+    (render)
+    (listen)))
+
+(fn digits [s]
+  (table.concat (icollect [d (s:gmatch "%d")] d)))
+
+(fn heard [shown ear text why again ?tries ?first]
+  "What to do with TEXT, heard by EAR while SHOWN. Whisper is told to make out
+the language for itself, but a short word can come out in the wrong one, or
+spelt in English (다운로드 as \"Download\"); if nothing matches, it's heard
+AGAIN in each other language in turn. (Whisper told the names on screen makes
+them up from noise.)"
+  (when (and (= state shown) state.voice (= state.ear ear))
+    (let [tries (or ?tries
+                    (if (= (voice-language) :auto)
+                        (icollect [_ l (ipairs ((. (require :voice) :languages)))]
+                          (when (not (. {:auto true :en true} l)) l))
+                        []))
+          first (or ?first text)
+          r (vh.parse text)
+          action (if (and r r.action (not= r.action :click)) r.action state.action)
+          retry (fn [message]
+                  (if (and again (> (length tries) 0))
+                      (let [lang (table.remove tries 1)]
+                        (again lang (vh.prompt lang)
+                               #(heard shown ear $1 nil again tries first)))
+                      (say-again message)))]
+      (if why
+          (do (set state.voice nil)
+              (label! state.hints)
+              (render)
+              (when (= why :timeout) (minibuffer.message "Voice: nothing heard; back to keys")))
+          ;; Heard again, whisper told a language it isn't can make up a
+          ;; number from the prompt: a number counts only if the first
+          ;; hearing had nothing, or the same digits (\"2. 9번\" for 29).
+          (and ?tries
+               (not (and r (or r.name r.cancel r.stop
+                               (and r.number
+                                    (or (not (first:find "%S"))
+                                        (= (digits first) (tostring r.number))))))))
+          (retry (if (and first (first:find "%S"))
+                     (.. "Didn't catch that: " (quoted first))
+                     "Didn't catch that"))
+          (not r) (retry (if (and first (first:find "%S"))
+                             (.. "Didn't catch that: " (quoted first))
+                             "Didn't catch that"))
+          r.cancel (hide-hints)
+          r.language (set-voice-language r.language)
+          r.stop (do (set state.voice nil)
+                     (set state.typed "")
+                     (label! state.hints)
+                     (render)
+                     (minibuffer.message "Voice off: type a label"))
+          r.number
+          (let [label (tostring r.number)
+                hint (accumulate [found nil _ h (ipairs state.hints) &until found]
+                       (when (= h.label label) h))]
+            (if hint
+                (pick hint action {})
+                (say-again (.. "No " label " on screen"))))
+          r.name (heard-name r.name action
+                             #(retry (.. "Nothing on screen says " (quoted first))))
+          ;; An action alone, \"right click\": the number comes next.
+          (do (when (not= r.action :click) (set-action r.action))
+              (listen))))))
+
+(set listen (fn []
+  (let [shown state
+        ear {}
+        voice (require :voice)
+        lang (voice-language)
+        result (voice.hear {:hint (vh.hint (if (= lang :auto) (voice.language) lang))
+                            :language lang :prompt (vh.prompt lang)}
+                           #(heard shown ear $1 $2 $3))]
+    (set state.ear ear)
+    (when (result:match "^error:")
+      (set state.voice nil)
+      (label! state.hints)
+      (render)
+      (minibuffer.message (.. "Voice: " (result:gsub "^error: " "")))))))
+
+(fn toggle-voice []
+  "Switch the labels to numbers and listen for one, or back to keys."
+  (if state.voice
+      (do ((. (require :voice) :cancel-hearing))
+          (set state.voice nil)
+          (set state.typed "")
+          (label! state.hints)
+          (render))
+      (not ((. (require :voice) :enabled)))
+      (minibuffer.message "Voice isn't set up on this machine")
+      (do (set state.voice true)
+          (set state.typed "")
+          (label! state.hints)
+          (render)
+          (listen))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Search (Shortcat style, in the minibuffer)
@@ -1632,6 +1832,14 @@ M-RET hovers.
         (= key "/") (do (hide-hints) (search) true)
         (and plain? (= key :x))
         (do (clear-selections state.hints) true)
+        (and plain? (= key :space))
+        (do (when (not autorepeat?) (toggle-voice)) true)
+        (and state.voice key (key:match "^%d$") (not (or flags.cmd flags.ctrl flags.alt)))
+        (do (type-char key flags) true)
+        (and state.voice (= key :return))
+        (do (accept-typed flags) true)
+        (and state.voice plain? (. {:a :auto :e :en :k :ko :j :ja} key))
+        (do (set-voice-language (. {:a :auto :e :en :k :ko :j :ja} key)) true)
         (and (= key :tab) (not (or flags.cmd flags.ctrl flags.alt)))
         (do (scroll-mode) true)
         (and plain? (. hint-actions key))
@@ -1704,7 +1912,8 @@ M-RET hovers.
         ;; Web content just woken may take a moment to show up.
         (hs.timer.doAfter rescan-interval #(show-hints pick ?none true))
         (= (length candidates) 0)
-        (minibuffer.message (or ?none "No clickable elements found"))
+        (do (set voice-next? false)
+            (minibuffer.message (or ?none "No clickable elements found")))
         (do
           (label! candidates)
           (set state {:hints candidates
@@ -1719,6 +1928,9 @@ M-RET hovers.
             (set state.restack
                  (hs.timer.doAfter 0.1 #(when (= state shown) (render)))))
           (: state.tap :start)
+          (when voice-next?
+            (set voice-next? false)
+            (toggle-voice))
           (when (next info.fresh)
             (set state.rescans 0)
             (set state.fresh info.fresh)
@@ -2884,6 +3096,11 @@ M-RET hovers.
   "Label only the links, like ace-link."
   (show-hints link? "No links found"))
 
+(fn show-voice-hints []
+  "Label what can be clicked with numbers, and listen for one to be said."
+  (set voice-next? true)
+  (show-hints))
+
 (fn menu-search []
   "Choose one of the frontmost app's menu items by name and pick it, like
   M-x for menus."
@@ -2902,6 +3119,7 @@ M-RET hovers.
 
 {: show-hints
  : show-link-hints
+ : show-voice-hints
  : menu-search
  : hide-hints
  : scroll-mode
