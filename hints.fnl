@@ -1057,36 +1057,59 @@ M-RET hovers.
 
 ;; Panels that stay above the hint canvases whatever their level, such as
 ;; macOS 26's crash report alert: its frosted glass would blur the labels.
-(fn panels-above []
-  "The ids of the windows stacked above the hint canvases, once shown."
+(fn windows-above []
+  "The frames of the windows the window server keeps above the hint canvases,
+  whatever their level, such as macOS 26's crash alerts; nil until the
+  canvases are on screen."
   (let [own hs.processInfo.processID
-        above {}]
+        above []]
     (var done? false)
     (each [_ info (ipairs (or (hs.window.list true) [])) &until done?]
       (if (and (= info.kCGWindowOwnerPID own)
                (= info.kCGWindowLayer hs.canvas.windowLevels.overlay))
           (set done? true)
-          (tset above info.kCGWindowNumber true)))
-    (if done? above {})))
+          ;; The pointer and screen-wide effects are drawn above everything.
+          (when (not= info.kCGWindowOwnerName "Window Server")
+            (let [b info.kCGWindowBounds]
+              (table.insert above {:x b.X :y b.Y :w b.Width :h b.Height})))))
+    (when done? above)))
 
 (fn outside-labels [hints above]
-  "Label rects beside the panels in ABOVE for HINTS inside them: left of the
-  panel for elements in its left half, right of it otherwise, side by side
-  where they would overlap."
+  "Label rects for HINTS whose label would be drawn under a window in ABOVE,
+  so it would be hidden or blurred: beside that window instead, left of it
+  for elements in its left half, right of it otherwise, or the other side or
+  below it if that runs off the screen, side by side where they would
+  overlap."
   (let [placed {}
-        taken []]
+        taken []
+        gap 4]
+    (fn free? [rect]
+      (not (any? #(and (< (math.abs (- $.y rect.y)) rect.h)
+                       (< (math.abs (- $.x rect.x)) (math.max $.w rect.w)))
+                 taken)))
     (each [_ hint (ipairs hints)]
-      (when (and hint.panel hint.panel.id (. above hint.panel.id))
-        (let [r (label-rect hint)
-              p hint.panel.frame
-              left? (< (+ r.x (/ r.w 2)) (+ p.x (/ p.w 2)))
-              gap 4]
-          (var x (if left? (- p.x gap r.w) (+ p.x p.w gap)))
-          (while (any? #(and (= $.left? left?) (< (math.abs (- $.y r.y)) r.h)
-                             (< (math.abs (- $.x x)) (math.max $.w r.w)))
-                       taken)
-            (set x (if left? (- x r.w gap) (+ x r.w gap))))
-          (let [rect {: x :y r.y :w r.w :h r.h : left?}]
+      (let [r (label-rect hint)
+            w (accumulate [hit nil _ w (ipairs above) &until hit]
+                (when (intersection w r) w))]
+        (when w
+          (let [screen (screen-frame w)
+                fits? #(and (>= $.x screen.x)
+                            (<= (+ $.x $.w) (+ screen.x screen.w)))
+                left? (< (+ r.x (/ r.w 2)) (+ w.x (/ w.w 2)))
+                beside (fn [left?]
+                         (var rect {:x (if left? (- w.x gap r.w)
+                                           (+ w.x w.w gap))
+                                    :y r.y :w r.w :h r.h})
+                         (while (and (fits? rect) (not (free? rect)))
+                           (set rect.x (if left? (- rect.x r.w gap)
+                                           (+ rect.x r.w gap))))
+                         (when (fits? rect) rect))
+                below (fn []
+                        (var rect {:x r.x :y (+ w.y w.h gap) :w r.w :h r.h})
+                        (while (not (free? rect))
+                          (set rect.x (+ rect.x r.w gap)))
+                        rect)
+                rect (or (beside left?) (beside (not left?)) (below))]
             (table.insert taken rect)
             (tset placed hint rect)))))
     placed))
@@ -1255,7 +1278,7 @@ M-RET hovers.
 
 (fn render []
   (let [visible (visible-hints)
-        outside (outside-labels visible (or state.above {}))
+        outside (outside-labels visible (or (windows-above) []))
         label-color (or (. palette state.action)
                         (if state.parked? palette.parked palette.bg))]
     (each [_ {: canvas : frame : screen} (ipairs state.canvases)]
@@ -1692,14 +1715,9 @@ M-RET hovers.
                       :tap (hs.eventtap.new [types.keyDown] on-key)})
           (render)
           ;; The window server lists the canvases only once they are drawn.
-          (when (any? #$.panel candidates)
-            (let [shown state]
-              (set state.above-timer
-                   (hs.timer.doAfter 0.1
-                                     #(when (= state shown)
-                                        (set state.above (panels-above))
-                                        (when (next state.above)
-                                          (render)))))))
+          (let [shown state]
+            (set state.restack
+                 (hs.timer.doAfter 0.1 #(when (= state shown) (render)))))
           (: state.tap :start)
           (when (next info.fresh)
             (set state.rescans 0)

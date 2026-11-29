@@ -25,8 +25,10 @@ the emoji picker (=Cmd-Ctrl-SPC=), the frontmost app's menu bar and any open men
 status menu items and a visible Dock. Clickable text such as Calendar events is
 included. Transparent overlay windows, like the full-screen one Notification
 Center puts up while an alert is showing, only hide what they actually paint.
-Panels hidden behind other panels are skipped, and alerts macOS keeps above
-every overlay (like "App quit unexpectedly") get their labels beside them.
+Panels hidden behind other panels are skipped. Labels are always drawn on top:
+one that would fall under a window macOS keeps above every overlay (like the
+"App quit unexpectedly" alert, whose glass would blur it) goes beside that
+window instead.
 Type a label to act on it:
 
 | Key                      | Action                                                    |
