@@ -305,6 +305,7 @@
 (local jump-bindings
        [{:key :j :title "Link Hints" :action "hints:show-hints"}
         {:key :l :title "Links" :action "hints:show-link-hints"}
+        {:key :v :title "Voice Hints" :action "hints:show-voice-hints"}
         {:key :w :title "Window" :action "ace-window:select-window"}])
 
 (local repeat-bindings
