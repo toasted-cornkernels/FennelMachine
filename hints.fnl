@@ -386,16 +386,22 @@ M-RET hovers.
 
 (fn app-attribute [app name]
   "Read attribute NAME of APP's accessibility element. Some processes never
-  answer accessibility requests (e.g. WebKit content processes); they are asked
-  once with a short timeout and skipped from then on."
-  (when (not (. unresponsive-pids (: app :pid)))
-    (let [element (hs.axuielement.applicationElement app)
-          _ (pcall #(: element :setTimeout 0.1))
-          started (now)
-          value (attr element name)]
-      (when (> (- (now) started) 5e7)
-        (tset unresponsive-pids (: app :pid) true))
-      value)))
+  answer accessibility requests (e.g. WebKit content processes), and others
+  are only busy for a moment, e.g. an alert's app still starting up; a slow
+  one is skipped for a while, twice as long each time it is slow again."
+  (let [pid (: app :pid)
+        skipped (. unresponsive-pids pid)
+        clock (hs.timer.secondsSinceEpoch)]
+    (when (not (and skipped (< clock skipped.until)))
+      (let [element (hs.axuielement.applicationElement app)
+            _ (pcall #(: element :setTimeout 0.1))
+            started (now)
+            value (attr element name)
+            wait (if skipped (math.min 900 (* 2 skipped.wait)) 30)]
+        (tset unresponsive-pids pid
+              (when (> (- (now) started) 5e7)
+                {:until (+ clock wait) : wait}))
+        value))))
 
 ;; Windows of agent apps that are drawn as overlays rather than panels.
 (local skipped-panel-subroles {:AXUnknown true})
