@@ -228,8 +228,9 @@ last few seconds."
       (do (set live.pushing true)
           (set live.dirty false)
           ((. (require :emacs) :emacsclient)
-           ["-e" (.. "(when (fboundp 'voice--live) (voice--live "
-                     (elisp-string live.text) " " (elisp-string live.preview) "))")]
+           (let [f (if live.commands "voice--live-command" "voice--live")]
+             ["-e" (.. "(when (fboundp '" f ") (" f " "
+                       (elisp-string live.text) " " (elisp-string live.preview) "))")])
            (fn []
              (set live.pushing false)
              (when (and live.dirty (not live.done))
@@ -238,14 +239,17 @@ last few seconds."
 (fn live-render [rec]
   "Show what's been heard so far: the committed text with its markers carried
 out, except an unfinished marker at its end (\"question\" might become \"?\"),
-which goes with the words still pending to the preview."
+which goes with the words still pending to the preview. A spoken command
+is shown as heard."
   (let [live rec.live
         st live.stream
         raw (vs.committed-text st)
-        cut (vt.pending-marker raw)
+        cut (and (not live.commands) (vt.pending-marker raw))
         done-part (if cut (raw:sub 1 (- cut 1)) raw)
         held (if cut (raw:sub cut) "")
-        text (vt.markers (correct (vt.clean done-part) live.language))
+        text (if live.commands
+                 (vt.clean done-part)
+                 (vt.markers (correct (vt.clean done-part) live.language)))
         pending (.. held (vs.tentative-text st))
         ;; Keep the space before the pending words, if any.
         preview (.. (if (and (pending:match "^%s") (not= text "")) " " "")
@@ -257,7 +261,8 @@ which goes with the words still pending to the preview."
       (when live.emacs (push-emacs live)))))
 
 (fn live-control [rec words]
-  "Act on a spoken control at the end of what's been said since the last one."
+  "Act on a spoken control at the end of what's been said since the last one.
+Only dictation has them."
   (let [live rec.live
         st live.stream
         said (if rec.paused
@@ -265,7 +270,7 @@ which goes with the words still pending to the preview."
                  (.. (table.concat (fcollect [i (+ live.control-mark 1) (length st.committed)]
                                      (. st.committed i :text)))
                      (vs.tentative-text st)))
-        control (vt.voice-control (vt.clean said))]
+        control (and rec.on-stop (vt.voice-control (vt.clean said)))]
     (when control
       (set live.control-mark (length st.committed))
       (when (= control :resume)
@@ -371,7 +376,8 @@ HINT on how to stop (and CANCEL-HINT on how to cancel while transcribing).
 For dictation, LISTEN says how a spoken \"stop dictation\" stops it: a
 function, or \"emacs\" for voice.el's; pause and resume are handled here.
 LIVE (\"live\", or \"emacs\" to also send it to voice.el) shows the text
-as it's said. Returns \"ok\" or an error message."
+as it's said; \"commands\" sends a spoken command to voice.el as it's said,
+for its hints. Returns \"ok\" or an error message."
   (let [ffmpeg (find-ffmpeg)]
     (if (not (enabled?)) "error: voice isn't set up on this machine"
         (recording?) "error: already recording"
@@ -381,11 +387,14 @@ as it's said. Returns \"ok\" or an error message."
                        (os.date "%Y%m%d-%H%M%S") ".wav")
               on-stop (if (= listen "emacs") emacs-spoken-stop
                           (= (type listen) :function) listen)
+              commands? (= live "commands")
               rec {: path :ready? false : on-stop :ranges [] :active-from 0
-                   :listener (and on-stop (listener-endpoint))}
-              _ (when (and rec.listener (or (= live "live") (= live "emacs")))
+                   :listener (and (or on-stop commands?) (listener-endpoint))}
+              _ (when (and rec.listener
+                           (or (= live "live") (= live "emacs") commands?))
                   (set rec.live {:stream (vs.new) :language (language)
-                                 :emacs (= live "emacs") :text "" :preview ""
+                                 :emacs (or (= live "emacs") commands?)
+                                 :commands commands? :text "" :preview ""
                                  :passed-at 0 :control-mark 0}))
               task (hs.task.new ffmpeg
                                 (fn [code _ stderr]
