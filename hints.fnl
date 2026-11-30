@@ -80,6 +80,19 @@ M-RET hovers.
 (local max-visited 8000)
 (local time-budget-ns 1.5e9)
 (local max-windows 10)
+;; Keeping scans from holding up Hammerspoon (one table: a chunk can only
+;; have 200 locals).
+(local scan
+       {;; A scan this slow (ms) is logged, with where the time went.
+        :slow-ms 500
+        ;; Seconds an app gets to answer one accessibility request while
+        ;; hints scan; macOS waits 6 s by default, and Hammerspoon can't take
+        ;; keys meanwhile.
+        :ax-timeout 0.3
+        ;; The time budget (ns) of a rescan. Keys typed during a scan wait
+        ;; for it, and if it takes too long, macOS stops waiting and sends
+        ;; them on to the app.
+        :rescan-ns 4e8})
 
 ;; Hammerspoon reads hex colours as Generic RGB; see lib/which-key.fnl. Labels
 ;; take the colour of the pending action, or peach while parked; calibrated to
@@ -276,6 +289,12 @@ M-RET hovers.
       false))
 
 (fn now [] (hs.timer.absoluteTime))
+
+(fn scan.short-timeouts [on?]
+  "Make apps that are slow to answer accessibility requests time out after
+  `scan.ax-timeout`, or back to macOS's default."
+  (pcall #(: (hs.axuielement.systemWideElement) :setTimeout
+             (if on? scan.ax-timeout 0))))
 
 (local min-shown 8)
 
@@ -591,28 +610,41 @@ M-RET hovers.
           (tset fresh pid (wake app)))))
     fresh))
 
-(fn collect-candidates [?pick ?chrome?]
+(fn collect-candidates [?pick ?chrome? ?budget-ns]
   "The candidates on screen, and what the rescan needs: the pids woken for
   the first time, the pids showing web content and their web hint counts.
   ?PICK replaces `clickable?`, and leaves out the menu bar and the Dock unless
   ?CHROME? is set."
+  (scan.short-timeouts true)
   (let [acc []
-        budget {:visited 0 :deadline (+ (now) time-budget-ns) :web-pids {}}
+        budget {:visited 0 :deadline (+ (now) (or ?budget-ns time-budget-ns))
+                :web-pids {}}
         started (now)
         clip (screen-clip)
         (panels floating) (panel-roots clip)
         windows (window-roots floating)
         fresh (wake-web-content windows)]
+    (var mark (now))
+    (local timings [["setup" (- mark started)]])
+    (fn timed [what f]
+      (f)
+      (let [t (now)]
+        (table.insert timings [what (- t mark)])
+        (set mark t)))
     (each [_ root (ipairs panels)]
-      (collect-tree root.element root acc budget ?pick))
+      (timed "panels" #(collect-tree root.element root acc budget ?pick)))
     (each [_ root (ipairs windows)]
-      (collect-tree root.element root acc budget ?pick))
+      (timed (let [app (: root.window :application)] (if app (: app :name) "window"))
+             #(collect-tree root.element root acc budget ?pick)))
     (when (or (not ?pick) ?chrome?)
-      (let [(chrome hidden-bar) (chrome-roots clip)]
-        (each [_ root (ipairs chrome)]
-          (collect-tree root.element root acc budget ?pick))
-        (each [_ c (ipairs hidden-bar)]
-          (table.insert acc c))))
+      (var chrome [])
+      (timed "menu bars" #(let [(roots hidden-bar) (chrome-roots clip)]
+                            (set chrome roots)
+                            (each [_ c (ipairs hidden-bar)]
+                              (table.insert acc c))))
+      (each [_ root (ipairs chrome)]
+        (timed "menu bar items and Dock"
+               #(collect-tree root.element root acc budget ?pick))))
     (let [result (dedupe acc)
           web-hints {}]
       (when (or (>= budget.visited max-visited) (>= (now) budget.deadline))
@@ -622,8 +654,19 @@ M-RET hovers.
         (when (and c.web? c.window)
           (let [pid (: c.window :pid)]
             (tset web-hints pid (+ 1 (or (. web-hints pid) 0))))))
-      (log.df "%d hints from %d elements in %.0f ms" (length result)
-              budget.visited (/ (- (now) started) 1e6))
+      (let [ms (/ (- (now) started) 1e6)
+            ;; Where the time went, slowest first, summed by what was walked.
+            by {}
+            _ (each [_ [what ns] (ipairs timings)]
+                (tset by what (+ (or (. by what) 0) ns)))
+            parts (icollect [what ns (pairs by)] [what ns])]
+        (table.sort parts #(> (. $1 2) (. $2 2)))
+        ((if (> ms scan.slow-ms) log.wf log.df)
+         "%d hints from %d elements in %.0f ms (%s)" (length result) budget.visited ms
+         (table.concat (icollect [i [what ns] (ipairs parts)]
+                         (when (<= i 4) (string.format "%s %.0f" what (/ ns 1e6))))
+                       ", ")))
+      (scan.short-timeouts false)
       (values result {: fresh :web-pids budget.web-pids : web-hints}))))
 
 
@@ -1368,6 +1411,8 @@ M-RET hovers.
       (: state.rescanner :stop))
     (when state.follower
       (: state.follower :stop))
+    (when state.guard
+      (: state.guard :stop))
     (each [_ {: canvas} (ipairs state.canvases)]
       (: canvas :delete))
     (set state nil)))
@@ -1871,7 +1916,8 @@ them up from noise.)"
         (do (hide-hints) false))))
 
 (local rescan-interval 0.25)
-(local rescan-limit 20)
+;; Seconds to keep rescanning for web content after the hints show up.
+(local rescan-seconds 5)
 
 (fn settled? [fresh info previous]
   "Whether every newly woken app that may still be building web content has
@@ -1882,24 +1928,53 @@ them up from noise.)"
           (and (> n 0) (= n (or (. previous pid) 0))))
         true)))
 
-(fn rescan []
+(fn scan.rescanning? [shown]
+  "Whether SHOWN is still up, with nothing typed, labelling what to click."
+  (and (= state shown) (= shown.typed "") (= (hint-set shown.action) :click)))
+
+(fn rescan [shown]
   "Pick up web content that appears after the first walk woke it. Each app
   that was just woken and shows web content is rescanned until its web hints
-  reach a fixpoint (some appeared and the next scan found the same); rescans
-  also stop once a label is being typed, or when the time is up."
-  (set state.rescans (+ state.rescans 1))
-  (let [(candidates info) (collect-candidates state.pick)
-        previous state.web-hints]
-    (each [pid asked? (pairs info.fresh)]
-      (tset state.fresh pid asked?))
-    (set state.web-hints info.web-hints)
-    (when (> (length candidates) (length state.hints))
-      (label! candidates)
-      (set state.hints candidates)
-      (render))
-    (when (or (settled? state.fresh info previous)
-              (>= state.rescans rescan-limit))
-      (: state.rescanner :stop))))
+  reach a fixpoint (some appeared and the next scan found the same). Returns
+  whether to scan again."
+  (set shown.rescans (+ (or shown.rescans 0) 1))
+  (let [(candidates info) (collect-candidates shown.pick nil scan.rescan-ns)
+        previous shown.web-hints]
+    (when (scan.rescanning? shown)
+      (each [pid asked? (pairs info.fresh)]
+        (tset shown.fresh pid asked?))
+      (set shown.web-hints info.web-hints)
+      (when (> (length candidates) (length shown.hints))
+        (label! candidates)
+        (set shown.hints candidates)
+        (render))
+      (not (settled? shown.fresh info previous)))))
+
+(fn rescan-later [shown started delay]
+  "Rescan SHOWN after DELAY, and again until it settles, a label is being
+  typed, or RESCAN-SECONDS since STARTED are up. The next scan waits at least
+  as long as the last one took, so Hammerspoon is free for keys half the time."
+  (set shown.rescanner
+       (hs.timer.doAfter
+        delay
+        #(when (scan.rescanning? shown)
+           (let [t (now)
+                 again? (rescan shown)
+                 took (/ (- (now) t) 1e9)]
+             (if (not again?)
+                 (log.df "Rescanned %d times" shown.rescans)
+                 (< (/ (- (now) started) 1e9) rescan-seconds)
+                 (rescan-later shown started (math.max rescan-interval took))
+                 (log.wf "Web content still changing after %d rescans: stopped"
+                         shown.rescans)))))))
+
+(fn scan.secure? []
+  "Whether a password field (or an app such as a terminal) has turned secure
+  keyboard entry on, saying so: keys then go only to the app, never to hints."
+  (when (hs.eventtap.isSecureInputEnabled)
+    (minibuffer.message
+     "Secure keyboard entry is on (a password field?): hints can't read keys")
+    true))
 
 (fn show-hints [?pick ?none ?retried]
   "Label every clickable element on screen and wait for a label to be typed.
@@ -1907,8 +1982,11 @@ them up from noise.)"
   when nothing is found."
   (hide-hints)
   (let [pick (when (= (type ?pick) :function) ?pick)
-        (candidates info) (collect-candidates pick)]
-    (if (and (= (length candidates) 0) (next info.fresh) (not ?retried))
+        secure? (scan.secure?)
+        (candidates info) (if secure? [] (collect-candidates pick))]
+    (if secure?
+        (set voice-next? false)
+        (and (= (length candidates) 0) (next info.fresh) (not ?retried))
         ;; Web content just woken may take a moment to show up.
         (hs.timer.doAfter rescan-interval #(show-hints pick ?none true))
         (= (length candidates) 0)
@@ -1921,26 +1999,24 @@ them up from noise.)"
                       :typed ""
                       :canvases (make-canvases)
                       :hud-screen (: (hs.screen.mainScreen) :id)
-                      :tap (hs.eventtap.new [types.keyDown] on-key)})
+                      :tap (hs.eventtap.new [types.keyDown] on-key)
+                      ;; Leave once keys stop reaching the hints.
+                      :guard (hs.timer.doEvery 0.5 #(when (and state (scan.secure?))
+                                                      (hide-hints)))})
+          ;; Taking keys first: Esc must close the labels whatever happens.
+          (: state.tap :start)
           (render)
           ;; The window server lists the canvases only once they are drawn.
           (let [shown state]
             (set state.restack
                  (hs.timer.doAfter 0.1 #(when (= state shown) (render)))))
-          (: state.tap :start)
           (when voice-next?
             (set voice-next? false)
             (toggle-voice))
           (when (next info.fresh)
-            (set state.rescans 0)
             (set state.fresh info.fresh)
             (set state.web-hints info.web-hints)
-            (set state.rescanner
-                 (hs.timer.doEvery rescan-interval
-                                   #(when (and state (= state.typed "")
-                                               (= (hint-set state.action)
-                                                  :click))
-                                      (rescan)))))))))
+            (rescan-later state (now) rescan-interval))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
