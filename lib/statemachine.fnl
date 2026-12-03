@@ -31,10 +31,10 @@ Additionally, we provide a helper function `effect-handler`, which is a
 higher-order function that returns a function suitable to be provided to
 subscribe. It takes a map of EFFECTs to handler functions. These handler
 functions should return their own cleanup. The effect-handler will automatically
-call this cleanup function after the next transition. For example, if you want
-to bind keys when a certain effect is kicked off, write a function that binds
-the keys and returns an unbind function. The unbind function will be called on
-the next transition.
+call this cleanup function after the next transition that has an effect.
+Transitions without an effect leave the current cleanup in place. For example,
+if you bind keys for an effect, their unbind function will stay installed until
+the next transition that has a different effect.
 "
 
 (require-macros :lib.clojure)
@@ -100,13 +100,15 @@ the next transition.
   (let [cleanup-ref (atom nil)]
     ;; Return a subscriber function
     (fn [{: prev-state : next-state : action : effect : extra}]
-      ;; Whenever a transition occurs, call the cleanup function, if set
-      (let [cleanup (deref cleanup-ref)]
-        (when (fn? cleanup) (cleanup)))
-      ;; Get a new cleanup function or nil and update cleanup-ref atom
-      (reset! cleanup-ref
-              (let [f (. effect-map effect)]
-                (when (fn? f) (f next-state extra)))))))
+      ;; A transition without an effect, such as restarting a timeout, must
+      ;; leave the current effect and its cleanup installed.
+      (when effect
+        (let [cleanup (deref cleanup-ref)]
+          (when (fn? cleanup) (cleanup)))
+        ;; Get a new cleanup function or nil and update cleanup-ref atom
+        (reset! cleanup-ref
+                (let [f (. effect-map effect)]
+                  (when (fn? f) (f next-state extra))))))))
 
 (fn create-machine [template]
   (let [fsm {:state (atom {:current-state template.state.current-state
