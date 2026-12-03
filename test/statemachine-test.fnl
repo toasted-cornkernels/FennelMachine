@@ -117,3 +117,36 @@
                     (fsm.send :toggle)
                     (is.eq? (atom.deref effect-state) :cleaned
                             "Cleanup function should have been called"))))))
+
+(describe "State Machine effect cleanup"
+          (fn []
+            (it "Survives transitions without an effect"
+                (fn []
+                  (let [fsm (statemachine.new {:state {:current-state :closed
+                                                       :context {}}
+                                               :states {:closed {:toggle (fn [state
+                                                                              action
+                                                                              extra]
+                                                                           {:state {:current-state :opened
+                                                                                    :context {}}
+                                                                            :effect :opening})
+                                                                 :noop (fn [state
+                                                                            action
+                                                                            extra]
+                                                                         {: state})}
+                                                        :opened {:noop (fn [state
+                                                                            action
+                                                                            extra]
+                                                                         {: state})}}})
+                        effect-state (atom.new :unused)
+                        effect-handler (statemachine.effect-handler {:opening (fn []
+                                                                                (atom.reset! effect-state
+                                                                                             :opened)
+                                                                                (fn []
+                                                                                  (atom.reset! effect-state
+                                                                                               :cleaned)))})]
+                    (fsm.subscribe effect-handler)
+                    (fsm.send :toggle)
+                    (fsm.send :noop)
+                    (is.eq? (atom.deref effect-state) :opened
+                            "No-effect transition cleaned up the active effect"))))))
