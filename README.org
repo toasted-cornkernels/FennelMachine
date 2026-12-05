@@ -11,10 +11,10 @@ mode commands, capture, "Open in Emacs") uses =emacsclient=, so Emacs must be ru
 its server; ELispMachine's =init.el= starts it. If it isn't, those keys say
 "Emacs isn't running its server: M-x server-start" in the echo area.
 
-** Keyboard hints and scrolling (=Cmd-Shift-SPC=, then =TAB=)
+** Keyboard hints and scrolling (=Opt-SPC=, then =TAB=)
 
 =hints.fnl= is a Homerow / Vimium style layer built on the Accessibility API.
-=Cmd-Shift-SPC= labels every clickable element on screen: the visible parts of all
+=Opt-SPC= labels every clickable element on screen: the visible parts of all
 windows (covered elements are skipped; a partly covered one is labelled and
 clicked on its visible part, which must be at least 8px each way, and a window
 in front also covers the 4px margin around it where a click would resize it;
@@ -283,11 +283,11 @@ Finder, Copy Path, Copy Name, Quick Look and Large Type; for anything else, Run,
 and Large Type.
 
 Restart, shut down, log out, empty the Trash and clearing the clipboard history ask
-=y or n= first. To open the launcher with =Opt-SPC= instead, quit the app that holds
-that hotkey and add to =agnostic-keys= in =config.fnl=:
+=y or n= first. To give the launcher a hotkey of its own (=Opt-SPC= opens the
+hints), add one to =agnostic-keys= in =config.fnl=, e.g. =Cmd-Shift-SPC=:
 
 #+begin_src fennel
-{:mods [:alt] :key :space :action "launcher:show"}
+{:mods [:cmd :shift] :key :space :action "launcher:show"}
 #+end_src
 
 ** Clipboard history (=Cmd-SPC y=)
@@ -447,7 +447,7 @@ of the same name is replaced. Bookmarks are kept in =hs.settings=.
 |-------+--------------------------------------------------------------------------|
 | =s j= | pick one of the frontmost app's menu items by name, like =consult-imenu= |
 | =s e= | the element search (=Ctrl-Alt-SPC=)                                      |
-| =j j= | keyboard hints (=Cmd-Shift-SPC=)                                         |
+| =j j= | keyboard hints (=Opt-SPC=)                                         |
 | =j l= | hints on links only, like =ace-link=                                     |
 | =j w= | pick a window by its label (=Cmd-SPC w a=)                               |
 

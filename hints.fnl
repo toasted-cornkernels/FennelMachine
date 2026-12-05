@@ -1866,9 +1866,10 @@ them up from noise.)"
                             hs.eventtap.event.properties.keyboardEventAutorepeat))]
     (if (or (= key :escape) (and flags.ctrl (= key :g)))
         (do (hide-hints) true)
-        ;; The hotkey again closes the hints; while it is still held from
-        ;; opening them, its space auto-repeats and is ignored.
-        (and flags.cmd (= key :space))
+        ;; The hotkey (Opt-SPC) again closes the hints, and so does Cmd-SPC;
+        ;; while it is still held from opening them, its space auto-repeats
+        ;; and is ignored. Ctrl-Opt-SPC (search) goes on below.
+        (and (= key :space) (or flags.cmd (and flags.alt (not flags.ctrl))))
         (do (when (not autorepeat?) (hide-hints)) true)
         (and (= state.typed "") (hotkey? key flags))
         (do (hide-hints) false)
@@ -2212,7 +2213,7 @@ them up from noise.)"
         half-page (math.floor (/ (. state.areas state.index :frame :h) 2))]
     (if (or (= key :escape) (= key :q) (and flags.ctrl (= key :g)))
         (do (hide-hints) true)
-        ;; Cmd keys leave and go through, e.g. Cmd-Shift-SPC back to hints.
+        ;; Cmd keys leave and go through, and so does Opt-SPC, back to hints.
         flags.cmd (do (hide-hints) false)
         direction (do (start-scrolling key direction flags.shift) true)
         (= key :d) (do (scroll-by (- half-page)) true)
