@@ -343,6 +343,7 @@ and winner-mode.
 | =g=             | the grid                                                |
 | =d=             | close the window                                        |
 | =f=             | toggle full screen                                      |
+| =t= / =T=       | keep the window on top of all others / unpin all        |
 | ===             | balance: tile the screen's windows                      |
 | =v= / =s=       | split side by side / stacked with the last window       |
 | =p=             | pair two windows in Split View (see below)              |
@@ -373,6 +374,18 @@ through =emacsclient=, so the Emacs server must be running. =[= and
 =]= move the separator a 32nd of the screen, in Split View or between two windows
 tiled side by side (the latter undoable). =x= drags the left window's title bar
 onto the right one, as macOS has no command to swap them.
+
+=t= (=pin.fnl=) pins the focused window on top; =t= on it again unpins it. macOS
+lets only an app float its own windows, so a small helper (=bin/pin-window.swift=,
+compiled with the Xcode command line tools on first use into
+=~/.cache/fennelmachine=) floats a live copy of the window, captured with
+ScreenCaptureKit under Hammerspoon's Screen Recording permission, over every other
+window whenever something covers it, and hides the copy when nothing does.
+Clicking the copy brings the real window forward (that click only focuses it).
+The copy stays on the window's Space; pins end when the window closes and
+survive reloads. Without the command line tools (a managed Mac), an earlier build
+still works; with neither, or without Screen Recording, =t= says so and does
+nothing else.
 
 ** Buffers (=Cmd-SPC b=)
 

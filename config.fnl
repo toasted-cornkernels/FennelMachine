@@ -101,6 +101,8 @@
         {:mods [:shift] :key :s :title "Ace Swap" :action "ace-window:swap-window"}
         {:key :a :title "Ace Window" :action "ace-window:select-window"}
         {:key :f :title "Full Screen" :action "windows:toggle-fullscreen"}
+        {:key :t :title "Always on Top" :action "pin:toggle"}
+        {:mods [:shift] :key :t :title "Unpin All" :action "pin:unpin-all"}
         {:key "=" :title :Balance :action "windows:tile-windows"}
         {:key :v :title "Split with Last" :action "windows:split-side-by-side"}
         {:key :s :title "Stack with Last" :action "windows:split-stacked"}
