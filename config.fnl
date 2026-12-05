@@ -437,7 +437,7 @@
                        :key ","
                        :action "lib.modal:activate-local-leader"}
                       {:mods [:cmd :ctrl] :key "`" :action hs.toggleConsole}
-                      {:mods [:cmd :shift]
+                      {:mods [:alt]
                        :key :space
                        :action "hints:show-hints"}
                       {:mods [:ctrl :alt]
