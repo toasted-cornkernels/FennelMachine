@@ -564,8 +564,10 @@ M-RET hovers.
 (local woken-pids {})
 
 (fn chromium? [app]
-  "Chromium and Electron apps ship a crashpad handler with their framework."
-  (let [frameworks (.. (or (: app :path) "") "/Contents/Frameworks")]
+  "Chromium and Electron apps ship a crashpad handler with their framework.
+  An app without a bundle (a helper that's still launching) makes :path throw."
+  (let [(ok path) (pcall #(: app :path))
+        frameworks (.. (or (and ok path) "") "/Contents/Frameworks")]
     (var found false)
     (when (hs.fs.attributes frameworks)
       (each [name (hs.fs.dir frameworks) &until found]
