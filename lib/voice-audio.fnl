@@ -4,32 +4,37 @@ it): the last seconds of a recording still being written, for listening for
 spoken controls, and the recorded parts of one that was paused. Plain Lua io.
 "
 
-(local bytes-per-second 32000)
+(require-macros :lib.clojure)
+(ns lib.voice-audio
+  (:require [lib.core :refer [keep reduce]]))
 
-(fn data-offset [f]
+(def bytes-per-second 32000)
+
+(defn data-offset
   "Where the samples start in the open WAV F (ffmpeg puts a LIST chunk before
 them), or nil."
+  [f]
   (f:seek :set 0)
   (let [head (or (f:read 4096) "")]
     (when (and (= (head:sub 1 4) "RIFF") (= (head:sub 9 12) "WAVE"))
-      (var pos 13)
-      (var found nil)
-      (while (and (not found) (<= (+ pos 7) (length head)))
-        (let [id (head:sub pos (+ pos 3))
-              size (string.unpack "<I4" head (+ pos 4))]
-          (if (= id "data")
-              (set found (+ pos 7))
-              (set pos (+ pos 8 size (% size 2))))))
-      found)))
+      (loop [pos 13]
+        (when (<= (+ pos 7) (length head))
+          (let [id (head:sub pos (+ pos 3))
+                size (string.unpack "<I4" head (+ pos 4))]
+            (if (= id "data")
+                (+ pos 7)
+                (recur (+ pos 8 size (% size 2))))))))))
 
-(fn header [n]
+(defn header
   "A WAV header for N bytes of 16 kHz mono 16-bit PCM."
+  [n]
   (string.pack "<c4I4c4c4I4I2I2I4I4I2I2c4I4"
                "RIFF" (+ 36 n) "WAVE" "fmt " 16 1 1 16000 bytes-per-second 2 16
                "data" n))
 
-(fn data-size [path]
+(defn data-size
   "How many bytes of samples the WAV at PATH has so far, or nil."
+  [path]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)
@@ -37,19 +42,18 @@ them), or nil."
         (f:close)
         (when offset (- size offset (% (- size offset) 2)))))))
 
-(fn write [out parts]
+(defn write [out parts]
   (let [o (io.open out :wb)]
     (when o
-      (var n 0)
-      (each [_ p (ipairs parts)] (set n (+ n (length p))))
-      (o:write (header n))
-      (each [_ p (ipairs parts)] (o:write p))
+      (o:write (header (reduce #(+ $1 (length $2)) 0 parts)))
+      (doseq [p parts] (o:write p))
       (o:close)
       out)))
 
-(fn tail [path seconds out]
+(defn tail
   "The last SECONDS of the WAV at PATH, which may still be being written, as a
 WAV at OUT; OUT, or nil."
+  [path seconds out]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)
@@ -63,9 +67,10 @@ WAV at OUT; OUT, or nil."
                 (f:close)
                 (write out [samples]))))))))
 
-(fn splice [path ranges out]
+(defn splice
   "The parts of the WAV at PATH given by RANGES, {from to} byte offsets into
 its samples (to nil: the end), joined as a WAV at OUT; OUT, or nil."
+  [path ranges out]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)
@@ -73,12 +78,13 @@ its samples (to nil: the end), joined as a WAV at OUT; OUT, or nil."
         (if (not offset)
             (do (f:close) nil)
             (let [have (- size offset)
-                  parts (icollect [_ [from to] (ipairs ranges)]
-                          (let [a (math.max 0 (math.min from have))
-                                b (math.min have (or to have))]
-                            (when (> b a)
-                              (f:seek :set (+ offset a))
-                              (f:read (- b a)))))]
+                  parts (keep (fn [[from to]]
+                                (let [a (math.max 0 (math.min from have))
+                                      b (math.min have (or to have))]
+                                  (when (> b a)
+                                    (f:seek :set (+ offset a))
+                                    (f:read (- b a)))))
+                              ranges)]
               (f:close)
               (write out parts)))))))
 

@@ -1,75 +1,77 @@
-(local windows (require :windows))
-
 "Slack functions to make complex or less accessible features more vim like"
+
+(require-macros :lib.clojure)
+(ns slack
+  (:require [windows]))
 
 ;; Utils ============================================
 ;; ==================================================
 
-(fn scroll-to-bottom []
+(defn scroll-to-bottom []
   (windows.set-mouse-cursor-at :Slack)
   (hs.eventtap.scrollWheel [0 -20000] {}))
 
-(fn add-reaction []
+(defn add-reaction []
   (hs.eventtap.keyStroke [:cmd :shift] "\\"))
 
-(fn prev-element []
+(defn prev-element []
   (hs.eventtap.keyStroke [:shift] :f6))
 
-(fn next-element []
+(defn next-element []
   (hs.eventtap.keyStroke nil :f6))
 
-(fn thread []
+(defn thread
   "Start a thread on the last message. It doesn't always work, because of
    stupid Slack App inconsistency with TabIndexes"
+  []
   (hs.eventtap.keyStroke [:shift] :f6)
   (hs.eventtap.keyStroke [] :right)
   (hs.eventtap.keyStroke [] :space))
 
-(fn quick-switcher []
+(defn quick-switcher []
   (windows.activate-app "/Applications/Slack.app")
-  (let [app (hs.application.find :Slack)]
-    (when app
-      (hs.eventtap.keyStroke [:cmd] :t)
-      (: app :unhide))))
+  (when-let [app (hs.application.find :Slack)]
+    (hs.eventtap.keyStroke [:cmd] :t)
+    (: app :unhide)))
 
 ;; Scroll to prev/next day ==========================
 ;; ==================================================
 
-(fn prev-day []
+(defn prev-day []
   (hs.eventtap.keyStroke [:shift] :pageup))
 
-(fn next-day []
+(defn next-day []
   (hs.eventtap.keyStroke [:shift] :pagedown))
 
 ;; Scrolling functions ==============================
 ;; ==================================================
 
-(fn scroll-slack [dir]
+(defn scroll-slack [dir]
   (windows.set-mouse-cursor-at :Slack)
   (hs.eventtap.scrollWheel [0 dir] {}))
 
-(fn scroll-up []
+(defn scroll-up []
   (scroll-slack 3))
 
-(fn scroll-down []
+(defn scroll-down []
   (scroll-slack -3))
 
 ;; History ==========================================
 ;; ==================================================
 
-(fn prev-history []
+(defn prev-history []
   (hs.eventtap.keyStroke [:cmd] "["))
 
-(fn next-history []
+(defn next-history []
   (hs.eventtap.keyStroke [:cmd] "]"))
 
 ;; Arrow keys =======================================
 ;; ==================================================
 
-(fn up []
+(defn up []
   (hs.eventtap.keyStroke nil :up))
 
-(fn down []
+(defn down []
   (hs.eventtap.keyStroke nil :down))
 
 {:add-reaction     add-reaction

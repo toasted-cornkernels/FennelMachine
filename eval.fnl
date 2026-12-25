@@ -8,57 +8,62 @@ input evaluates the selected one again; s-DEL forgets it and
 `clear-history` forgets them all. An expression typed with a leading space,
 or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
 "
-(local fennel (require :fennel))
-(local minibuffer (require :lib.minibuffer))
-(local help (require :lib.help))
+(require-macros :lib.clojure)
+(ns eval
+  (:require [lib.core :refer [map remove take dec count range]]
+            [lib.string :as str]
+            [fennel]
+            [lib.minibuffer :as minibuffer]
+            [lib.help :as help]))
 
-(local history-key :eval.history)
-(local history-size 50)
-(local echo-width 100)
+(def history-key :eval.history)
+(def history-size 50)
+(def echo-width 100)
 
-(fn history []
+(defn history []
   (or (hs.settings.get history-key) []))
 
-(fn forget [code]
+(defn forget [code]
+  (hs.settings.set history-key (remove #(= $1 code) (history))))
+
+(defn remember [code]
   (hs.settings.set history-key
-                   (icollect [_ old (ipairs (history))] (when (not= old code) old))))
+                   (into [code]
+                         (take (dec history-size)
+                               (remove #(= $1 code) (history))))))
 
-(fn remember [code]
-  (let [entries [code]]
-    (each [_ old (ipairs (history))]
-      (when (and (not= old code) (< (length entries) history-size))
-        (table.insert entries old)))
-    (hs.settings.set history-key entries)))
+(defn history-count [] (count (history)))
 
-(fn history-count [] (length (history)))
-
-(fn clear-history []
+(defn clear-history
   "Forget every expression in the history, and the minibuffer's repeat, which
   may hold them too."
+  []
   (hs.settings.clear history-key)
   (minibuffer.clear-history))
 
-(fn confirm-clear []
+(defn confirm-clear
   "Clear the eval history after asking."
+  []
   (minibuffer.y-or-n-p "Clear the eval history?"
                        #(do (clear-history)
                             (minibuffer.message "Eval history cleared"))))
 
-(fn show-values [code vals private?]
+(defn show-values [code vals private?]
   (let [shown (if (= vals.n 0)
                   ["nil"]
-                  (fcollect [i 1 vals.n] (fennel.view (. vals i))))
-        text (table.concat shown "\t")]
+                  (forv [i (range 1 (+ vals.n 1))] (fennel.view (. vals i))))
+        text (str.join "\t" shown)]
     (when (not private?) (print (.. "eval: " code "\n" text)))
     (if (and (not (text:find "\n")) (<= (utf8.len text) echo-width))
         (minibuffer.message text nil private?)
         (help.show {:title (.. "eval: " (if private? "(private)" code))
                     :lines [text]}))))
 
-(fn eval-code [code private?]
+(defn eval-code
   "Evaluate CODE and show its values. Unless PRIVATE? or CODE looks like it
   holds a secret, it is kept in the history; otherwise it is also left out of
   the minibuffer's repeat and the console."
+  [code private?]
   (let [private? (or private? ((. (require :clipboard) :secret?) code))]
     (if private?
         (minibuffer.clear-history)
@@ -71,16 +76,16 @@ or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
             (when (not private?) (print (.. "eval: " code "\n" err)))
             (minibuffer.message (or (err:match "^[^\n]*") err) nil private?))))))
 
-(fn eval-expression []
+(defn eval-expression
   "Read a Fennel expression in the minibuffer and evaluate it."
+  []
   (minibuffer.completing-read
    "Eval: "
-   (icollect [_ code (ipairs (history))] {:text code})
+   (map (fn [code] {:text code}) (history))
    {:on-accept (fn [candidate input]
-                 (let [code (if (input:match "%S") input
-                                candidate candidate.text)]
-                   (when code
-                     (eval-code code (not= nil (input:find "^%s+%S"))))))
+                 (when-let [code (cond (input:match "%S") input
+                                       candidate candidate.text)]
+                   (eval-code code (not= nil (input:find "^%s+%S")))))
     :actions {"s-DEL" #(when $1
                          (forget $1.text)
                          (eval-expression))}}))

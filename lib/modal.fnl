@@ -9,40 +9,32 @@ states defined in the table.
 Allows us to create the machinery for displaying, entering, exiting, and
 switching menus in one place which is then powered by config.fnl.
 "
-(local atom (require :lib.atom))
-(local statemachine (require :lib.statemachine))
-(local apps (require :lib.apps))
-(local {: butlast
-        : call-when
-        : concat
-        : conj
-        : find
-        : filter
-        : has-some?
-        : map
-        : merge}
-       (require :lib.functional))
-(local which-key (require :lib.which-key))
-(local {:action->fn action->fn
-        :bind-keys bind-keys}
-       (require :lib.bind))
-(local lifecycle (require :lib.lifecycle))
+(require-macros :lib.clojure)
+(ns lib.modal
+  (:require [lib.core :refer [atom deref reset! add-watch drop-last concat conj
+                              find-first filter map merge assoc rest
+                              every? includes? empty? get fn?]]
+            [lib.statemachine :as statemachine]
+            [lib.apps :as apps]
+            [lib.which-key :as which-key]
+            [lib.bind :refer [action->fn bind-keys]]
+            [lib.lifecycle :as lifecycle]))
 
-(local log (hs.logger.new "modal.fnl" "debug"))
-(var fsm nil)
+(def log (hs.logger.new "modal.fnl" "debug"))
+(def fsm (atom nil))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; General Utils
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn timeout
-  [f]
+(defn timeout
   "
   Create a pre-set timeout task that takes a function to run later.
   Takes a function to call after 2 seconds.
   Returns a function to destroy the timeout task.
   "
+  [f]
   (let [task (hs.timer.doAfter 2 f)]
     (fn destroy-task
       []
@@ -54,17 +46,22 @@ switching menus in one place which is then powered by config.fnl.
 ;; Action dispatch functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn activate-modal
-  [menu-key]
+(defn send
+  "Sends ACTION with ?EXTRA to the modal state machine."
+  [action ?extra]
+  (let [machine (deref fsm)]
+    (machine.send action ?extra)))
+
+(defn activate-modal
   "
   API to enter the main menu. Only effective when in the idle state (with no
   modal on screen)
   Side effectful
   "
-  (fsm.send :activate menu-key))
-
-(fn enter-modal
   [menu-key]
+  (send :activate menu-key))
+
+(defn enter-modal
   "
   API to transition to the active state of our modal finite state machine
   It is called by a trigger set on the outside world and provided relevant
@@ -74,57 +71,58 @@ switching menus in one place which is then powered by config.fnl.
   specific menu key.
   Side effectful
   "
-  (fsm.send :enter menu-key))
+  [menu-key]
+  (send :enter menu-key))
 
 
-(fn deactivate-modal
-  []
+(defn deactivate-modal
   "
   API to transition to the idle state of our modal finite state machine.
   Takes no arguments.
   Side effectful
   "
-  (fsm.send :deactivate))
-
-
-(fn activate-local-leader
   []
+  (send :deactivate))
+
+
+(defn activate-local-leader
   "
   The local leader: open the frontmost app's mode keymap on top of the leader
   menu (so `SPC` and C-g still go back to it).
   "
+  []
   (deactivate-modal)
   (activate-modal)
   (enter-modal :local-leader))
 
 
-(fn previous-modal
-  []
+(defn previous-modal
   "
   API to transition to the previous modal in our history. Useful for returning
   to the main menu when in the window modal for instance.
   "
-  (fsm.send :previous))
-
-
-(fn back-or-quit
   []
+  (send :previous))
+
+
+(defn back-or-quit
   "C-g, as in Emacs: go up one menu level, or close the modal at the top level."
-  (let [history (. (atom.deref fsm.state) :context :history)]
+  []
+  (let [history (-> (deref fsm) (. :state) (deref) (. :context :history))]
     (if (and history (> (length history) 1))
         (previous-modal)
         (deactivate-modal))))
 
 
-(var stop-repeat-timeout nil)
+(def stop-repeat-timeout (atom nil))
 
-(fn stop-modal-timeout
+(defn stop-modal-timeout
   []
-  (call-when stop-repeat-timeout)
-  (set stop-repeat-timeout nil))
+  (let [stop (deref stop-repeat-timeout)]
+    (when (fn? stop) (stop)))
+  (reset! stop-repeat-timeout nil))
 
-(fn start-modal-timeout
-  []
+(defn start-modal-timeout
   "
   API for starting a menu timeout. Some menu actions like the window navigation
   actions can be repeated without having to re-enter into the Menu
@@ -136,16 +134,16 @@ switching menus in one place which is then powered by config.fnl.
   Takes no arguments.
   Side effectful
   "
+  []
   (stop-modal-timeout)
-  (set stop-repeat-timeout (timeout deactivate-modal)))
+  (reset! stop-repeat-timeout (timeout deactivate-modal)))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Set Key Bindings
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn create-action-trigger
-  [{:action action :repeatable repeatable :timeout timeout}]
+(defn create-action-trigger
   "
   Creates a function to dispatch an action associated with a menu item defined
   by config.fnl.
@@ -161,56 +159,61 @@ switching menus in one place which is then powered by config.fnl.
 
   Returns a function to execute the action-fn async.
   "
+  [{:keys [action repeatable timeout]}]
   (let [action-fn (action->fn action)]
     (fn []
-      (if (and repeatable (~= timeout false))
-          (start-modal-timeout)
-          (not repeatable)
-          (deactivate-modal))
+      (cond
+        (and repeatable (~= timeout false)) (start-modal-timeout)
+        (not repeatable) (deactivate-modal))
       ;; Delay the action-fn ever so slightly
       ;; to speed up the closing of the menu
       ;; This makes the UI feel slightly snappier
       (hs.timer.doAfter 0.01 action-fn))))
 
 
-(fn create-menu-trigger
-  [{:key key :mods mods}]
+(defn create-menu-trigger
   "
   Takes a config menu option and returns a function to enter that submenu when
   action is activated. The modifiers are passed along so Shift-t and t can
   open different submenus.
   Returns a function to activate submenu.
   "
+  [{:keys [key mods]}]
   (fn []
-    (enter-modal (if (has-some? mods) {: key : mods} key))))
+    (enter-modal (if (not (empty? mods)) {: key : mods} key))))
 
 
-(fn select-trigger
-  [item]
+(defn select-trigger
   "
   Transform a menu item into an action to either call a function or enter a
   submenu.
   Takes a menu item from config.fnl
   Returns a function to perform the action associated with menu item.
   "
-  (if (and item.action (= item.action :previous))
-      previous-modal
-      item.action
-      (create-action-trigger item)
-      (or item.items item.menu-fn)
-      (create-menu-trigger item)
-      (fn []
-        (log.w "No trigger could be found for item: "
-               (hs.inspect item)))))
-
-
-(fn bind-item
   [item]
+  (cond
+    (and item.action (= item.action :previous))
+    previous-modal
+
+    item.action
+    (create-action-trigger item)
+
+    (or item.items item.menu-fn)
+    (create-menu-trigger item)
+
+    :else
+    (fn []
+      (log.w "No trigger could be found for item: "
+             (hs.inspect item)))))
+
+
+(defn bind-item
   "
   Create a bindspec to map modal menu items to actions and submenus.
   Takes a menu item
   Returns a table to create a hs key binding.
   "
+  [item]
   {:mods (or item.mods [])
    :key item.key
    ;; Holding a repeatable key fires it again with the system key-repeat rate.
@@ -218,13 +221,13 @@ switching menus in one place which is then powered by config.fnl.
    :action (select-trigger item)})
 
 
-(fn bind-menu-keys
-  [items]
+(defn bind-menu-keys
   "
   Binds all actions and submenu items within a menu to VenueBook.
   Takes a list of modal menu items.
   Returns a function to remove menu key bindings for easy cleanup.
   "
+  [items]
   (-> items
       (->> (filter (fn [item]
                      (or item.action
@@ -246,24 +249,24 @@ switching menus in one place which is then powered by config.fnl.
 ;; Display Modals
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn modal-alert
-  [menu history]
+(defn modal-alert
   "
   Display a menu modal as an Emacs which-key style panel at the bottom of the
   screen.
   Takes a menu table specified in config.fnl and the modal menu history
   Returns nil
   "
+  [menu history]
   (which-key.show menu history))
 
-(fn show-modal-menu
-  [state]
+(defn show-modal-menu
   "
   Main API to display a modal and run side-effects
     - Display the modal alert
   Takes current modal state from our modal statemachine
   Returns the function to cleanup everything it sets up
   "
+  [state]
   (lifecycle.enter-menu state.context.menu)
   (modal-alert state.context.menu state.context.history)
   (let [unbind-keys (bind-menu-keys state.context.menu.items)]
@@ -278,27 +281,26 @@ switching menus in one place which is then powered by config.fnl.
 ;; Menus, & Config Navigation
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn same-mods?
+(defn same-mods?
   [a b]
   (and (= (length a) (length b))
-       (accumulate [same true _ mod (ipairs a)]
-         (and same (hs.fnutils.contains b mod)))))
+       (every? #(includes? b $1) a)))
 
 
-(fn by-key
-  [target]
+(defn by-key
   "
   Checker function to filter menu items where key matches target
   Takes a target key string like \"w\", or a {:key :mods} table for a
   modified key such as Shift-t
   Returns true or false
   "
+  [target]
   (let [key (if (= (type target) :table) target.key target)
         mods (if (= (type target) :table) target.mods [])]
     (fn [item]
       (and (= (. item :key) key)
            (same-mods? (or item.mods []) mods)
-           (or (has-some? item.items)
+           (or (not (empty? item.items))
                item.menu-fn)))))
 
 
@@ -307,23 +309,22 @@ switching menus in one place which is then powered by config.fnl.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
-(fn local-leader-item
-  [config]
+(defn local-leader-item
   "
   The local leader isn't in the leader menu but is entered like one of its
   items, built by config's :local-leader and keyed by its own hotkey for the
   which-key echo line.
   "
-  (let [hotkey (find #(= $1.action "lib.modal:activate-local-leader")
-                     (or config.keys []))]
+  [config]
+  (let [hotkey (find-first #(= $1.action "lib.modal:activate-local-leader")
+                           (or config.keys []))]
     {:key (and hotkey hotkey.key)
      :mods (and hotkey hotkey.mods)
      :menu-fn config.local-leader
      :local-leader? true}))
 
 
-(fn ->menu
-  [state action menu-key]
+(defn ->menu
   "
   Enter a menu like entering into the Window menu from the default main menu.
   Enters the main menu when called from the idle state.
@@ -332,6 +333,7 @@ switching menus in one place which is then powered by config.fnl.
   entered; if it returns nil the modal closes.
   Returns updated menu state
   "
+  [state action menu-key]
   (let [{:config config
          :history history
          :menu prev-menu} state.context
@@ -339,21 +341,24 @@ switching menus in one place which is then powered by config.fnl.
         item (when menu-key
                (if (= menu-key :local-leader)
                    (local-leader-item config)
-                   (find (by-key menu-key) prev-menu.items)))
-        menu (if (not menu-key)
-                 (if (and app-menu (has-some? app-menu.items))
-                     app-menu
-                     config)
-                 (and item item.menu-fn)
-                 (let [built (item.menu-fn)]
-                   ;; Built menus don't know the key that opened them; record
-                   ;; it so the which-key echo line can show e.g. `s-< b-`.
-                   (when built
-                     (set built.leader-key item.key)
-                     (set built.leader-mods item.mods)
-                     (set built.local-leader? item.local-leader?))
-                   built)
-                 item)]
+                   (find-first (by-key menu-key) prev-menu.items)))
+        menu (cond
+               (not menu-key)
+               (if (and app-menu (not (empty? app-menu.items)))
+                   app-menu
+                   config)
+
+               (and item item.menu-fn)
+               ;; Built menus don't know the key that opened them; record
+               ;; it so the which-key echo line can show e.g. `s-< b-`.
+               (when-let [built (item.menu-fn)]
+                 (assoc built
+                        :leader-key item.key
+                        :leader-mods item.mods
+                        :local-leader? item.local-leader?))
+
+               :else
+               item)]
     (if menu
         {:state {:current-state :active
                  :context (merge state.context
@@ -368,22 +373,21 @@ switching menus in one place which is then powered by config.fnl.
          :effect :close-modal-menu})))
 
 
-(fn active->idle
-  [state action extra]
+(defn active->idle
   "
   Transition our modal state machine from the active, open state to idle.
   Takes the current modal state table.
   Kicks off an effect to close the modal, stop the timeout, and unbind keys
   Returns updated modal state machine state table.
   "
+  [state action extra]
   {:state  {:current-state :idle
             :context (merge state.context {:menu :nil
                                            :history []})}
    :effect :close-modal-menu})
 
 
-(fn ->enter-app
-  [state action extra]
+(defn ->enter-app
   "
   Transition our modal state machine the main menu to an app menu
   Takes the current modal state table and the app menu table.
@@ -395,36 +399,40 @@ switching menus in one place which is then powered by config.fnl.
   returns to changes.
   Returns new modal state
   "
+  [state action extra]
   (let [{:config config
          :history history
          :menu prev-menu} state.context
         app-menu (apps.get-app)
-        menu (if (and app-menu (has-some? app-menu.items))
+        menu (if (and app-menu (not (empty? app-menu.items)))
                  app-menu
                  config)
         root (. history 1)]
-    (if prev-menu.mode
-        (active->idle state)
-        (= menu root)
-        ; nil transition object means keep all state
-        nil
-        (> (length history) 1)
-        ; no effect: the open submenu, its keys and its timeout stay
+    (cond
+      prev-menu.mode
+      (active->idle state)
+
+      (= menu root)
+      ; nil transition object means keep all state
+      nil
+
+      (> (length history) 1)
+      ; no effect: the open submenu, its keys and its timeout stay
+      {:state {:current-state :active
+               :context (merge state.context
+                               {:history (into [menu] (rest history))})}}
+
+      :else
+      (do
+        ;; Re-rendering the root stops the timeout of a repeatable key.
+        (when (deref stop-repeat-timeout)
+          (hs.timer.doAfter 0 start-modal-timeout))
         {:state {:current-state :active
-                 :context (merge state.context
-                                 {:history (icollect [i m (ipairs history)]
-                                             (if (= i 1) menu m))})}}
-        (do
-          ;; Re-rendering the root stops the timeout of a repeatable key.
-          (when stop-repeat-timeout
-            (hs.timer.doAfter 0 start-modal-timeout))
-          {:state {:current-state :active
-                   :context (merge state.context {:menu menu :history [menu]})}
-           :effect :open-menu}))))
+                 :context (merge state.context {:menu menu :history [menu]})}
+         :effect :open-menu}))))
 
 
-(fn ->previous
-  [state action extra]
+(defn ->previous
   "
   Transition to the previous submenu. Like if you went into the window menu
   and wanted to go back to the main menu.
@@ -432,6 +440,7 @@ switching menus in one place which is then powered by config.fnl.
   Returns a partial modal state table update.
   Dynamically calls another transition depending on history.
   "
+  [state action extra]
   (let [{:config config
          :history hist
          :menu menu} state.context
@@ -439,7 +448,7 @@ switching menus in one place which is then powered by config.fnl.
     (if prev-menu
         {:state {:current-state :active
                  :context (merge state.context {:menu prev-menu
-                                                :history (butlast hist)})}
+                                                :history (drop-last 1 hist)})}
          :effect :open-menu}
         (->menu state))))
 
@@ -452,7 +461,7 @@ switching menus in one place which is then powered by config.fnl.
 ;; State machine states table. Maps states to actions to transition functions.
 ;; These transition functions return transition objects that contain the new
 ;; state key and context.
-(local states
+(def states
        {:idle   {:activate       ->menu}
         :active {:deactivate     active->idle
                  :enter          ->menu
@@ -465,22 +474,22 @@ switching menus in one place which is then powered by config.fnl.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 
-(fn start-logger
-  [fsm]
+(defn start-logger
   "
   Start logging the status of the modal state machine.
   Takes our finite state machine.
   Returns nil
   Creates a watcher of our state atom to log state changes reactively.
   "
-  (atom.add-watch
+  [fsm]
+  (add-watch
    fsm.state :log-state
    (fn log-state
      [state]
      (when state.context.history
        (log.df (hs.inspect (map #(. $1 :title) state.context.history)))))))
 
-(local modal-effect
+(def modal-effect
        (let [handle (statemachine.effect-handler {:open-menu show-modal-menu})]
          (fn [transition]
            ;; A transition without an effect (including a nil one) only updates
@@ -489,8 +498,7 @@ switching menus in one place which is then powered by config.fnl.
            (when transition.effect
              (handle transition)))))
 
-(fn proxy-app-action
-  [[action data]]
+(defn proxy-app-action
   "
   Provide a semi-public API function for other state machines to dispatch
   changes to the modal menu state. Currently used by the app state machine to
@@ -499,15 +507,15 @@ switching menus in one place which is then powered by config.fnl.
   Executes a side-effect
   Returns nil
   "
-  (fsm.send action data))
+  [[action data]]
+  (send action data))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Initialization
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn init
-  [config]
+(defn init
   "
   Initialize the modal state machine responsible for displaying modal alerts
   to the user to trigger actions defined by their config.fnl.
@@ -515,6 +523,7 @@ switching menus in one place which is then powered by config.fnl.
   Causes side effects to start the state machine, show the modal, and logging.
   Returns a function to unsubscribe from the app state machine.
   "
+  [config]
   (let [initial-context {:config config
                          :history []
                          :menu :nil}
@@ -523,9 +532,10 @@ switching menus in one place which is then powered by config.fnl.
                   :states states
                   :log "modal"}
         unsubscribe (apps.subscribe proxy-app-action)]
-    (set fsm (statemachine.new template))
-    (fsm.subscribe modal-effect)
-    (start-logger fsm)
+    (reset! fsm (statemachine.new template))
+    (let [machine (deref fsm)]
+      (machine.subscribe modal-effect)
+      (start-logger machine))
     (fn cleanup []
       (unsubscribe))))
 

@@ -2,134 +2,120 @@
 Advising API to register functions
 "
 
-(require-macros :lib.macros)
-(local fennel (require :fennel))
-(local {: compose
-        : filter
-        : first
-        : join
-        : map
-        : reduce
-        : slice
-        : split} (require :lib.functional))
+(require-macros :lib.clojure)
+(ns lib.advice
+  (:require [fennel]
+            [lib.core :refer [atom deref reset! swap! get assoc update conj vec
+                              map remove comp empty? first take-last apply]]
+            [lib.string :as str]))
 
-(var advice {})
-(var advisable [])
+;; Advice entries by key, each an atom of {:original f :advice [...]} that the
+;; advisable function holds on to, so it keeps its advice across a reset.
+(def advice (atom {}))
+(def advisable (atom []))
 
-(fn register-advisable
+(defn register-advisable
   [key f]
-  (let [advice-entry (. advice key)]
+  (let [advice-entry (get (deref advice) key)]
     (when (and advice-entry
-               advice-entry.original
-               (not (= advice-entry.original f)))
+               (. (deref advice-entry) :original)
+               (not (= (. (deref advice-entry) :original) f)))
         (error (.. "Advisable function " key " already exists")))
     (if advice-entry
-        (tset advice-entry
-              :original f)
-        (tset advice key
-              {:original f
-               :advice []}))
-    (. advice key)))
+        (swap! advice-entry assoc :original f)
+        (swap! advice assoc key (atom {:original f
+                                       :advice []})))
+    (get (deref advice) key)))
 
-(fn get-or-create-advice-entry
-  [key]
+(defn get-or-create-advice-entry
   "
   Gets or create an advice-entry without an original. This allows
   advice to be added before the advisable function is defined
   "
-  (let [advice-entry (. advice key)]
-    (if advice-entry
-        advice-entry
-        (do
-          ;; Don't set original as that is used to determine when an
-          ;; advisable function by that key was already defined
-          (tset advice key {:advice []})
-          (. advice key)))))
+  [key]
+  (or (get (deref advice) key)
+      (do
+        ;; Don't set original as that is used to determine when an
+        ;; advisable function by that key was already defined
+        (swap! advice assoc key (atom {:advice []}))
+        (get (deref advice) key))))
 
-(fn advisable-keys
+(defn advisable-keys
   []
-  (slice 0 advisable))
+  (vec (deref advisable)))
 
-(fn get-module-name
+(defn get-module-name
   []
-  (->> (. (debug.getinfo 3 "S") :short_src)
-       (split "/")
-       (slice -1)
-       (join "/")
-       (split "%.")
-       (first)))
+  (let [src (. (debug.getinfo 3 "S") :short_src)
+        path (->> (str.split src "/")
+                  (take-last 2)
+                  (str.join "/"))]
+    (first (str.split path "."))))
 
-(fn advisor
+(defn advisor
   [type f orig-f]
-  (if
-   (= type :override)
-   (fn [args]
-     (f (table.unpack args)))
+  (condp = type
+    :override
+    (fn [args]
+      (f (table.unpack args)))
 
-   (= type :around)
-   (fn [args]
-     (f orig-f (table.unpack args)))
+    :around
+    (fn [args]
+      (f orig-f (table.unpack args)))
 
-   (= type :before)
-   (fn [args]
-     (f (table.unpack args))
-     (orig-f (table.unpack args)))
+    :before
+    (fn [args]
+      (f (table.unpack args))
+      (orig-f (table.unpack args)))
 
-   (= type :before-while)
-   (fn [args]
-     (and (f (table.unpack args))
+    :before-while
+    (fn [args]
+      (and (f (table.unpack args))
+           (orig-f (table.unpack args))))
+
+    :before-until
+    (fn [args]
+      (or (f (table.unpack args))
           (orig-f (table.unpack args))))
 
-   (= type :before-until)
-   (fn [args]
-     (or (f (table.unpack args))
-         (orig-f (table.unpack args))))
+    :after
+    (fn [args]
+      (let [ret (orig-f (table.unpack args))]
+        (f (table.unpack args))
+        ret))
 
-   (= type :after)
-   (fn [args]
-     (let [ret (orig-f (table.unpack args))]
-       (f (table.unpack args))
-       ret))
+    :after-while
+    (fn [args]
+      (and (orig-f (table.unpack args))
+           (f (table.unpack args))))
 
-   (= type :after-while)
-   (fn [args]
-     (and (orig-f (table.unpack args))
+    :after-until
+    (fn [args]
+      (or (orig-f (table.unpack args))
           (f (table.unpack args))))
 
-   (= type :after-until)
-   (fn [args]
-     (or (orig-f (table.unpack args))
-         (f (table.unpack args))))
+    :filter-args
+    (fn [args]
+      (orig-f (table.unpack (f (table.unpack args)))))
 
-   (= type :filter-args)
-   (fn [args]
-     (orig-f (table.unpack (f (table.unpack args)))))
+    :filter-return
+    (fn [args]
+      (f (orig-f (table.unpack args))))))
 
-   (= type :filter-return)
-   (fn [args]
-     (f (orig-f (table.unpack args))))))
-
-(fn apply-advice
+(defn apply-advice
   [entry args]
-  (((compose
-     (table.unpack (->> entry.advice
-                        (map (fn [{: f
-                                   : type}]
-                               (fn [next-f]
-                                 (advisor type f next-f)))))))
+  (((apply comp
+           (map (fn [{: f
+                      : type}]
+                  (fn [next-f]
+                    (advisor type f next-f)))
+                entry.advice))
     (fn [...] (entry.original (table.unpack [...]))))
    args))
 
-(fn count
-  [tbl]
-  (->> tbl
-       (reduce (fn [acc _x _key]
-                 (+ acc 1))
-               0)))
-
-(fn dispatch-advice
+(defn dispatch-advice
   [entry args]
-  (if (> (count entry.advice) 0)
+  (if (not (empty? entry.advice))
       (apply-advice entry args)
       (entry.original (table.unpack args))))
 
@@ -138,8 +124,7 @@ Advising API to register functions
 ;; Public API
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn make-advisable
-  [fn-name f]
+(defn make-advisable
   "
   Registers a function name against the global advisable table that
   contains advice registered for a function. Advice can be defined
@@ -156,6 +141,7 @@ Advising API to register functions
   - Supports passing in a string like :path/to/module/some-func to
     add-advice
   "
+  [fn-name f]
   (let [module (get-module-name)
         key (.. module "/" fn-name)
         advice-entry (register-advisable key f)
@@ -164,15 +150,14 @@ Advising API to register functions
     (setmetatable ret
                   {:__name fn-name
                    :__call (fn [_tbl ...]
-                             (dispatch-advice advice-entry [...]))
+                             (dispatch-advice (deref advice-entry) [...]))
                    :__index (fn [tbl key]
                               (. tbl key))})
-    (each [k v (pairs (or (. fennel.metadata f) []))]
+    (doseq [[k v] (or (. fennel.metadata f) [])]
       (: fennel.metadata :set ret k v))
     ret))
 
-(fn add-advice
-  [f advice-type advice-fn]
+(defn add-advice
   "
   Register advice for an advisable function. It is recommended to use
   the `defadvice` macro instead.
@@ -182,54 +167,54 @@ Advising API to register functions
 
   Returns nil, as it performs a side-effect
   "
+  [f advice-type advice-fn]
   (let [key (or f.key f)
         advice-entry (get-or-create-advice-entry key)]
     (when advice-entry
-      (table.insert advice-entry.advice {:type advice-type :f advice-fn}))))
+      (swap! advice-entry update :advice conj {:type advice-type :f advice-fn})
+      nil)))
 
-(fn remove-advice
-  [f advice-type advice-fn]
+(defn remove-advice
   "
   Remove advice from a function
   "
+  [f advice-type advice-fn]
   (let [key (or f.key f)
-        advice-entry (. advice key)]
-    (tset advice-entry :advice
-          (->> advice-entry.advice
-               (filter #(not (and (= $1.type  advice-type)
-                                  (= $1.f     advice-fn))))))
+        advice-entry (get (deref advice) key)]
+    (swap! advice-entry update :advice
+           (partial remove #(and (= $1.type  advice-type)
+                                 (= $1.f     advice-fn))))
     nil))
 
-(fn reset
-  []
+(defn reset
   "
   Anticipated for internal, testing, and debugging
   Use with Caution
   "
-  (set advice {})
-  (set advisable []))
-
-(fn print-advisable-keys
   []
+  (reset! advice {})
+  (reset! advisable []))
+
+(defn print-advisable-keys
   "
   Prints a list of advisable function keys
   "
+  []
   (print "\nAdvisable functions:\n")
-  (each [i key (ipairs (advisable-keys))]
+  (doseq [key (advisable-keys)]
     (print (.. "  :" key))))
 
-(fn get-advice
-  [f-or-key]
+(defn get-advice
   "
   Returns the advice list for a given function or advice entry key
   "
-  (let [advice-entry (. advice (or f-or-key.key f-or-key))]
-    (if advice-entry
-        (map
-         (fn [adv]
-           {:f (tostring adv.f) :type adv.type})
-         (slice 0 advice-entry.advice))
-        [])))
+  [f-or-key]
+  (if-let [advice-entry (get (deref advice) (or f-or-key.key f-or-key))]
+    (map
+     (fn [adv]
+       {:f (tostring adv.f) :type adv.type})
+     (. (deref advice-entry) :advice))
+    []))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports

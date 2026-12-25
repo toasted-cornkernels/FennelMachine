@@ -1,7 +1,3 @@
-(local {: do-action} (require :lib.bind))
-(local log (hs.logger.new "lifecycle.fnl" "debug"))
-
-
 "
 Functions for calling lifecycle methods of config.fnl local app configuration or
 lifecycle methods assigned to a specific modal menu in config.fnl.
@@ -13,8 +9,12 @@ lifecycle methods assigned to a specific modal menu in config.fnl.
 Meant for internal use only.
 "
 
-(fn do-method
-  [obj method-name]
+(require-macros :lib.clojure)
+(ns lib.lifecycle
+  (:require [lib.bind :refer [do-action]]))
+(def log (hs.logger.new "lifecycle.fnl" "debug"))
+
+(defn do-method
   "
   Takes a app menu table from config.fnl
   Calls the lifecycle function if a function instance or resolves it to an
@@ -22,50 +22,50 @@ Meant for internal use only.
   Takes a config.fnl app table and a method name string to try and call.
   Returns the return value of calling the provided lifecycle function.
   "
+  [obj method-name]
   (let [method (. obj method-name)]
     (match (type method)
       :function (method obj)
       :string (do-action method [obj])
-      _       (do
-                (log.wf "Could not call lifecycle method %s on %s"
-                        method-name
-                        obj)))))
+      _       (log.wf "Could not call lifecycle method %s on %s"
+                      method-name
+                      obj))))
 
-(fn activate-app
-  [menu]
+(defn call-method
+  "Calls lifecycle METHOD-NAME on MENU when MENU defines it."
+  [menu method-name]
+  (when (and menu (. menu method-name))
+    (do-method menu method-name)))
+
+(defn activate-app
   "Calls :activate method on an app in config.fnl when focused on by user"
-  (when (and menu menu.activate)
-    (do-method menu :activate)))
-
-(fn close-app
   [menu]
+  (call-method menu :activate))
+
+(defn close-app
   "Calls the :close method on an app in config.fnl when closed by the user"
-  (when (and menu menu.close)
-    (do-method menu :close)))
-
-(fn deactivate-app
   [menu]
+  (call-method menu :close))
+
+(defn deactivate-app
   "Calls the :deactivate method on a config.fnl app when user blurs the app"
-  (when (and menu menu.deactivate)
-    (do-method menu :deactivate)))
-
-(fn enter-menu
   [menu]
+  (call-method menu :deactivate))
+
+(defn enter-menu
   "Calls the :enter lifecycle method on a modal menu table in config.fnl"
-  (when (and menu menu.enter)
-    (do-method menu :enter)))
-
-(fn exit-menu
   [menu]
+  (call-method menu :enter))
+
+(defn exit-menu
   "Calls the :exit lifecycle method on a modal menu table defined in config.fnl"
-  (when (and menu menu.exit)
-    (do-method menu :exit)))
-
-(fn launch-app
   [menu]
+  (call-method menu :exit))
+
+(defn launch-app
   "Calls the :launch app table in config.fnl when user opens the app."
-  (when (and menu menu.launch)
-    (do-method menu :launch)))
+  [menu]
+  (call-method menu :launch))
 
 {:activate-app   activate-app
  :close-app      close-app

@@ -19,20 +19,27 @@ Every other input ends with fallback web searches.
 
 The items you pick most often move to the top.
 "
-(local minibuffer (require :lib.minibuffer))
-(local large-type (require :lib.large-type))
-(local system-shortcuts (require :system-shortcuts))
+(require-macros :lib.clojure)
+(ns launcher
+  (:require [lib.minibuffer :as minibuffer]
+            [lib.large-type :as large-type]
+            [system-shortcuts]
+            [lib.core :refer [map filter keep mapcat find-first every? take
+                              sort-by count empty? string? conj conj! assoc!
+                              update fnil inc atom deref reset! swap! assoc
+                              dissoc]]
+            [lib.string :as str]))
 
-(local home (os.getenv :HOME))
+(def home (os.getenv :HOME))
 
-(local app-dirs ["/Applications"
+(def app-dirs ["/Applications"
                  "/System/Applications"
                  "/System/Library/CoreServices/Applications"
                  (.. home "/Applications")])
 
-(local extra-apps ["/System/Library/CoreServices/Finder.app"])
+(def extra-apps ["/System/Library/CoreServices/Finder.app"])
 
-(local web-searches
+(def web-searches
        [{:keyword :g :name :Google :fallback true
          :url "https://www.google.com/search?q=%s"}
         {:keyword :ddg :name :DuckDuckGo :fallback true
@@ -51,128 +58,137 @@ The items you pick most often move to the top.
          :url "https://translate.google.com/?sl=auto&tl=en&text=%s"}
         {:keyword :define :name :Dictionary :url "dict://%s"}])
 
-(local terminal "/Applications/Ghostty.app")
-(local file-limit 200)
-(local file-rows 50)
-(local usage-key "launcher.usage")
+(def terminal "/Applications/Ghostty.app")
+(def file-limit 200)
+(def file-rows 50)
+(def usage-key "launcher.usage")
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn open [...]
+(defn open [...]
   (: (hs.task.new "/usr/bin/open" nil [...]) :start))
 
-(fn abbreviate [path]
-  (if (= (path:sub 1 (length home)) home)
+(defn abbreviate [path]
+  (if (str.starts-with? path home)
       (.. "~" (path:sub (+ (length home) 1)))
       path))
 
-(fn dirname [path] (or (path:match "^(.*)/[^/]+/?$") "/"))
+(defn dirname [path] (or (path:match "^(.*)/[^/]+/?$") "/"))
 
-(fn basename [path] (or (path:match "([^/]+)/?$") path))
+(defn basename [path] (or (path:match "([^/]+)/?$") path))
 
-(fn trim [s] (s:match "^%s*(.-)%s*$"))
-
-(fn copy [text]
+(defn copy [text]
   (hs.pasteboard.setContents text)
   (minibuffer.message (.. "Copied " text)))
 
-(fn confirm [prompt f]
+(defn confirm [prompt f]
   (fn [] (minibuffer.y-or-n-p prompt f)))
 
-(fn applescript [source]
+(defn applescript [source]
   (fn []
     (let [(ok _ err) (hs.osascript.applescript source)]
-      (when (not ok)
+      (when-not ok
         (minibuffer.message (.. "Failed: " (hs.inspect err)))))))
 
-(fn system-key [key]
+(defn system-key [key]
   (fn []
-    (each [_ down? (ipairs [true false])]
+    (doseq [down? [true false]]
       (: (hs.eventtap.event.newSystemKeyEvent key down?) :post))))
 
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Sources
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn scan-apps []
+(defn scan-apps
   "Apps in `app-dirs` and their subfolders, e.g. Utilities and Nix Apps."
+  []
   (let [acc []
         seen {}]
     (fn add [path]
       (let [real (or (hs.fs.pathToAbsolute path) path)]
-        (when (not (. seen real))
-          (tset seen real true)
-          (table.insert acc {:text (: (basename path) :gsub "%.app$" "")
-                             :annotation (abbreviate (dirname path))
-                             :kind :app
-                             : path
-                             :id (.. "app:" real)}))))
+        (when-not (. seen real)
+          (assoc! seen real true)
+          (conj! acc {:text (: (basename path) :gsub "%.app$" "")
+                      :annotation (abbreviate (dirname path))
+                      :kind :app
+                      : path
+                      :id (.. "app:" real)}))))
     (fn scan [dir depth]
       (let [(ok iter state) (pcall hs.fs.dir dir)]
         (when (and ok iter)
+          ;; A directory iterator, not a collection.
           (each [name (values iter state)]
-            (when (not (name:match "^%."))
+            (when-not (name:match "^%.")
               (let [path (.. dir "/" name)]
-                (if (name:match "%.app$") (add path)
-                    (and (< depth 2)
-                         (= (hs.fs.attributes path :mode) :directory))
-                    (scan path (+ depth 1)))))))))
-    (each [_ dir (ipairs app-dirs)] (scan dir 0))
-    (each [_ path (ipairs extra-apps)] (add path))
+                (cond (name:match "%.app$") (add path)
+                      (and (< depth 2)
+                           (= (hs.fs.attributes path :mode) :directory))
+                      (scan path (+ depth 1)))))))))
+    (doseq [dir app-dirs] (scan dir 0))
+    (doseq [path extra-apps] (add path))
     acc))
 
-(var panes-cache nil)
+(def panes-cache (atom nil))
 
 ;; Panes whose extension has no usable name, or that should not be listed.
-(local pane-names {"com.apple.Battery-Settings.extension" :Battery
+(def pane-names {"com.apple.Battery-Settings.extension" :Battery
                    "com.apple.HeadphoneSettings" :Headphones
                    "com.apple.settings.Storage" :Storage
                    "com.apple.SecurityImprovements-Settings.extension" false
                    "com.apple.FollowUpSettings.FollowUpSettingsExtension" false})
 
-(fn settings-panes []
-  "The panes of System Settings, including General's."
-  (when (not panes-cache)
-    (let [ext-dir "/System/Library/ExtensionKit/Extensions/"
-          panes {"com.apple.systempreferences.GeneralSettings" :General}]
-      (each [name (hs.fs.dir ext-dir)]
-        (when (name:match "%.appex$")
-          (let [contents (.. ext-dir name "/Contents/")
-                info (or (hs.plist.read (.. contents "Info.plist")) {})
-                id info.CFBundleIdentifier
-                point (?. info :EXAppExtensionAttributes :EXExtensionPointIdentifier)]
-            (when (and id (= point "com.apple.Settings.extension.ui"))
-              (let [loc (hs.plist.read (.. contents "Resources/InfoPlist.loctable"))
-                    en (or (?. loc :en) {})
-                    override (. pane-names id)]
-                (tset panes id (if (not= override nil) override
+(defn read-panes
+  "Each System Settings pane's id and name, false for the ones not listed."
+  []
+  (let [ext-dir "/System/Library/ExtensionKit/Extensions/"
+        panes {"com.apple.systempreferences.GeneralSettings" :General}]
+    (each [name (hs.fs.dir ext-dir)]
+      (when (name:match "%.appex$")
+        (let [contents (.. ext-dir name "/Contents/")
+              info (or (hs.plist.read (.. contents "Info.plist")) {})
+              id info.CFBundleIdentifier
+              point (?. info :EXAppExtensionAttributes :EXExtensionPointIdentifier)]
+          (when (and id (= point "com.apple.Settings.extension.ui"))
+            (let [loc (hs.plist.read (.. contents "Resources/InfoPlist.loctable"))
+                  en (or (?. loc :en) {})
+                  override (. pane-names id)]
+              (assoc! panes id (if (not= override nil) override
                                    (or en.CFBundleDisplayName en.CFBundleName
                                        info.CFBundleDisplayName))))))))
-      (set panes-cache
-           (icollect [id name (pairs panes)]
-             (when name
-               {:text name
-                :annotation "System Settings"
-                :keywords "settings preferences"
-                :kind :url
-                :url (.. "x-apple.systempreferences:" id)
-                :id (.. "pane:" id)})))
-      (table.sort panes-cache #(< $1.text $2.text))))
-  panes-cache)
+    panes))
 
-(fn command [text f keywords]
+(defn pane-candidate [[id name]]
+  (when name
+    {:text name
+     :annotation "System Settings"
+     :keywords "settings preferences"
+     :kind :url
+     :url (.. "x-apple.systempreferences:" id)
+     :id (.. "pane:" id)}))
+
+(defn settings-panes
+  "The panes of System Settings, including General's."
+  []
+  (when-not (deref panes-cache)
+    (reset! panes-cache (->> (read-panes)
+                             (keep pane-candidate)
+                             (sort-by #(. $1 :text)))))
+  (deref panes-cache))
+
+(defn command [text f keywords]
   {: text :annotation :System :kind :command :run f : keywords
    :id (.. "command:" text)})
 
-(fn via [module f]
+(defn via
   "Call F of MODULE, required only when it runs."
+  [module f]
   #((. (require module) f)))
 
-(fn system-commands []
+(defn system-commands []
   [(command "Lock Screen" hs.caffeinate.lockScreen)
    (command "Sleep" hs.caffeinate.systemSleep)
    (command "Sleep Displays" #(hs.execute "pmset displaysleepnow"))
@@ -259,126 +275,131 @@ The items you pick most often move to the top.
    (command "Clear All History…" (via :privacy :confirm-clear-all)
             "forget everything privacy security")])
 
-(fn volume-commands []
-  (let [acc []]
-    (each [path info (pairs (or (hs.fs.volume.allVolumes) {}))]
-      (when (or info.NSURLVolumeIsEjectableKey info.NSURLVolumeIsRemovableKey)
-        (table.insert acc
-                      (command (.. "Eject " (or info.NSURLVolumeLocalizedNameKey
-                                                (basename path)))
-                               #(let [(ok err) (hs.fs.volume.eject path)]
-                                  (minibuffer.message
-                                   (if ok (.. "Ejected " path)
-                                       (.. "Could not eject " path ": "
-                                           (tostring err)))))
-                               "unmount"))))
-    acc))
+(defn volume-commands []
+  (keep (fn [[path info]]
+          (when (or info.NSURLVolumeIsEjectableKey info.NSURLVolumeIsRemovableKey)
+            (command (.. "Eject " (or info.NSURLVolumeLocalizedNameKey
+                                      (basename path)))
+                     #(let [(ok err) (hs.fs.volume.eject path)]
+                        (minibuffer.message
+                         (if ok (.. "Ejected " path)
+                             (.. "Could not eject " path ": "
+                                 (tostring err)))))
+                     "unmount")))
+        (or (hs.fs.volume.allVolumes) {})))
 
-(fn running-app-commands []
-  (let [acc []]
-    (each [_ app (ipairs (hs.application.runningApplications))]
-      (when (= (: app :kind) 1)
-        (let [name (or (: app :name) "?")]
-          (each [_ [verb f] (ipairs [[:Quit #(: app :kill)]
-                                     [:Hide #(: app :hide)]
-                                     ["Force Quit" #(: app :kill9)]
-                                     [:Relaunch #((. (require :buffers) :relaunch) app)]])]
-            (table.insert acc {:text (.. verb " " name)
-                               :annotation "Running"
-                               :kind :command
-                               :run f
-                               :id (.. "running:" verb ":" name)})))))
-    acc))
+(defn app-commands [app]
+  (let [name (or (: app :name) "?")]
+    (map (fn [[verb f]]
+           {:text (.. verb " " name)
+            :annotation "Running"
+            :kind :command
+            :run f
+            :id (.. "running:" verb ":" name)})
+         [[:Quit #(: app :kill)]
+          [:Hide #(: app :hide)]
+          ["Force Quit" #(: app :kill9)]
+          [:Relaunch #((. (require :buffers) :relaunch) app)]])))
 
-(fn shortcut-commands []
+(defn running-app-commands []
+  (->> (hs.application.runningApplications)
+       (filter #(= (: $1 :kind) 1))
+       (mapcat app-commands)))
+
+(defn shortcut-commands []
   (let [(ok cmds) (pcall system-shortcuts.commands)]
-    (icollect [_ c (ipairs (if ok cmds []))]
-      {:text c.name
-       :annotation c.category
-       :kind :command
-       :run #(system-shortcuts.run c.id)
-       :id (.. "shortcut:" c.id)})))
+    (map (fn [c]
+           {:text c.name
+            :annotation c.category
+            :kind :command
+            :run #(system-shortcuts.run c.id)
+            :id (.. "shortcut:" c.id)})
+         (if ok cmds []))))
 
 
-;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Usage
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn usage [] (or (hs.settings.get usage-key) {}))
+(defn usage [] (or (hs.settings.get usage-key) {}))
 
-(fn record-use [candidate]
+(defn record-use [candidate]
   (when candidate.id
-    (let [counts (usage)]
-      (tset counts candidate.id (+ 1 (or (. counts candidate.id) 0)))
-      (hs.settings.set usage-key counts))))
+    (hs.settings.set usage-key
+                     (update (usage) candidate.id (fnil inc 0)))))
 
-(fn history-count [] (accumulate [n 0 _ (pairs (usage))] (+ n 1)))
+(defn history-count [] (count (usage)))
 
-(fn clear-history []
+(defn clear-history
   "Forget how often each item was picked, so none is ranked first."
+  []
   (hs.settings.clear usage-key))
 
-(fn by-usage [candidates]
+(defn by-usage
   "CANDIDATES, most used first, otherwise in their original order."
-  (let [counts (usage)
-        indexed (icollect [i c (ipairs candidates)]
-                  {: c : i :n (or (. counts (or c.id "")) 0)})]
-    (table.sort indexed #(if (= $1.n $2.n) (< $1.i $2.i) (> $1.n $2.n)))
-    (icollect [_ x (ipairs indexed)] x.c)))
+  [candidates]
+  (let [counts (usage)]
+    (sort-by #(- (or (. counts (or $1.id "")) 0)) candidates)))
 
 ;; The apps found by the last scan, dropped when an app folder changes.
-(var apps-cache nil)
+(def apps-cache (atom nil))
 
-(fn cached-apps []
-  (when (not apps-cache) (set apps-cache (scan-apps)))
-  apps-cache)
+(defn cached-apps []
+  (when-not (deref apps-cache) (reset! apps-cache (scan-apps)))
+  (deref apps-cache))
 
-(fn collection []
-  (let [acc []]
-    (each [_ source (ipairs [cached-apps settings-panes system-commands
-                             volume-commands shortcut-commands
-                             running-app-commands])]
-      (let [(ok items) (pcall source)]
-        (if ok
-            (each [_ c (ipairs items)] (table.insert acc c))
-            (print (.. "launcher: " (tostring items))))))
-    (by-usage acc)))
+(defn source-items
+  "The candidates of SOURCE, none if it fails."
+  [source]
+  (let [(ok items) (pcall source)]
+    (if ok
+        items
+        (do (print (.. "launcher: " (tostring items)))
+            []))))
+
+(defn collection []
+  (->> [cached-apps settings-panes system-commands volume-commands
+        shortcut-commands running-app-commands]
+       (mapcat source-items)
+       (by-usage)))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Candidates computed from the input
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local calc-env (setmetatable {:e (math.exp 1) :ln math.log}
-                              {:__index math}))
+(def calc-env (setmetatable {:e (math.exp 1) :ln math.log}
+                            {:__index math}))
 
-(fn calculate [input]
+(defn calculate
   "The value of INPUT as arithmetic, or as any math expression after =."
+  [input]
   (let [explicit (input:match "^=%s*(.+)$")
         expr (or explicit input)]
     (when (and (or explicit
                    (and (expr:match "%d") (expr:match "[%+%-%*/%%%^]")))
                (not (expr:match "[^%w%s%.%+%-%*/%%%^%(%),_]"))
-               (accumulate [ok true id (expr:gmatch "%a[%w_]*")]
-                 (and ok (or (= (type (. calc-env id)) :number)
-                             (= (type (. calc-env id)) :function)))))
+               (every? (fn [id]
+                         (or (= (type (. calc-env id)) :number)
+                             (= (type (. calc-env id)) :function)))
+                       (str.re-seq "%a[%w_]*" expr)))
       (let [f (load (.. "return " expr) :calc :t calc-env)
             (ok value) (when f (pcall f))]
         (when (and ok (= (type value) :number) (= value value))
-          (if (and (= (math.type value) :float)
-                   (= value (math.floor value))
-                   (< (math.abs value) 1e15))
-              (string.format "%d" value)
-              (= (math.type value) :integer) (tostring value)
-              (string.format "%.12g" value)))))))
+          (cond (and (= (math.type value) :float)
+                     (= value (math.floor value))
+                     (< (math.abs value) 1e15))
+                (string.format "%d" value)
+                (= (math.type value) :integer) (tostring value)
+                :else (string.format "%.12g" value)))))))
 
-(fn url-of [input]
-  (if (input:match "^%a[%w+.-]*://%S+$") input
-      (let [host (or (input:match "^([%w.-]+)$") (input:match "^([%w.-]+)[:/]%S*$"))]
-        (and host (host:match "^[%w-]+%.[%w.-]*%a%a$")))
-      (.. "https://" input)))
+(defn url-of [input]
+  (cond (input:match "^%a[%w+.-]*://%S+$") input
+        (let [host (or (input:match "^([%w.-]+)$") (input:match "^([%w.-]+)[:/]%S*$"))]
+          (and host (host:match "^[%w-]+%.[%w.-]*%a%a$")))
+        (.. "https://" input)))
 
-(fn search-candidate [search query]
+(defn search-candidate [search query]
   (let [encoded (: (hs.http.encodeForQuery query) :gsub "%%" "%%%%")
         url (search.url:gsub "%%s" encoded)]
     {:text (.. "Search " search.name " for " query)
@@ -387,127 +408,133 @@ The items you pick most often move to the top.
      : url}))
 
 ;; Spotlight file search, run in the background as the input changes.
-(local files {:query nil :results [] :done false :task nil :timer nil})
+(def files (atom {:query nil :results [] :done false :task nil :timer nil}))
 
-(fn file-query [terms content?]
+(defn file-query [terms content?]
   (if content?
       terms
-      (table.concat
-       (icollect [term (terms:gmatch "%S+")]
-         (.. "kMDItemFSName == \"*" (term:gsub "[\"\\*]" "\\%0") "*\"cd"))
-       " && ")))
+      (str.join " && "
+                (map (fn [term]
+                       (.. "kMDItemFSName == \"*" (term:gsub "[\"\\*]" "\\%0") "*\"cd"))
+                     (str.re-seq "%S+" terms)))))
 
-(fn file-rank [path]
+(defn file-rank
   "Lower is better: files in the home folder first, then shorter paths."
-  (+ (if (= (path:sub 1 (+ (length home) 1)) (.. home "/")) 0 1000)
+  [path]
+  (+ (if (str.starts-with? path (.. home "/")) 0 1000)
      (if (path:match "/Library/") 500 0)
      (length path)))
 
-(fn finish-file-search [key paths]
-  (when (= files.query key)
-    (table.sort paths #(< (file-rank $1) (file-rank $2)))
-    (set files.results
-         (icollect [i path (ipairs paths)]
-           (when (<= i file-rows)
-             {:text (basename path)
-              :annotation (abbreviate (dirname path))
-              :kind :file
-              : path})))
-    (set files.done true)
-    (set files.task nil)
+(defn file-candidate [path]
+  {:text (basename path) :annotation (abbreviate (dirname path)) :kind :file
+   : path})
+
+(defn finish-file-search [key paths]
+  (when (= (. (deref files) :query) key)
+    (swap! files assoc
+           :results (->> paths
+                         (sort-by file-rank)
+                         (take file-rows)
+                         (map file-candidate))
+           :done true)
+    (swap! files dissoc :task)
     (minibuffer.refresh)))
 
-(fn start-file-search [key query content?]
+(defn start-file-search [key query content?]
   (let [paths []
         seen {}
-        buffer {:rest ""}]
+        unfinished (atom "")]
     (fn add-lines [data]
-      (let [text (.. buffer.rest (or data ""))]
-        (set buffer.rest (or (text:match "[^\n]*$") ""))
-        (each [line (text:gmatch "([^\n]*)\n")]
+      (let [text (.. (deref unfinished) (or data ""))]
+        (reset! unfinished (or (text:match "[^\n]*$") ""))
+        (doseq [line (str.re-seq "([^\n]*)\n" text)]
           (when (and (not= line "") (not (. seen line)) (not (line:match "/%."))
                      (< (length paths) file-limit))
-            (tset seen line true)
-            (table.insert paths line)))))
-    (set files.task
-         (hs.task.new "/usr/bin/mdfind"
-                      (fn [_ stdout]
-                        (add-lines stdout)
-                        (finish-file-search key paths))
-                      (fn [task stdout]
-                        (add-lines stdout)
-                        (when (>= (length paths) file-limit)
-                          (: task :terminate))
-                        true)
-                      [(file-query query content?)]))
-    (: files.task :start)))
+            (assoc! seen line true)
+            (conj! paths line)))))
+    (swap! files assoc :task
+           (hs.task.new "/usr/bin/mdfind"
+                        (fn [_ stdout]
+                          (add-lines stdout)
+                          (finish-file-search key paths))
+                        (fn [task stdout]
+                          (add-lines stdout)
+                          (when (>= (length paths) file-limit)
+                            (: task :terminate))
+                          true)
+                        [(file-query query content?)]))
+    (: (. (deref files) :task) :start)))
 
-(fn file-search [query content?]
+(defn file-search
   "The file search results for QUERY so far, starting the search if needed."
+  [query content?]
   (let [key (.. (if content? "in:" "name:") query)]
-    (when (not= files.query key)
-      (when files.task (: files.task :terminate) (set files.task nil))
-      (when files.timer (: files.timer :stop))
-      (set files.query key)
-      (set files.results [])
-      (set files.done false)
-      (set files.timer (hs.timer.doAfter 0.15 #(when (= files.query key)
-                                                 (start-file-search key query content?)))))
-    (if (and files.done (= (length files.results) 0))
-        [{:text (.. "No files match " query) :kind :none}]
-        (not files.done)
-        (doto (icollect [_ c (ipairs files.results)] c)
-          (table.insert {:text "Searching…" :kind :none}))
-        files.results)))
+    (when (not= (. (deref files) :query) key)
+      (let [{: task : timer} (deref files)]
+        (when task
+          (: task :terminate)
+          (swap! files dissoc :task))
+        (when timer (: timer :stop)))
+      (swap! files assoc :query key :results [] :done false)
+      (swap! files assoc :timer
+             (hs.timer.doAfter 0.15 #(when (= (. (deref files) :query) key)
+                                       (start-file-search key query content?)))))
+    (let [{: done : results} (deref files)]
+      (cond (and done (empty? results))
+            [{:text (.. "No files match " query) :kind :none}]
+            (not done) (conj results {:text "Searching…" :kind :none})
+            :else results))))
 
-(fn dynamic [input]
-  (let [input (trim input)
+(defn shell-candidate [cmd]
+  (if (= cmd "")
+      {:text "Type a shell command to run in a terminal" :kind :none}
+      {:text (.. "Run " cmd) :annotation "Terminal" :kind :shell :command cmd}))
+
+(defn file-candidates [q mode]
+  (if (= q "")
+      [{:text "Type a file name" :kind :none}]
+      (map (fn [c]
+             (if (and (= c.kind :file) (= mode :find))
+                 {:text c.text :annotation c.annotation :kind :reveal
+                  :path c.path}
+                 c))
+           (file-search q (= mode :in)))))
+
+(defn dynamic [input]
+  (let [input (str.trim input)
         (keyword query) (input:match "^(%S+)%s+(.+)$")
         search (when keyword
-                 (accumulate [found nil _ s (ipairs web-searches)]
-                   (or found (when (= s.keyword keyword) s))))
-        file-mode (or (when (input:match "^'") [(trim (input:sub 2)) :open])
-                      (when (= keyword :open) [query :open])
-                      (when (= keyword :find) [query :find])
-                      (when (= keyword :in) [query :in]))]
-    (if (= input "") {}
-        (input:match "^%$")
-        (let [cmd (trim (input:sub 2))]
-          {:only [(if (= cmd "")
-                      {:text "Type a shell command to run in a terminal" :kind :none}
-                      {:text (.. "Run " cmd) :annotation "Terminal" :kind :shell
-                       :command cmd})]})
-        file-mode
-        (let [[q mode] file-mode]
-          {:only (if (= q "")
-                     [{:text "Type a file name" :kind :none}]
-                     (icollect [_ c (ipairs (file-search q (= mode :in)))]
-                       (if (and (= c.kind :file) (= mode :find))
-                           {:text c.text :annotation c.annotation :kind :reveal
-                            :path c.path}
-                           c)))})
-        (let [before []
-              result (calculate input)
-              url (url-of input)]
-          (when result
-            (table.insert before {:text (.. "= " result) :annotation "Copy"
-                                  :kind :copy :value result}))
-          (when search
-            (table.insert before (search-candidate search query)))
-          (when url
-            (table.insert before {:text (.. "Open " url) :annotation "URL"
-                                  :kind :url : url}))
-          {: before
-           :after (if search []
-                      (icollect [_ s (ipairs web-searches)]
-                        (when s.fallback (search-candidate s input))))}))))
+                 (find-first #(= $1.keyword keyword) web-searches))
+        file-mode (cond (input:match "^'") [(str.trim (input:sub 2)) :open]
+                        (= keyword :open) [query :open]
+                        (= keyword :find) [query :find]
+                        (= keyword :in) [query :in])]
+    (cond
+      (= input "") {}
+      (input:match "^%$") {:only [(shell-candidate (str.trim (input:sub 2)))]}
+      file-mode (let [[q mode] file-mode]
+                  {:only (file-candidates q mode)})
+      :else
+      (let [result (calculate input)
+            url (url-of input)
+            before (cond-> []
+                     result (conj {:text (.. "= " result) :annotation "Copy"
+                                   :kind :copy :value result})
+                     search (conj (search-candidate search query))
+                     url (conj {:text (.. "Open " url) :annotation "URL"
+                                :kind :url : url}))]
+        {: before
+         :after (if search []
+                    (->> web-searches
+                         (filter #(. $1 :fallback))
+                         (map #(search-candidate $1 input))))}))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Actions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn run-in-terminal [cmd]
+(defn run-in-terminal [cmd]
   (let [shell (or (os.getenv :SHELL) "/bin/zsh")
         script (.. cmd "; exec " shell " -l")]
     (if (hs.fs.attributes terminal)
@@ -516,66 +543,73 @@ The items you pick most often move to the top.
          (.. "tell application \"Terminal\"\nactivate\ndo script "
              (hs.inspect script) "\nend tell")))))
 
-(fn value-of [candidate]
+(defn value-of
   "What copying or Large Type use for CANDIDATE."
+  [candidate]
   (or candidate.value candidate.path candidate.url candidate.command
       candidate.text))
 
-(fn run [candidate]
-  (let [kind candidate.kind]
-    (if (= kind :app) (open candidate.path)
-        (= kind :file) (open candidate.path)
-        (= kind :reveal) (open "-R" candidate.path)
-        (= kind :url) (open candidate.url)
-        (= kind :command) (candidate.run)
-        (= kind :copy) (copy candidate.value)
-        (= kind :shell) (run-in-terminal candidate.command))))
+(defn run [candidate]
+  (case candidate.kind
+    :app (open candidate.path)
+    :file (open candidate.path)
+    :reveal (open "-R" candidate.path)
+    :url (open candidate.url)
+    :command (candidate.run)
+    :copy (copy candidate.value)
+    :shell (run-in-terminal candidate.command)))
 
-(fn accept [candidate input flags]
+(defn accept [candidate input flags]
   (when (and candidate (not= candidate.kind :none))
     (record-use candidate)
-    (if (and flags flags.cmd candidate.path) (open "-R" candidate.path)
-        (and flags flags.alt) (copy (value-of candidate))
-        (run candidate))))
+    (cond (and flags flags.cmd candidate.path) (open "-R" candidate.path)
+          (and flags flags.alt) (copy (value-of candidate))
+          :else (run candidate))))
 
-(fn quick-look [candidate]
+(defn quick-look [candidate]
   (when (and candidate candidate.path)
     (let [task (hs.task.new "/usr/bin/qlmanage" nil ["-p" candidate.path])]
       (: task :start)
       ;; The preview opens in the background; bring it forward so ESC or
       ;; Space close it.
       (hs.timer.doAfter 0.5
-                        #(let [app (hs.application.applicationForPID (: task :pid))]
-                           (when app (: app :activate true)))))))
+                        #(when-let [app (hs.application.applicationForPID (: task :pid))]
+                           (: app :activate true))))))
 
-(fn file? [candidate]
+(defn file? [candidate]
   (and candidate candidate.path (or (= candidate.kind :file) (= candidate.kind :reveal))))
 
-(fn open-in-emacs [candidate]
+(defn open-in-emacs [candidate]
   (if (file? candidate)
       (do
         ((. (require :emacs) :emacsclient) ["-n" candidate.path])
         (hs.timer.doAfter 0.2 #(hs.application.launchOrFocus :Emacs)))
       (minibuffer.message "Only files open in Emacs")))
 
-(fn large-type-of [candidate input]
+(defn large-type-of [candidate input]
   (large-type.show (if (and candidate (not= candidate.kind :none)) (value-of candidate) input)))
 
-(fn act [candidate input]
+(defn action-item [text key f]
+  {: text :annotation key :run f})
+
+(defn act
   "Choose what to do with CANDIDATE from a list of the actions that apply to it."
+  [candidate input]
   (when (and candidate (not= candidate.kind :none))
     (let [c candidate
           path c.path
           file (file? c)
-          items []]
-      (fn add [text key f] (table.insert items {: text :annotation key :run f}))
-      (if file (add "Open" "RET" #(open path)) (add "Run" "RET" #(run c)))
-      (when file (add "Open in Emacs" "s-e" #(open-in-emacs c)))
-      (when path (add "Reveal in Finder" "s-RET" #(open "-R" path)))
-      (add (if path "Copy Path" "Copy") "M-w" #(copy (value-of c)))
-      (when file (add "Copy Name" nil #(copy c.text)))
-      (when path (add "Quick Look" "s-y" #(quick-look c)))
-      (add "Large Type" "s-l" #(large-type-of c input))
+          items (cond-> [(if file
+                             (action-item "Open" "RET" #(open path))
+                             (action-item "Run" "RET" #(run c)))]
+                  file (conj (action-item "Open in Emacs" "s-e" #(open-in-emacs c)))
+                  path (conj (action-item "Reveal in Finder" "s-RET" #(open "-R" path)))
+                  true (conj (action-item (if path "Copy Path" "Copy") "M-w"
+                                          #(copy (value-of c))))
+                  file (conj (action-item "Copy Name" nil #(copy c.text)))
+                  path (conj (action-item "Quick Look" "s-y" #(quick-look c)))
+                  true (conj (action-item "Large Type" "s-l"
+                                          #(large-type-of c input))))]
       (minibuffer.completing-read
        (.. c.text ": ")
        items
@@ -584,45 +618,47 @@ The items you pick most often move to the top.
                        (record-use c)
                        (choice.run)))}))))
 
-(local actions
-       {"M-w" #(when $1 (copy (value-of $1)))
-        "s-l" large-type-of
-        "s-y" quick-look
-        "s-e" open-in-emacs
-        "C-." act})
+(def actions
+     {"M-w" #(when $1 (copy (value-of $1)))
+      "s-l" large-type-of
+      "s-y" quick-look
+      "s-e" open-in-emacs
+      "C-." act})
 
-(var warm-timer nil)
-(var apps-watchers nil)
+(def warm-timer (atom nil))
+(def apps-watchers (atom nil))
 
-(fn show [?input]
+(defn show
   "Open the launcher in the minibuffer, with ?INPUT typed in, e.g. ' to start
   a file search."
+  [?input]
   (minibuffer.completing-read "Run: " (collection)
                               {:on-accept accept
                                : dynamic
                                : actions})
-  (when (= (type ?input) :string) (minibuffer.set-input ?input)))
+  (when (string? ?input) (minibuffer.set-input ?input)))
 
-(fn file-candidate [path]
-  {:text (basename path) :annotation (abbreviate (dirname path)) :kind :file
-   : path})
-
-(fn read-file [prompt paths]
+(defn read-file
   "Read one of PATHS in the minibuffer and open it, with the launcher's file
   keys (s-RET reveals, M-w copies the path, s-y, s-e, C-.)."
-  (minibuffer.completing-read prompt (icollect [_ p (ipairs paths)] (file-candidate p))
+  [prompt paths]
+  (minibuffer.completing-read prompt (map file-candidate paths)
                               {:on-accept accept : actions}))
 
-(fn init []
+(defn watch-apps
+  "A watcher on DIR, when it exists, that drops the cached apps."
+  [dir]
+  (when (hs.fs.attributes dir)
+    (: (hs.pathwatcher.new dir #(reset! apps-cache nil)) :start)))
+
+(defn init
   "Read the apps, Settings panes and shortcuts ahead of the first show, which
   would otherwise take a few hundred milliseconds to open, and watch the app
   folders so installed or removed apps are scanned again."
-  (set warm-timer (hs.timer.doAfter 1 #(collection)))
-  (set apps-watchers
-       (icollect [_ dir (ipairs app-dirs)]
-         (when (hs.fs.attributes dir)
-           (: (hs.pathwatcher.new dir #(set apps-cache nil)) :start))))
-  apps-watchers)
+  []
+  (reset! warm-timer (hs.timer.doAfter 1 #(collection)))
+  (reset! apps-watchers (keep watch-apps app-dirs))
+  (deref apps-watchers))
 
 {: init
  : show

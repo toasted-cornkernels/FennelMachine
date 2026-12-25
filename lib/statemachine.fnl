@@ -38,65 +38,62 @@ the next transition.
 "
 
 
-(require-macros :lib.macros)
-(local atom (require :lib.atom))
-(local {: call-when
-        : merge} (require :lib.functional))
+(require-macros :lib.clojure)
+(ns lib.statemachine
+  (:require [lib.core :refer [atom deref reset! swap! assoc dissoc assoc! fn? get]]))
 
 
-(fn update-state
+(defn update-state
   [fsm state]
-  (atom.swap! fsm.state (fn [_ state] state) state))
+  (reset! fsm.state state))
 
-(fn get-transition-function
+(defn get-transition-function
   [fsm current-state action]
   (. fsm.states current-state action))
 
-(fn get-state
+(defn get-state
   [fsm]
-  (atom.deref fsm.state))
+  (deref fsm.state))
 
-(fn send
-  [fsm action extra]
+(defn send
   "
   Based on the action and the fsm's current-state, set the new state and call
   all subscribers with the previous state, new state, action, and extra.
   "
+  [fsm action extra]
   (let [state (get-state fsm)
         {: current-state : context} state]
     (if-let [tx-fn (get-transition-function fsm current-state action)]
-            (let [
-                  transition (tx-fn state action extra)
-                  new-state (if transition transition.state state)
-                  effect (if transition transition.effect nil)]
+      (let [transition (tx-fn state action extra)
+            new-state (if transition transition.state state)
+            effect (if transition transition.effect nil)]
 
-              (update-state fsm new-state)
-              ; Call all subscribers
-              (each [_ sub (pairs (atom.deref fsm.subscribers))]
-                (sub {:prev-state state :next-state new-state : action : effect : extra}))
-              true)
-            (do
-              (if fsm.log
-                  (fsm.log.df "Action :%s does not have a transition function in state :%s"
-                              action current-state))
-              false))))
+        (update-state fsm new-state)
+        ; Call all subscribers, skipping any an earlier one unsubscribed
+        (doseq [[sub-key sub] (deref fsm.subscribers)
+                :when (get (deref fsm.subscribers) sub-key)]
+          (sub {:prev-state state :next-state new-state : action : effect : extra}))
+        true)
+      (do
+        (when fsm.log
+          (fsm.log.df "Action :%s does not have a transition function in state :%s"
+                      action current-state))
+        false))))
 
-(fn subscribe
-  [fsm sub]
+(defn subscribe
   "
   Adds a subscriber to the provided fsm. Returns a function to unsubscribe
   Naive: Because each entry is keyed by the function address it doesn't allow
   the same function to subscribe more than once.
   "
+  [fsm sub]
   (let [sub-key (tostring sub)]
-    (atom.swap! fsm.subscribers (fn [subs sub]
-                                  (merge {sub-key sub} subs)) sub)
+    (swap! fsm.subscribers assoc sub-key sub)
     ; Return the unsub func
     (fn []
-      (atom.swap! fsm.subscribers (fn [subs key] (tset subs key nil) subs) sub-key))))
+      (swap! fsm.subscribers dissoc sub-key))))
 
-(fn effect-handler
-  [effect-map]
+(defn effect-handler
   "
   Takes a map of effect->function and returns a function that handles these
   effects by calling the mapped-to function, and then calls that function's
@@ -104,27 +101,30 @@ the next transition.
 
   These functions must return their own cleanup function or nil.
   "
+  [effect-map]
   ;; Create a one-time atom used to store the cleanup function
-  (let [cleanup-ref (atom.new nil)]
+  (let [cleanup-ref (atom nil)]
     ;; Return a subscriber function
     (fn [{: prev-state : next-state : action : effect : extra}]
       ;; Whenever a transition occurs, call the cleanup function, if set
-      (call-when (atom.deref cleanup-ref))
+      (let [cleanup (deref cleanup-ref)]
+        (when (fn? cleanup) (cleanup)))
       ;; Get a new cleanup function or nil and update cleanup-ref atom
-      (atom.reset! cleanup-ref
-                   (call-when (. effect-map effect) next-state extra)))))
+      (reset! cleanup-ref
+              (let [f (. effect-map effect)]
+                (when (fn? f) (f next-state extra)))))))
 
-(fn create-machine
+(defn create-machine
   [template]
-  (let [fsm  {:state (atom.new {:current-state template.state.current-state :context template.state.context})
-              :states template.states
-              :subscribers (atom.new {})
-              :log (if template.log (hs.logger.new template.log "info"))}]
+  (let [fsm {:state (atom {:current-state template.state.current-state :context template.state.context})
+             :states template.states
+             :subscribers (atom {})
+             :log (if template.log (hs.logger.new template.log "info"))}]
     ; Add methods
-    (tset fsm :get-state (partial get-state fsm))
-    (tset fsm :send (partial send fsm))
-    (tset fsm :subscribe (partial subscribe fsm))
-    fsm))
+    (doto fsm
+      (assoc! :get-state (partial get-state fsm))
+      (assoc! :send (partial send fsm))
+      (assoc! :subscribe (partial subscribe fsm)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports

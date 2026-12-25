@@ -16,202 +16,223 @@ segmented ones with a hanging indent under their second segment.
   ?                               list these keys in the echo area
   q ESC C-g                       quit; Cmd chords quit and pass through
 "
-(local which-key (require :lib.which-key))
-(local hotkeys (require :lib.hotkeys))
-(local minibuffer (require :lib.minibuffer))
-(local {: palette : font-name : font-size} which-key)
+(require-macros :lib.clojure)
+(ns lib.help
+  (:require [lib.which-key :as which-key :refer [palette font-name font-size]]
+            [lib.hotkeys :as hotkeys]
+            [lib.minibuffer :as minibuffer]
+            [lib.core :refer [atom deref reset! swap! assoc map reduce range
+                              find-first conj! string? some?]]
+            [lib.string :as str]))
 
 ;; Faces name palette roles, read as drawn so a theme switch shows at once.
-(local faces {:fg :fg :heading :prefix :key :key :dim :dim})
-(local pad-x 18)
-(local pad-y 12)
-(local max-cols 110)
-(local buffer-name "*Hammerspoon Help*")
+(def faces {:fg :fg :heading :prefix :key :key :dim :dim})
+(def pad-x 18)
+(def pad-y 12)
+(def max-cols 110)
+(def buffer-name "*Hammerspoon Help*")
 
-(local line-height
+(def line-height
        (. (hs.drawing.getTextDrawingSize "M" {:font font-name :size font-size}) :h))
 
-(var hud nil)
+(def hud (atom nil))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Lines
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn split-lines [s]
-  (icollect [l (string.gmatch (.. s "\n") "(.-)\n")] l))
-
-(fn segments [line]
+(defn segments
   "LINE as a list of [text face] segments."
-  (if (= (type line) :string) [[line :fg]]
-      (icollect [_ seg (ipairs line)]
-        (if (= (type seg) :string) [seg :fg] seg))))
+  [line]
+  (if (string? line) [[line :fg]]
+      (map (fn [seg] (if (string? seg) [seg :fg] seg)) line)))
 
-(fn expand [lines]
+(defn expand-line [line]
+  (if (string? line)
+      (map (fn [l] [[(l:gsub "\t" "    ") :fg]]) (str.split line "\n"))
+      [(map (fn [[text face]] [(: (tostring text) :gsub "\t" "    ") face])
+            (segments line))]))
+
+(defn expand
   "Split string lines on newlines and expand tabs."
-  (let [acc []]
-    (each [_ line (ipairs lines)]
-      (if (= (type line) :string)
-          (each [_ l (ipairs (split-lines line))]
-            (table.insert acc [[(l:gsub "\t" "    ") :fg]]))
-          (table.insert acc (icollect [_ [text face] (ipairs (segments line))]
-                              [(: (tostring text) :gsub "\t" "    ") face]))))
-    acc))
+  [lines]
+  (reduce (fn [acc line] (reduce conj! acc (expand-line line))) [] lines))
 
-(fn plain [segs]
-  (table.concat (icollect [_ [text] (ipairs segs)] text)))
+(defn plain [segs]
+  (table.concat (map (fn [[text]] text) segs)))
 
-(fn width [s] (or (utf8.len s) (length s)))
+(defn width [s] (or (utf8.len s) (length s)))
 
-(fn wrap [segs cols]
+(defn break-at
+  "The last index of the row from START: the last space within AVAIL, or a
+  hard break."
+  [chars start avail]
+  (let [n (length chars)]
+    (if (<= (- n start) (- avail 1))
+        n
+        (let [i (loop [i (+ start avail -1)]
+                  (if (and (> i start) (not= (. chars i 1) " "))
+                      (recur (- i 1))
+                      i))]
+          (if (> i start) i (+ start avail -1))))))
+
+(defn skip-spaces [chars i]
+  (if (and (<= i (length chars)) (= (. chars i 1) " "))
+      (skip-spaces chars (+ i 1))
+      i))
+
+(defn add-char
+  "ROW, built in place, with character C of FACE, joined to a run of its face."
+  [row [c face]]
+  (let [run (. row (length row))]
+    (if (and run (= (. run 2) face))
+        (do (tset run 1 (.. (. run 1) c)) row)
+        (conj! row [c face]))))
+
+(defn wrap
   "Break SEGS into rows of at most COLS characters, preferring spaces."
-  (let [chars []]
-    (each [_ [text face] (ipairs segs)]
-      (each [c (text:gmatch utf8.charpattern)]
-        (table.insert chars [c face])))
-    (let [n (length chars)
-          hang (if (> (length segs) 1)
-                   (math.min (width (. segs 1 1)) (// cols 2))
-                   0)
-          rows []]
-      (var start 1)
-      (while (<= start n)
-        (let [first? (= (length rows) 0)
-              avail (if first? cols (- cols hang))
-              stop (if (<= (- n start) (- avail 1))
-                       n
-                       (do
-                         (var i (+ start avail -1))
-                         (while (and (> i start) (not= (. chars i 1) " "))
-                           (set i (- i 1)))
-                         (if (> i start) i (+ start avail -1))))
-              row (if first? [] [[(string.rep " " hang) :fg]])]
-          (for [i start stop]
-            (let [[c face] (. chars i)
-                  last (. row (length row))]
-              (if (and last (= (. last 2) face))
-                  (tset last 1 (.. (. last 1) c))
-                  (table.insert row [c face]))))
-          (table.insert rows row)
-          (set start (+ stop 1))
-          (while (and (<= start n) (= (. chars start 1) " "))
-            (set start (+ start 1)))))
-      (if (= n 0) [[]] rows))))
+  [segs cols]
+  (let [chars (reduce (fn [acc [text face]]
+                        (each [c (text:gmatch utf8.charpattern)]
+                          (conj! acc [c face]))
+                        acc)
+                      []
+                      segs)
+        n (length chars)
+        hang (if (> (length segs) 1)
+                 (math.min (width (. segs 1 1)) (// cols 2))
+                 0)]
+    (if (= n 0)
+        [[]]
+        (loop [start 1 rows []]
+          (if (> start n)
+              rows
+              (let [first? (= (length rows) 0)
+                    stop (break-at chars start (if first? cols (- cols hang)))
+                    row (reduce (fn [row i] (add-char row (. chars i)))
+                                (if first? [] [[(string.rep " " hang) :fg]])
+                                (range start (+ stop 1)))]
+                (recur (skip-spaces chars (+ stop 1)) (conj! rows row))))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Drawing
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn styled [text face]
+(defn styled [text face]
   (hs.styledtext.new text {:font {:name font-name :size font-size}
                            :color {:hex (or (. palette (. faces face)) face)}
                            :paragraphStyle {:lineBreak :clip}}))
 
-(fn styled-row [row]
-  (accumulate [st (styled "" :fg) _ [text face] (ipairs row)]
-    (.. st (styled text face))))
+(defn styled-row [row]
+  (reduce (fn [st [text face]] (.. st (styled text face)))
+          (styled "" :fg)
+          row))
 
-(fn max-top []
-  (math.max 1 (+ (- (length hud.rows) hud.page) 1)))
+(defn max-top []
+  (let [{: rows : page} (deref hud)]
+    (math.max 1 (+ (- (length rows) page) 1))))
 
-(fn position []
-  (let [top hud.top
-        bottom (+ top hud.page -1)
-        n (length hud.rows)]
-    (if (and (= top 1) (>= bottom n)) "All"
-        (= top 1) "Top"
-        (>= bottom n) "Bot"
-        (.. (math.floor (* 100 (/ (- top 1) (- n hud.page)))) "%"))))
+(defn position []
+  (let [{: top : page : rows} (deref hud)
+        bottom (+ top page -1)
+        n (length rows)]
+    (cond (and (= top 1) (>= bottom n)) "All"
+          (= top 1) "Top"
+          (>= bottom n) "Bot"
+          :else (.. (math.floor (* 100 (/ (- top 1) (- n page)))) "%"))))
 
-(fn mode-line []
-  (let [left (.. " " (position) "  L" hud.top "/" (length hud.rows)
-                 (if hud.query (.. "  /" hud.query) ""))
+(defn mode-line []
+  (let [{: top : rows : query : source : cols} (deref hud)
+        left (.. " " (position) "  L" top "/" (length rows)
+                 (if query (.. "  /" query) ""))
         right (.. "q quit  SPC b page  / search  M-w copy  o Emacs"
-                  (if hud.source "  s source" "") "  ? keys ")
-        gap (math.max 2 (- hud.cols (width left) (width right)))]
+                  (if source "  s source" "") "  ? keys ")
+        gap (math.max 2 (- cols (width left) (width right)))]
     (.. (styled left :fg) (styled (string.rep " " gap) :fg) (styled right :dim))))
 
-(fn render []
-  (let [{: w : h} hud
+(defn render []
+  (let [{: w : h :page page-size : top : rows :match matched : title : canvas} (deref hud)
         body-y (+ pad-y line-height 8)
         elements [{:type :rectangle :action :fill
                    :fillColor {:hex palette.bg :alpha 0.97}
                    :strokeColor {:hex palette.border} :strokeWidth 1
                    :roundedRectRadii {:xRadius 10 :yRadius 10}}
-                  {:type :text :text (styled hud.title :heading)
+                  {:type :text :text (styled title :heading)
                    :frame {:x pad-x :y pad-y :w (- w (* 2 pad-x))
                            :h (+ line-height 2)}}
                   {:type :rectangle :action :fill :fillColor {:hex palette.border}
                    :frame {:x pad-x :y (+ pad-y line-height 3)
                            :w (- w (* 2 pad-x)) :h 1}}]]
-    (for [i 0 (- hud.page 1)]
-      (let [index (+ hud.top i)
-            row (. hud.rows index)
-            y (+ body-y (* i line-height))]
-        (when row
-          (when (= index hud.match)
-            (table.insert elements {:type :rectangle :action :fill
-                                    :fillColor {:hex palette.match}
-                                    :frame {:x (- pad-x 4) : y
-                                            :w (- w (* 2 pad-x) -8)
-                                            :h line-height}}))
-          (table.insert elements {:type :text :text (styled-row row)
-                                  :frame {:x pad-x : y :w (- w (* 2 pad-x))
-                                          :h (+ line-height 2)}}))))
+    (doseq [i (range page-size)
+            :let [index (+ top i)
+                  row (. rows index)
+                  y (+ body-y (* i line-height))]
+            :when row]
+      (when (= index matched)
+        (conj! elements {:type :rectangle :action :fill
+                         :fillColor {:hex palette.match}
+                         :frame {:x (- pad-x 4) : y
+                                 :w (- w (* 2 pad-x) -8)
+                                 :h line-height}}))
+      (conj! elements {:type :text :text (styled-row row)
+                       :frame {:x pad-x : y :w (- w (* 2 pad-x))
+                               :h (+ line-height 2)}}))
     (let [y (- h line-height 10)]
-      (table.insert elements {:type :rectangle :action :fill
-                              :fillColor {:hex palette.mode-line}
-                              :roundedRectRadii {:xRadius 10 :yRadius 10}
-                              :frame {:x 1 :y (- y 4) :w (- w 2)
-                                      :h (+ line-height 13)}})
-      (table.insert elements {:type :text :text (mode-line)
-                              :frame {:x pad-x : y :w (- w (* 2 pad-x))
-                                      :h (+ line-height 2)}}))
-    (: hud.canvas :replaceElements elements)))
+      (conj! elements {:type :rectangle :action :fill
+                       :fillColor {:hex palette.mode-line}
+                       :roundedRectRadii {:xRadius 10 :yRadius 10}
+                       :frame {:x 1 :y (- y 4) :w (- w 2)
+                               :h (+ line-height 13)}})
+      (conj! elements {:type :text :text (mode-line)
+                       :frame {:x pad-x : y :w (- w (* 2 pad-x))
+                               :h (+ line-height 2)}}))
+    (: canvas :replaceElements elements)))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Commands
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn close []
-  (when hud
-    (: hud.tap :stop)
-    (: hud.canvas :delete)
-    (set hud nil)))
+(defn close []
+  (when-let [{: tap : canvas} (deref hud)]
+    (: tap :stop)
+    (: canvas :delete)
+    (reset! hud nil)))
 
-(fn scroll-to [top]
-  (set hud.top (math.max 1 (math.min (max-top) top)))
+(defn scroll-to [top]
+  (swap! hud assoc :top (math.max 1 (math.min (max-top) top)))
   (render))
 
-(fn scroll [n] (scroll-to (+ hud.top n)))
+(defn scroll [n] (scroll-to (+ (. (deref hud) :top) n)))
 
-(fn page [n] (scroll (* n (math.max 1 (- hud.page 1)))))
+(defn page [n] (scroll (* n (math.max 1 (- (. (deref hud) :page) 1)))))
 
-(fn half-page [n] (scroll (* n (math.max 1 (// hud.page 2)))))
+(defn half-page [n] (scroll (* n (math.max 1 (// (. (deref hud) :page) 2)))))
 
-(fn text []
-  (table.concat (icollect [_ line (ipairs hud.lines)] (plain line)) "\n"))
+(defn text []
+  (table.concat (map plain (. (deref hud) :lines)) "\n"))
 
-(fn copy []
+(defn copy []
   (hs.pasteboard.setContents (text))
-  (minibuffer.message (.. "Copied " (length hud.lines) " lines")))
+  (minibuffer.message (.. "Copied " (length (. (deref hud) :lines)) " lines")))
 
-(fn elisp-string [s]
+(defn elisp-string [s]
   (.. "\"" (: (s:gsub "\\" "\\\\") :gsub "\"" "\\\"") "\""))
 
-(fn focus-emacs []
-  (let [app (hs.application.get "org.gnu.Emacs")]
-    (when app (: app :activate))))
+(defn focus-emacs []
+  (when-let [app (hs.application.get "org.gnu.Emacs")]
+    (: app :activate)))
 
-(fn emacsclient [args]
+(defn emacsclient [args]
   (let [emacs (require :emacs)]
     (emacs.emacsclient args)
     (focus-emacs)))
 
-(fn open-in-emacs []
+(defn open-in-emacs
   "Show the text in an Emacs special-mode buffer and focus it."
+  []
   (let [path (os.tmpname)
         file (io.open path :w)]
     (: file :write (text) "\n")
@@ -231,78 +252,76 @@ segmented ones with a hanging indent under their second segment.
           (pop-to-buffer buf)
           (select-frame-set-input-focus (selected-frame)))"
        (elisp-string buffer-name) (elisp-string path)
-       (elisp-string hud.title) (elisp-string path))])
+       (elisp-string (. (deref hud) :title)) (elisp-string path))])
     (close)))
 
-(fn visit-source []
-  (if hud.source
-      (let [{: file : line} hud.source]
-        (emacsclient ["-r" "-n" (.. "+" (or line 1)) file])
+(defn visit-source []
+  (if-let [{: file : line} (. (deref hud) :source)]
+    (do (emacsclient ["-r" "-n" (.. "+" (or line 1)) file])
         (close))
-      (minibuffer.message "No source for this help")))
+    (minibuffer.message "No source for this help")))
 
-(fn search-from [start dir]
-  (let [query (hud.query:lower)]
-    (var i start)
-    (var found nil)
-    (while (and (not found) (>= i 1) (<= i (length hud.rows)))
-      (when (: (: (plain (. hud.rows i)) :lower) :find query 1 true)
-        (set found i))
-      (set i (+ i dir)))
+(defn search-from [start dir]
+  (let [{: rows :query wanted : top :page page-size} (deref hud)
+        query (wanted:lower)
+        found (find-first #(: (: (plain (. rows $1)) :lower) :find query 1 true)
+                          (range start (if (> dir 0) (+ (length rows) 1) 0) dir))]
     (if found
-        (do (set hud.match found)
-            (when (or (< found hud.top) (>= found (+ hud.top hud.page)))
-              (set hud.top (math.max 1 (math.min (max-top) (- found 2)))))
+        (do (swap! hud assoc :match found)
+            (when (or (< found top) (>= found (+ top page-size)))
+              (swap! hud assoc :top (math.max 1 (math.min (max-top) (- found 2)))))
             (render))
-        (minibuffer.message (.. "Search failed: " hud.query)))))
+        (minibuffer.message (.. "Search failed: " wanted)))))
 
-(fn next-match [dir]
-  (if (not hud.query)
+(defn next-match [dir]
+  (let [{: query :match matched : top} (deref hud)]
+    (if-not query
       (minibuffer.message "No previous search")
-      (search-from (+ (or hud.match (- hud.top dir)) dir) dir)))
+      (search-from (+ (or matched (- top dir)) dir) dir))))
 
-(fn read-search []
-  (let [current hud
-        resume #(hs.timer.doAfter 0 #(when (= hud current) (: current.tap :start)))]
-    (: hud.tap :stop)
+(defn read-search []
+  (let [tap (. (deref hud) :tap)
+        ;; The tap tells whether this help is still the one shown.
+        current? #(= (?. (deref hud) :tap) tap)
+        resume #(hs.timer.doAfter 0 #(when (current?) (: tap :start)))]
+    (: tap :stop)
     (minibuffer.completing-read
      "Search: " []
      {:on-accept (fn [_ input]
                    (resume)
-                   (when (and (= hud current) input (not= input ""))
-                     (set hud.query input)
-                     (set hud.match nil)
-                     (search-from hud.top 1)))
+                   (when (and (current?) input (not= input ""))
+                     (swap! hud assoc :query input :match nil)
+                     (search-from (. (deref hud) :top) 1)))
       :on-cancel resume})))
 
-(fn key-help []
+(defn key-help []
   (minibuffer.message
    (.. "j/k line  SPC/b page  d/u half  g/G top/bottom  / n N search  "
        "M-w copy  o Emacs  s source  q quit")
    6))
 
-(local commands
-       (let [t {}
-             bind (fn [keys f] (each [_ k (ipairs keys)] (tset t k f)))]
-         (bind [:j "C-n" "<down>" "RET"] #(scroll 1))
-         (bind [:k "C-p" "<up>"] #(scroll -1))
-         (bind ["SPC" :f "C-v" "<pagedown>"] #(page 1))
-         (bind [:b "DEL" "M-v" "<pageup>"] #(page -1))
-         (bind [:d] #(half-page 1))
-         (bind [:u] #(half-page -1))
-         (bind [:g :< "M-<" "<home>"] #(scroll-to 1))
-         (bind [:G :> "M->" "<end>"] #(scroll-to (max-top)))
-         (bind [:q "ESC" "C-g"] close)
-         (bind ["M-w"] copy)
-         (bind [:o] open-in-emacs)
-         (bind [:s] visit-source)
-         (bind ["/"] read-search)
-         (bind [:n] #(next-match 1))
-         (bind [:N] #(next-match -1))
-         (bind ["?"] key-help)
-         t))
+(def commands
+  (let [t {}
+        bind (fn [keys f] (doseq [k keys] (tset t k f)))]
+    (bind [:j "C-n" "<down>" "RET"] #(scroll 1))
+    (bind [:k "C-p" "<up>"] #(scroll -1))
+    (bind ["SPC" :f "C-v" "<pagedown>"] #(page 1))
+    (bind [:b "DEL" "M-v" "<pageup>"] #(page -1))
+    (bind [:d] #(half-page 1))
+    (bind [:u] #(half-page -1))
+    (bind [:g :< "M-<" "<home>"] #(scroll-to 1))
+    (bind [:G :> "M->" "<end>"] #(scroll-to (max-top)))
+    (bind [:q "ESC" "C-g"] close)
+    (bind ["M-w"] copy)
+    (bind [:o] open-in-emacs)
+    (bind [:s] visit-source)
+    (bind ["/"] read-search)
+    (bind [:n] #(next-match 1))
+    (bind [:N] #(next-match -1))
+    (bind ["?"] key-help)
+    t))
 
-(fn key-of [event]
+(defn key-of [event]
   (let [flags (: event :getFlags)
         chars (: event :getCharacters)]
     (if (and (not flags.ctrl) (not flags.alt) (not flags.cmd) chars
@@ -310,26 +329,26 @@ segmented ones with a hanging indent under their second segment.
         chars
         (hotkeys.event-chord event))))
 
-(fn on-key [event]
+(defn on-key [event]
   (if (. (: event :getFlags) :cmd)
       (do (close) false)
-      (let [f (. commands (key-of event))]
-        (when f (f))
-        true)))
+      (do (when-let [f (. commands (key-of event))] (f))
+          true)))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Entry point
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn show [opts]
+(defn show
   "
   Show help OPTS {:title str :lines [line ...] :source {:file :line}?
   :at-end bool?}, or a plain string, in the viewer. :source enables `s` to
   visit it in Emacs; :at-end starts at the bottom, like *Messages*.
   "
+  [opts]
   (close)
-  (let [opts (if (= (type opts) :string) {:lines [opts]} opts)
+  (let [opts (if (string? opts) {:lines [opts]} opts)
         frame (: (or (hs.screen.mainScreen) (hs.screen.primaryScreen)) :frame)
         cw (which-key.char-width)
         cols (math.min max-cols (math.floor (/ (- (* frame.w 0.9) (* 2 pad-x)) cw)))
@@ -338,31 +357,27 @@ segmented ones with a hanging indent under their second segment.
         max-h (- (* frame.h 0.92) (* 3 line-height) (* 2 pad-y))
         chrome (+ pad-y line-height 8 line-height 24)
         lines (expand (or opts.lines []))
-        rows (let [acc []]
-               (each [_ line (ipairs lines)]
-                 (each [_ row (ipairs (wrap line cols))]
-                   (table.insert acc row)))
-               acc)
-        page (math.max 1 (math.min (length rows)
-                                   (math.floor (/ (- max-h chrome) line-height))))
-        h (+ chrome (* page line-height))
+        rows (reduce (fn [acc line] (reduce conj! acc (wrap line cols))) [] lines)
+        page-size (math.max 1 (math.min (length rows)
+                                        (math.floor (/ (- max-h chrome) line-height))))
+        h (+ chrome (* page-size line-height))
         rect {:x (+ frame.x (/ (- frame.w w) 2))
               :y (+ frame.y (math.max 0 (/ (- max-h h) 2)) (* frame.h 0.03))
               : w : h}
         canvas (doto (hs.canvas.new rect)
                  (: :level hs.canvas.windowLevels.overlay)
                  (: :behavior [:canJoinAllSpaces :stationary]))]
-    (set hud {: canvas : lines : rows : page : cols : w : h
-              :top (if opts.at-end (math.max 1 (+ (- (length rows) page) 1)) 1)
-              :title (or opts.title "Help")
-              :source opts.source
-              :tap (hs.eventtap.new [hs.eventtap.event.types.keyDown] on-key)})
+    (reset! hud {: canvas : lines : rows :page page-size : cols : w : h
+                 :top (if opts.at-end (math.max 1 (+ (- (length rows) page-size) 1)) 1)
+                 :title (or opts.title "Help")
+                 :source opts.source
+                 :tap (hs.eventtap.new [hs.eventtap.event.types.keyDown] on-key)})
     (render)
     (: canvas :show)
-    (: hud.tap :start)
+    (: (. (deref hud) :tap) :start)
     nil))
 
 {: show
  : close
- :showing (fn [] (not= hud nil))
- :current (fn [] hud)}
+ :showing (fn [] (some? (deref hud)))
+ :current (fn [] (deref hud))}

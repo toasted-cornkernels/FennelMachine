@@ -7,18 +7,24 @@
 ;; an app failing the probe is left out for a while, twice as long each time
 ;; it fails again, so a hung app costs a probe only now and then.
 
-(local probe-timeout 0.1)
-(local first-retry 30)
-(local max-retry 900)
+(require-macros :lib.clojure)
+(ns lib.ordered-windows
+  (:require [lib.core :refer [atom deref swap! assoc distinct keep filter
+                              mapcat reduce assoc!]]))
+
+(def probe-timeout 0.1)
+(def first-retry 30)
+(def max-retry 900)
 
 ;; pid -> {:until when to probe it again :wait the current backoff}.
-(local unresponsive {})
+(def unresponsive (atom {}))
 
-(fn responsive? [app]
+(defn responsive?
   "Whether APP answers accessibility requests promptly."
+  [app]
   (let [pid (app:pid)
         now (hs.timer.secondsSinceEpoch)
-        skipped (. unresponsive pid)]
+        skipped (. (deref unresponsive) pid)]
     (if (and skipped (< now skipped.until))
         false
         (let [element (hs.axuielement.applicationElement app)
@@ -29,34 +35,36 @@
           (let [slow? (or (not element)
                           (>= (- (hs.timer.absoluteTime) started)
                               (* 0.9 probe-timeout 1e9)))]
-            (tset unresponsive pid
-                  (when slow?
-                    (let [wait (if skipped
-                                   (math.min max-retry (* 2 skipped.wait))
-                                   first-retry)]
-                      {:until (+ now wait) : wait})))
+            (swap! unresponsive assoc pid
+                   (when slow?
+                     (let [wait (if skipped
+                                    (math.min max-retry (* 2 skipped.wait))
+                                    first-retry)]
+                       {:until (+ now wait) : wait})))
             (not slow?))))))
 
-(fn ordered-windows [?own?]
+(defn windows-of
+  "The windows of the app PID to list; see `ordered-windows` for ?OWN?."
+  [pid ?own?]
+  (let [app (hs.application.applicationForPID pid)]
+    (if (= pid hs.processInfo.processID)
+        (if (and ?own? app)
+            (filter #(= ($1:subrole) :AXStandardWindow) (app:visibleWindows))
+            [])
+        (if (and app (> (app:kind) 0) (responsive? app))
+            (app:visibleWindows)
+            []))))
+
+(defn ordered-windows
   "Visible windows, front to back, of the apps that respond. With ?OWN?,
   Hammerspoon's own standard windows too, such as the console, but not its
   canvases; it has no Dock icon, so it is otherwise left out."
-  (let [pids {}
-        by-id {}
-        own hs.processInfo.processID]
-    (each [_ info (ipairs (or (hs.window.list false) []))]
-      (tset pids info.kCGWindowOwnerPID true))
-    (each [pid (pairs pids)]
-      (let [app (hs.application.applicationForPID pid)]
-        (if (= pid own)
-            (when (and ?own? app)
-              (each [_ win (ipairs (app:visibleWindows))]
-                (when (= (win:subrole) :AXStandardWindow)
-                  (tset by-id (or (win:id) -1) win))))
-            (when (and app (> (app:kind) 0) (responsive? app))
-              (each [_ win (ipairs (app:visibleWindows))]
-                (tset by-id (or (win:id) -1) win))))))
-    (icollect [_ id (ipairs (hs.window._orderedwinids))]
-      (. by-id id))))
+  [?own?]
+  (let [pids (distinct (keep #$1.kCGWindowOwnerPID
+                             (or (hs.window.list false) [])))
+        by-id (reduce (fn [m win] (assoc! m (or (win:id) -1) win))
+                      {}
+                      (mapcat #(windows-of $1 ?own?) pids))]
+    (keep #(. by-id $1) (hs.window._orderedwinids))))
 
 {: ordered-windows : responsive?}

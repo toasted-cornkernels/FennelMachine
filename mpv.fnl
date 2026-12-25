@@ -3,165 +3,184 @@
 ;; through EMMS, so it keeps its playlist and paused state; volume, mute and
 ;; seeking go to mpv directly. Also `open`, for Cmd-SPC m a.
 
-(local minibuffer (require :lib.minibuffer))
-(local emacs (require :emacs))
-(local now-playing (require :now-playing))
+(require-macros :lib.clojure)
+(ns mpv
+  (:require [lib.minibuffer :as minibuffer]
+            [emacs]
+            [now-playing]
+            [lib.core :refer [keep filter find-first first vals sort-by
+                              reduce dec atom deref assoc dissoc update swap!]]
+            [lib.string :as str]))
 
-(local timeout 1)
-(local volume-step 5)
-(local pending {})
+(def timeout 1)
+(def volume-step 5)
+;; Tasks and sockets in flight, so that they aren't collected.
+(def pending (atom {}))
 
-(local socket-dir (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" ""))
+(def socket-dir (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" ""))
 
-(fn ipc-server [pid args]
+(defn ipc-server
   "The socket from --input-ipc-server, else the one mpv-scripts/ipc-socket.lua
   made for PID, if any."
+  [pid args]
   (or (args:match "%-%-input%-ipc%-server=(%S+)")
       (args:match "%-%-input%-ipc%-server%s+(%S+)")
       (let [socket (.. socket-dir "/mpv-" pid ".sock")]
         (when (hs.fs.attributes socket) socket))))
 
-(fn seconds [etime]
+(defn seconds
   "Convert ps's elapsed time, [[dd-]hh:]mm:ss, to seconds."
+  [etime]
   (let [(days rest) (etime:match "^(%d+)%-(.*)$")]
     (+ (* (or (tonumber days) 0) 86400)
-       (accumulate [acc 0 n (string.gmatch (or rest etime) "%d+")]
-         (+ (* acc 60) (tonumber n))))))
+       (reduce (fn [acc n] (+ (* acc 60) (tonumber n)))
+               0
+               (str.re-seq "%d+" (or rest etime))))))
 
-(fn parse-processes [stdout]
-  (let [procs {}]
-    (each [line (stdout:gmatch "[^\n]+")]
-      (let [(pid ppid etime args)
-            (line:match "^%s*(%d+)%s+(%d+)%s+(%S+)%s+(.*)$")]
-        (when pid
-          (tset procs (tonumber pid) {:pid (tonumber pid)
-                                      :ppid (tonumber ppid)
-                                      :age (seconds etime)
-                                      : args}))))
-    procs))
+(defn parse-process [line]
+  (let [(pid ppid etime args)
+        (line:match "^%s*(%d+)%s+(%d+)%s+(%S+)%s+(.*)$")]
+    (when pid
+      [(tonumber pid) {:pid (tonumber pid)
+                       :ppid (tonumber ppid)
+                       :age (seconds etime)
+                       : args}])))
 
-(fn instances [callback]
+(defn parse-processes [stdout]
+  (into {} (keep parse-process (str.re-seq "[^\n]+" stdout))))
+
+(defn mpv-instances
+  "The mpvs with an IPC socket among PROCS, the most recently started first."
+  [procs]
+  (->> (vals procs)
+       (keep (fn [proc]
+               (let [exe (proc.args:match "^(%S+)")
+                     socket (ipc-server proc.pid proc.args)
+                     parent (. procs proc.ppid)]
+                 (when (and socket (= (exe:match "[^/]+$") :mpv))
+                   {:pid proc.pid
+                    :age proc.age
+                    : socket
+                    :emms? (and parent
+                                (: (parent.args:lower) :find "emacs")
+                                true)}))))
+       (sort-by #(. $1 :age))))
+
+(defn instances
   "Call CALLBACK with the running mpv processes that have an IPC socket, as
   {:pid :socket :emms?}, the most recently started first."
-  (var task nil)
-  (set task
-       (hs.task.new "/bin/sh"
-                  (fn [code stdout]
-                    (tset pending task nil)
-                    (let [procs (if (= code 0) (parse-processes stdout) {})
-                          found []]
-                      (each [_ proc (pairs procs)]
-                        (let [exe (proc.args:match "^(%S+)")
-                              socket (ipc-server proc.pid proc.args)
-                              parent (. procs proc.ppid)]
-                          (when (and socket (= (exe:match "[^/]+$") :mpv))
-                            (table.insert found
-                                          {:pid proc.pid
-                                           :age proc.age
-                                           : socket
-                                           :emms? (and parent
-                                                       (: (parent.args:lower) :find "emacs")
-                                                       true)}))))
-                      (table.sort found #(< $1.age $2.age))
-                      (callback found)))
-                  ;; Filtered in the shell: hs.task stalls on ps's full output.
-                  ["-c" "/bin/ps -axo pid=,ppid=,etime=,args= | /usr/bin/grep -i -e mpv -e emacs"]))
-  (tset pending task true)
+  [callback]
+  (declare task)
+  (def task
+    (hs.task.new "/bin/sh"
+                 (fn [code stdout]
+                   (swap! pending dissoc task)
+                   (callback (mpv-instances
+                              (if (= code 0) (parse-processes stdout) {}))))
+                 ;; Filtered in the shell: hs.task stalls on ps's full output.
+                 ["-c" "/bin/ps -axo pid=,ppid=,etime=,args= | /usr/bin/grep -i -e mpv -e emacs"]))
+  (swap! pending assoc task true)
   (: task :start))
 
-(fn request [socket commands callback]
+(defn request
   "Send COMMANDS (each a list such as [\"cycle\" \"pause\"]) to the mpv at
   SOCKET and call CALLBACK with their responses, in order. A response is
   {:data :error}, or nil if mpv didn't answer within the timeout."
+  [socket commands callback]
   (let [sock (hs.socket.new)
         responses {}
-        state {:remaining (length commands) :done false}]
+        state (atom {:remaining (length commands) :done false})]
     (fn finish []
-      (when (not state.done)
-        (set state.done true)
-        (when state.timer (: state.timer :stop))
+      (when-not (. (deref state) :done)
+        (swap! state assoc :done true)
+        (let [{: timer} (deref state)]
+          (when timer (: timer :stop)))
         (: sock :disconnect)
-        (tset pending sock nil)
+        (swap! pending dissoc sock)
         (when callback
           (callback (fcollect [i 1 (length commands)] (. responses i))))))
-    (tset pending sock true)
+    (swap! pending assoc sock true)
     (: sock :setCallback
        (fn [data]
          (let [(ok msg) (pcall hs.json.decode data)
                id (and ok (= (type msg) :table) msg.request_id)]
            (when (and id (= nil (. responses id)) (<= 1 id (length commands)))
              (tset responses id {:data msg.data :error msg.error})
-             (set state.remaining (- state.remaining 1))))
-         (if (<= state.remaining 0)
+             (swap! state update :remaining dec)))
+         (if (<= (. (deref state) :remaining) 0)
              (finish)
              (: sock :read "\n"))))
-    (set state.timer (hs.timer.doAfter timeout finish))
+    (swap! state assoc :timer (hs.timer.doAfter timeout finish))
     (: sock :connect socket
        (fn []
-         (each [i command (ipairs commands)]
-           (: sock :write (.. (hs.json.encode {: command :request_id i}) "\n")))
+         (dotimes [i (length commands)]
+           (: sock :write (.. (hs.json.encode {:command (. commands (+ i 1))
+                                               :request_id (+ i 1)})
+                              "\n")))
          (: sock :read "\n")))))
 
-(fn with-emms [f]
+(defn with-emms
   "Call F with the mpv that EMMS started."
+  [f]
   (instances
    (fn [found]
-     (let [instance (hs.fnutils.find found #$1.emms?)]
-       (if instance
-           (f instance)
-           (minibuffer.message "EMMS has no mpv running"))))))
+     (if-let [instance (find-first #$1.emms? found)]
+       (f instance)
+       (minibuffer.message "EMMS has no mpv running")))))
 
-(fn show-status [instance]
+(defn show-status [instance]
   (request instance.socket [["get_property" "pause"]
                             ["get_property" "idle-active"]
                             ["get_property" "media-title"]]
            (fn [[pause idle title]]
              (minibuffer.message
-              (if (or (not pause) (not idle)) "mpv isn't responding"
-                  idle.data "mpv is idle"
-                  (.. (if pause.data "Paused: " "Playing: ")
-                      (or (and title title.data) "")))))))
+              (cond (or (not pause) (not idle)) "mpv isn't responding"
+                    idle.data "mpv is idle"
+                    :else (.. (if pause.data "Paused: " "Playing: ")
+                              (or (and title title.data) "")))))))
 
-(fn show-hud [instance]
+(defn show-hud [instance]
   (now-playing.show instance request))
 
-(fn emms [form instance property]
+(defn emms
   "Evaluate FORM in Emacs, then show the status once mpv's PROPERTY changes.
   EMMS loads tracks asynchronously, so this can take a second or two."
+  [form instance property]
   (fn get [callback]
     (request instance.socket [["get_property" property]]
              (fn [[response]] (callback (and response response.data)))))
   (get (fn [before]
-         (var tries 15)
-         (fn poll []
-           (set tries (- tries 1))
+         (fn poll [tries]
            (get (fn [now]
                   (if (or (not= now before) (= tries 0))
                       (if (= property "path")
                           (show-hud instance)
                           (show-status instance))
-                      (hs.timer.doAfter 0.2 poll)))))
+                      (hs.timer.doAfter 0.2 #(poll (- tries 1)))))))
          (emacs.emacsclient ["-e" form]
                             (fn [code _ stderr]
                               (if (= code 0)
-                                  (poll)
+                                  (poll 14)
                                   (minibuffer.message
                                    (emacs.emacsclient-failure code stderr))))))))
 
-(fn play-or-pause []
+(defn play-or-pause
   "Play or pause EMMS."
+  []
   (with-emms
    #(emms "(if emms-player-playing-p (emms-pause) (emms-start))" $1 "pause")))
 
-(fn next-track []
+(defn next-track
   "Play EMMS's next track, then show Now Playing."
+  []
   (with-emms #(emms "(emms-next)" $1 "path")))
 
-(fn prev-track []
+(defn prev-track
   "Play EMMS's previous track, then show Now Playing."
+  []
   (with-emms #(emms "(emms-previous)" $1 "path")))
 
-(fn change-volume [delta]
+(defn change-volume [delta]
   (with-emms
    (fn [instance]
      (request instance.socket [["add" "volume" delta]
@@ -172,14 +191,15 @@
                      (string.format "EMMS volume: %d%%" volume.data)
                      "mpv isn't responding")))))))
 
-(fn clock [seconds]
+(defn clock [seconds]
   (let [s (math.floor (or seconds 0))]
     (if (>= s 3600)
         (string.format "%d:%02d:%02d" (// s 3600) (// (% s 3600) 60) (% s 60))
         (string.format "%d:%02d" (// s 60) (% s 60)))))
 
-(fn seek [seconds]
+(defn seek
   "Seek EMMS's track SECONDS forward (negative: backward)."
+  [seconds]
   (with-emms
    (fn [instance]
      (fn report []
@@ -193,112 +213,121 @@
                            ""))))))
      (request instance.socket [["seek" seconds "relative"]]
               (fn [[seeked]]
-                (if (not seeked) (minibuffer.message "mpv isn't responding")
-                    (not= seeked.error :success) (minibuffer.message "Nothing to seek in")
-                    (now-playing.visible?) (show-hud instance)
-                    ;; mpv seeks asynchronously; time-pos is stale right after.
-                    (hs.timer.doAfter 0.15 report)))))))
+                (cond (not seeked) (minibuffer.message "mpv isn't responding")
+                      (not= seeked.error :success) (minibuffer.message "Nothing to seek in")
+                      (now-playing.visible?) (show-hud instance)
+                      ;; mpv seeks asynchronously; time-pos is stale right after.
+                      :else (hs.timer.doAfter 0.15 report)))))))
 
-(fn seek-forward []
+(defn seek-forward
   "Seek EMMS 10 seconds forward."
+  []
   (seek 10))
 
-(fn seek-backward []
+(defn seek-backward
   "Seek EMMS 10 seconds backward."
+  []
   (seek -10))
 
-(fn seek-forward-more []
+(defn seek-forward-more
   "Seek EMMS a minute forward."
+  []
   (seek 60))
 
-(fn seek-backward-more []
+(defn seek-backward-more
   "Seek EMMS a minute backward."
+  []
   (seek -60))
 
-(fn volume-up []
+(defn volume-up
   "Raise the volume of EMMS's mpv."
+  []
   (change-volume volume-step))
 
-(fn volume-down []
+(defn volume-down
   "Lower the volume of EMMS's mpv."
+  []
   (change-volume (- volume-step)))
 
-(fn mute []
+(defn mute
   "Mute or unmute EMMS's mpv."
+  []
   (with-emms
    (fn [instance]
      (request instance.socket [["cycle" "mute"] ["get_property" "mute"]]
               (fn [[_ muted]]
                 (minibuffer.message
-                 (if (not (and muted (= muted.error :success)))
-                     "mpv isn't responding"
-                     muted.data "EMMS muted"
-                     "EMMS unmuted")))))))
+                 (cond (not (and muted (= muted.error :success)))
+                       "mpv isn't responding"
+                       muted.data "EMMS muted"
+                       :else "EMMS unmuted")))))))
 
-(fn show-now-playing []
+(defn show-now-playing
   "Show the Now Playing HUD (album art, title, artist, album, progress), or
   hide it if it is showing."
+  []
   (if (now-playing.visible?)
       (now-playing.hide)
       (with-emms show-hud)))
 
-(local executables ["/opt/homebrew/bin/mpv" "/usr/local/bin/mpv"
-                    (.. "/etc/profiles/per-user/" (os.getenv :USER) "/bin/mpv")
-                    "/run/current-system/sw/bin/mpv"])
+(def executables ["/opt/homebrew/bin/mpv" "/usr/local/bin/mpv"
+                  (.. "/etc/profiles/per-user/" (os.getenv :USER) "/bin/mpv")
+                  "/run/current-system/sw/bin/mpv"])
 
-(fn executable []
+(defn executable
   "The mpv binary, if installed."
-  (hs.fnutils.find executables #(hs.fs.attributes $1)))
+  []
+  (find-first #(hs.fs.attributes $1) executables))
 
-(fn players []
+(defn players
   "Running mpvs that can show video: all but audio-only ones, like EMMS's and
   the radio's (--no-video)."
-  (icollect [_ app (ipairs (hs.application.runningApplications))]
-    (when (and (or (= (: app :bundleID) :io.mpv) (= (: app :name) :mpv))
-               (not (: (hs.execute (.. "/bin/ps -o args= -p " (: app :pid)))
-                       :find "--no-video" 1 true)))
-      app)))
+  []
+  (filter (fn [app]
+            (and (or (= (: app :bundleID) :io.mpv) (= (: app :name) :mpv))
+                 (not (: (hs.execute (.. "/bin/ps -o args= -p " (: app :pid)))
+                         :find "--no-video" 1 true))))
+          (hs.application.runningApplications)))
 
-(fn show [app]
+(defn show
   "Focus APP's window, or activate APP: macOS then switches to the Space of its
   window, which it can't open on a full screen Space."
-  (let [window (hs.fnutils.find (: app :allWindows) #(: $1 :isStandard))]
+  [app]
+  (let [window (find-first #(: $1 :isStandard) (: app :allWindows))]
     (if window
         (: window :focus)
         (: app :activate true))
     window))
 
-(fn await-window [pid]
+(defn await-window
   "Show the window of the mpv with PID once it has opened it."
-  (var tries 30)
-  (fn check []
-    (set tries (- tries 1))
+  [pid]
+  (fn check [tries]
     ;; Not applicationForPID: it logs an error until mpv has registered.
-    (let [app (hs.fnutils.find (hs.application.runningApplications)
-                               #(= (: $1 :pid) pid))]
+    (let [app (find-first #(= (: $1 :pid) pid)
+                          (hs.application.runningApplications))]
       (when (and (not (and app (show app))) (> tries 0))
-        (hs.timer.doAfter 0.15 check))))
-  (check))
+        (hs.timer.doAfter 0.15 #(check (- tries 1))))))
+  (check 29))
 
-(fn open []
+(defn open
   "Show mpv's window, else open mpv's idle window, to drop files or URLs on."
-  (let [player (. (players) 1)
+  []
+  (let [player (first (players))
         path (executable)]
-    (if player
-        (show player)
-        (not path)
-        (minibuffer.message "mpv is not installed")
-        ;; Detached, so it outlives a Hammerspoon reload.
-        (: (hs.task.new "/bin/sh"
-                        (fn [_ out]
-                          (let [pid (tonumber (out:match "%d+"))]
-                            (when pid (await-window pid))))
-                        ["-c" (.. "nohup '" path "' --player-operation-mode=pseudo-gui"
-                                  " >/dev/null 2>&1 & echo $!")])
-           :start))))
+    (cond player (show player)
+          (not path) (minibuffer.message "mpv is not installed")
+          ;; Detached, so it outlives a Hammerspoon reload.
+          :else (: (hs.task.new "/bin/sh"
+                                (fn [_ out]
+                                  (let [pid (tonumber (out:match "%d+"))]
+                                    (when pid (await-window pid))))
+                                ["-c" (.. "nohup '" path "' --player-operation-mode=pseudo-gui"
+                                          " >/dev/null 2>&1 & echo $!")])
+                   :start))))
 
 ;; Commands for Emacs' mode keymap (config.fnl), which runs them with the app.
-(local commands
+(def commands
        {:emms.play-or-pause {:title "Play or pause EMMS" :fn #(play-or-pause)}
         :emms.next {:title "EMMS's next track" :fn #(next-track)}
         :emms.previous {:title "EMMS's previous track" :fn #(prev-track)}

@@ -1,5 +1,6 @@
-(require-macros :lib.macros)
-(local {: find} (require :lib.functional))
+(require-macros :lib.clojure)
+(ns lib.hyper
+  (:require [lib.core :refer [find-first atom deref reset!]]))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -13,58 +14,54 @@
 ;; - In config.fnl, put :hyper in a global key binding's mods list like [:hyper]
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(var hyper (hs.hotkey.modal.new))
-(var enabled false)
+(def hyper (hs.hotkey.modal.new))
+(def enabled (atom false))
 
-(fn enter-hyper-mode
-  []
+(defn enter-hyper-mode
   "
   Globally enables hyper mode
   Only performs a side effect of marking the mode as enabled and enabling the
   hotkey modal.
   "
-  (set enabled true)
+  []
+  (reset! enabled true)
   (: hyper :enter))
 
-(fn exit-hyper-mode
-  []
+(defn exit-hyper-mode
   "
   Globally disables hyper mode
   Only performs a side effect of marking the mode as not enabled and exits
   hyper mode
   "
-  (set enabled false)
+  []
+  (reset! enabled false)
   (: hyper :exit))
 
-(fn unbind-key
-  [key]
+(defn unbind-key
   "
   Remove a binding from the hyper hotkey modal
   Performs a side effect when a binding matches a target key
   Side effect: Changes hotkey modal
   "
-  (when-let [binding (find (fn [{:msg msg}]
-                             (= msg key))
-                           hyper.keys)]
-            (: binding :delete)))
+  [key]
+  (when-let [binding (find-first (fn [{:msg msg}]
+                                   (= msg key))
+                                 hyper.keys)]
+    (: binding :delete)))
 
-(fn bind
-  [key f]
+(defn bind
   "
   Bind a key on the hyper hotkey modal
   Takes a key string and a function to call when key is pressed
   Returns a function to remove the binding for this key.
   "
+  [key f]
   (: hyper :bind nil key nil f)
   (fn unbind
     []
     (unbind-key key)))
 
-(fn bind-spec
-  [{:key key
-    :press press-f
-    :release release-f
-    :repeat repeat-f}]
+(defn bind-spec
   "
   Creates a hyper hotkey modal binding based on a binding spec table
   Takes a table:
@@ -73,13 +70,16 @@
   - release <function> A function to bind when the key is released
   - repeat <function> A function to bind when thek ey is repeated
   "
+  [{:key key
+    :press press-f
+    :release release-f
+    :repeat repeat-f}]
   (: hyper :bind nil key press-f release-f repeat-f)
   (fn unbind
     []
     (unbind-key key)))
 
-(fn init
-  [config]
+(defn init
   "
   Initializes the hyper module
   - Binds the hyper keys defined in config.fnl
@@ -88,19 +88,20 @@
   - Binds the config.hyper key to enter hyper mode on press and exit upon
     release.
   "
+  [config]
   (let [h (or config.hyper {})]
     (hs.hotkey.bind (or h.mods [])
                     h.key
                     enter-hyper-mode
                     exit-hyper-mode)))
 
-(fn enabled?
-  []
+(defn enabled?
   "
   An API function to check if hyper mode is enabled
   Returns true if hyper mode is enabled
   "
-  (= enabled true))
+  []
+  (= (deref enabled) true))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
