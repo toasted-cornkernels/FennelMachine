@@ -5,10 +5,8 @@
         : make-advisable
         : add-advice
         : remove-advice
-        : get-advice
-        : print-advisable-keys} (require :lib.advice))
+        : get-advice} (require :lib.advice))
 
-(local fennel (require :fennel))
 (local is (require :lib.testing.assert))
 (local {: join
         : map} (require :lib.functional))

@@ -19,8 +19,6 @@ switching menus in one place which is then powered by config.fnl.
         : find
         : filter
         : has-some?
-        : identity
-        : join
         : map
         : merge}
        (require :lib.functional))
@@ -423,21 +421,6 @@ switching menus in one place which is then powered by config.fnl.
           {:state {:current-state :active
                    :context (merge state.context {:menu menu :history [menu]})}
            :effect :open-menu}))))
-
-
-(fn active->leave-app
-  [state action extra]
-  "
-  Transition to the regular menu when user removes focus (blurs) another app.
-  If the leave event was fired for the app we are already in, do nothing.
-  Takes the current modal state table.
-  Returns new updated modal state if we are leaving the current app.
-  "
-  (let [{:config config
-        :menu prev-menu} state.context]
-    (if (= prev-menu.key config.key)
-        nil
-        (->menu state))))
 
 
 (fn ->previous

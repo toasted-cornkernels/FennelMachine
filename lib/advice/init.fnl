@@ -4,15 +4,12 @@ Advising API to register functions
 
 (require-macros :lib.macros)
 (local fennel (require :fennel))
-(local {: contains?
-        : compose
+(local {: compose
         : filter
         : first
         : join
-        : last
         : map
         : reduce
-        : seq
         : slice
         : split} (require :lib.functional))
 

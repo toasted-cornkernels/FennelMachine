@@ -4,10 +4,10 @@
 (local emacs (require :emacs))
 (local slack (require :slack))
 (local vim (require :vim))
-(local input-method (require :input-method))
+(require :input-method) ; binds its hotkeys on load
 (local display (require :display))
 (local modes (require :lib.modes))
-(local {: concat : logf : filter : identity : merge} (require :lib.functional))
+(local {: concat : merge} (require :lib.functional))
 (local {: desparsify} (require :lib.utils))
 
 ;; Actions ==========================================

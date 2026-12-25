@@ -1,8 +1,6 @@
 (local fennel (require :fennel))
 (require :lib.globals)
-(local {: map
-        : slice
-        : pprint}  (require :lib.functional))
+(local {: slice}  (require :lib.functional))
 
 (local homedir (os.getenv "HOME"))
 (local customdir (.. homedir "/.spacehammer"))
