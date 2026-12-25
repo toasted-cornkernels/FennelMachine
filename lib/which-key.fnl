@@ -8,16 +8,8 @@ echo line such as `SPC w-` underneath.
         : join
         : map} (require :lib.functional))
 
-;; Hammerspoon reads hex colours as Generic RGB, which renders lighter than the
-;; sRGB colours Emacs uses. These values were calibrated so the panel shows as
-;; bg #232431, border #464858, fg #cdd5f1, key #c4a7f1, prefix #90b2f4 and
-;; dim #9398ae, matching the which-key screenshots.
-(local palette {:bg "#161623"
-                :border "#343647"
-                :fg "#c1cbf1"
-                :key "#bf90f5"
-                :prefix "#77a2f9"
-                :dim "#8187a1"})
+;; The current theme's colours (lib/theme.fnl), shared by every panel and HUD.
+(local {: palette} (require :lib.theme))
 
 (local font-size 18)
 (local min-rows 6)

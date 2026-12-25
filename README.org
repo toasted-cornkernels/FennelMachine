@@ -612,7 +612,7 @@ the new state.
 | Key   | Toggle                                            |
 |-------+---------------------------------------------------|
 | =T F= | full screen                                       |
-| =T t= | dark mode                                         |
+| =T t= | colour theme, previewed as you move (see Themes)  |
 | =T d= | Dock hiding                                       |
 | =T m= | menu bar hiding                                   |
 | =T h= | hidden files in Finder (asks, as Finder restarts) |
@@ -625,6 +625,38 @@ the new state.
 Bluetooth uses =blueutil=, which needs Hammerspoon to be allowed to use Bluetooth
 (System Settings › Privacy & Security › Bluetooth); until then the toggle says so
 and opens that pane.
+
+** Themes (=Cmd-SPC T t=)
+
+The which-key panel, minibuffer, help viewer, keyboard hints and HUDs take their
+colours from =lib/theme.fnl=, after the Emacs themes of the same names:
+
+| Theme              | Look                                                   |
+|--------------------+--------------------------------------------------------|
+| =emacs=            | follows Emacs' theme (the default)                     |
+| =batppuccin-mocha= | dark, soothing pastels (without Emacs)                 |
+| =batppuccin-latte= | light, soothing pastels                                |
+| =tron-legacy=      | dark, the Grid's cyan on black                         |
+| =auto=             | follows the macOS appearance, like Emacs' auto-dark:   |
+|                    | =tron-legacy= when dark, =batppuccin-latte= when light |
+
+=T t= picks one like Emacs' =consult-theme=: the current theme comes first, and
+moving through the candidates previews each on the minibuffer itself; =RET= keeps
+it (in =hs.settings=, across reloads), =C-g= or =ESC= goes back. From the REPL,
+=((. (require :lib.theme) :set-theme) :tron-legacy)= does the same.
+
+With =emacs=, Hammerspoon turns on =spacehammer-theme-sync-mode= (in
+=spacehammer.el=) whenever it finds Emacs' server, at load and when Emacs launches;
+from then on every =load-theme=, =enable-theme= or =disable-theme= (auto-dark's
+switches, =consult-theme='s previews) pushes the theme to Hammerspoon with =hs=.
+A theme defined here is shown as is; any other is derived from Emacs' faces
+(=default=, =which-key-key-face=, =vertico-current=, =ansi-color-*=, …). Without
+Emacs, the last theme it pushed stays.
+
+Colours are written as Emacs shows them (sRGB); since Hammerspoon reads hex colours
+as Generic RGB, which shows them lighter, the theme converts them first. To add a
+theme, add an entry to =themes= in =lib/theme.fnl= with its roles (=bg=, =fg=,
+=key=, =hint-bg=, …, listed there).
 
 ** Eval (=Cmd-SPC :=)
 

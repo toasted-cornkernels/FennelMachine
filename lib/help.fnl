@@ -21,9 +21,8 @@ segmented ones with a hanging indent under their second segment.
 (local minibuffer (require :lib.minibuffer))
 (local {: palette : font-name : font-size} which-key)
 
-(local faces {:fg palette.fg :heading palette.prefix :key palette.key
-              :dim palette.dim})
-(local colors {:match "#3a3d5c" :mode-line "#2c2e40"})
+;; Faces name palette roles, read as drawn so a theme switch shows at once.
+(local faces {:fg :fg :heading :prefix :key :key :dim :dim})
 (local pad-x 18)
 (local pad-y 12)
 (local max-cols 110)
@@ -106,7 +105,7 @@ segmented ones with a hanging indent under their second segment.
 
 (fn styled [text face]
   (hs.styledtext.new text {:font {:name font-name :size font-size}
-                           :color {:hex (or (. faces face) face)}
+                           :color {:hex (or (. palette (. faces face)) face)}
                            :paragraphStyle {:lineBreak :clip}}))
 
 (fn styled-row [row]
@@ -153,7 +152,7 @@ segmented ones with a hanging indent under their second segment.
         (when row
           (when (= index hud.match)
             (table.insert elements {:type :rectangle :action :fill
-                                    :fillColor {:hex colors.match}
+                                    :fillColor {:hex palette.match}
                                     :frame {:x (- pad-x 4) : y
                                             :w (- w (* 2 pad-x) -8)
                                             :h line-height}}))
@@ -162,7 +161,7 @@ segmented ones with a hanging indent under their second segment.
                                           :h (+ line-height 2)}}))))
     (let [y (- h line-height 10)]
       (table.insert elements {:type :rectangle :action :fill
-                              :fillColor {:hex colors.mode-line}
+                              :fillColor {:hex palette.mode-line}
                               :roundedRectRadii {:xRadius 10 :yRadius 10}
                               :frame {:x 1 :y (- y 4) :w (- w 2)
                                       :h (+ line-height 13)}})

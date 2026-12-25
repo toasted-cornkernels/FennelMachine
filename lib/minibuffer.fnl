@@ -25,7 +25,6 @@ in any order, anywhere in a candidate.
 (local pad-y 8)
 (local echo-seconds 3)
 (local flash-seconds 1.5)
-(local colors {:selection "#2c2e40" :match "#bf90f5" :cursor "#bf90f5"})
 
 (var canvas nil)
 (var echo-timer nil)
@@ -78,7 +77,7 @@ in any order, anywhere in a candidate.
     (when selected-line
       (table.insert elements
                     {:type :rectangle :action :fill
-                     :fillColor {:hex colors.selection}
+                     :fillColor {:hex palette.selection}
                      :frame {:x 0 :y (+ pad-y (* (- selected-line 1) line-height))
                              :w frame.w :h line-height}}))
     (each [i line (ipairs lines)]
@@ -127,7 +126,7 @@ in any order, anywhere in a candidate.
         (var j i)
         (while (and (< j (length text)) (= m (not (not (. mask (+ j 1))))))
           (set j (+ j 1)))
-        (set out (.. out (styled (text:sub i j) (if m colors.match color))))
+        (set out (.. out (styled (text:sub i j) (if m palette.key color))))
         (set i (+ j 1))))
     out))
 
@@ -252,10 +251,10 @@ in any order, anywhere in a candidate.
     (.. (styled count palette.dim)
         (styled session.prompt palette.prefix)
         (styled (input:sub 1 point) palette.fg)
-        (styled under palette.bg colors.cursor)
+        (styled under palette.bg palette.key)
         (styled (if (= point (length input)) "" (after:sub (+ (length under) 1)))
                 palette.fg)
-        (if suffix (.. (styled "  " palette.fg) (styled suffix palette.fg colors.selection))
+        (if suffix (.. (styled "  " palette.fg) (styled suffix palette.fg palette.selection))
             (styled "" palette.fg))
         (if session.flash (styled (.. " [" session.flash "]") palette.dim)
             (styled "" palette.fg)))))

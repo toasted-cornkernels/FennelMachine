@@ -26,6 +26,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (local minibuffer (require :lib.minibuffer))
 (local apps (require :lib.apps))
 (local modes (require :lib.modes))
+(local {: palette} (require :lib.theme))
 
 (local leader-action "lib.modal:activate-modal")
 (local local-leader-action "lib.modal:activate-local-leader")
@@ -924,7 +925,6 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 ;; Like the console, it starts over when the config reloads.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local error-face "#f7768e")
 (local max-messages 500)
 
 (fn error-line? [text]
@@ -963,7 +963,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                       :at-end true
                       :lines (icollect [_ m (ipairs all)]
                                [[(pad m.time 8) :dim] ["  " :fg]
-                                [m.text (if m.error? error-face :fg)]])})))))
+                                [m.text (if m.error? palette.error :fg)]])})))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
