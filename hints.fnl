@@ -462,40 +462,49 @@ M-RET hovers.
           (visit win 0)
           frames))))
 
-(fn window-roots [floating]
+(fn window-order []
+  "Window id -> position in the on-screen stacking order, front first."
+  (collect [i info (ipairs (or (hs.window.list true) []))]
+    info.kCGWindowNumber i))
+
+(fn window-roots [floating ?panels]
   "Visible standard windows, front to back, each clipped to its screen and
   occluded by the windows in front of it, including their resize margins,
-  and by the FLOATING panel frames. A transparent overlay as large as the
-  screen, such as Gogh's desktop avatar, only occludes what it draws."
+  and by the FLOATING panel frames in front of it (a panel's window can lie
+  behind, e.g. Steam's). A window in front of one of the ?PANELS roots
+  occludes it in turn. A transparent overlay as large as the screen, such as
+  Gogh's desktop avatar, only occludes what it draws."
   (let [roots []
-        occluders (icollect [_ o (ipairs floating)] o)]
+        order (window-order)
+        occluders []]
     (each [_ win (ipairs (ordered-windows true))]
       ;; A tooltip goes away as soon as the pointer moves to click.
       (when (and (< (length roots) max-windows) (not= (: win :role) :AXHelpTag))
         (let [frame (: win :frame)
               clip (on-screen-frame frame)
-              element (hs.axuielement.windowElement win)]
-          (when (and clip (not (any? #(contains? $ clip) occluders)))
-            (table.insert roots {: element
-                                 : clip
-                                 :occluders (icollect [_ o (ipairs occluders)] o)
-                                 :window win}))
-          (if (scan.overlay? (: win :subrole) frame (screen-frame frame))
-              (let [painted (painted-frames element)]
-                (if (and (= 0 (length painted)) (not (scan.click-through? win frame)))
-                    (table.insert occluders frame)
-                    (each [_ f (ipairs painted)]
-                      (table.insert occluders f))))
-              (table.insert occluders
-                            {:x (- frame.x resize-margin) :y (- frame.y resize-margin)
-                             :w (+ frame.w (* 2 resize-margin))
-                             :h (+ frame.h (* 2 resize-margin))})))))
+              element (hs.axuielement.windowElement win)
+              rank (or (. order (: win :id)) math.huge)
+              above (icollect [_ f (ipairs floating)]
+                      (when (or (= f.rank math.huge) (< f.rank rank)) f))
+              _ (each [_ o (ipairs occluders)] (table.insert above o))
+              covers (if (scan.overlay? (: win :subrole) frame (screen-frame frame))
+                         (let [painted (painted-frames element)]
+                           (if (and (= 0 (length painted))
+                                    (not (scan.click-through? win frame)))
+                               [frame]
+                               painted))
+                         [{:x (- frame.x resize-margin) :y (- frame.y resize-margin)
+                           :w (+ frame.w (* 2 resize-margin))
+                           :h (+ frame.h (* 2 resize-margin))}])]
+          (when (and clip (not (any? #(contains? $ clip) above)))
+            (table.insert roots {: element : clip :occluders above :window win}))
+          (each [_ panel (ipairs (or ?panels []))]
+            (when (< rank panel.rank)
+              (each [_ f (ipairs covers)]
+                (table.insert panel.occluders f))))
+          (each [_ f (ipairs covers)]
+            (table.insert occluders f)))))
     roots))
-
-(fn window-order []
-  "Window id -> position in the on-screen stacking order, front first."
-  (collect [i info (ipairs (or (hs.window.list true) []))]
-    info.kCGWindowNumber i))
 
 (fn panel-roots [clip]
   "Windows of agent (menu-bar-only) apps, which `hs.window.orderedWindows`
@@ -532,9 +541,11 @@ M-RET hovers.
         (when (not (any? #(contains? $ panel.clip) frames))
           (table.insert roots {:element panel.element :clip panel.clip
                                :occluders (icollect [_ f (ipairs frames)] f)
+                               :rank panel.rank
                                :panel {:id panel.id :frame panel.clip}}))
         (each [_ frame (ipairs panel.covered)]
-          (table.insert frames frame)))
+          (table.insert frames {:x frame.x :y frame.y :w frame.w :h frame.h
+                                :rank panel.rank})))
       (values roots frames))))
 
 (fn hidden-bar-frame [frame]
@@ -654,7 +665,7 @@ M-RET hovers.
         started (now)
         clip (screen-clip)
         (panels floating) (panel-roots clip)
-        windows (window-roots floating)
+        windows (window-roots floating panels)
         fresh (wake-web-content windows)]
     (var mark (now))
     (local timings [["setup" (- mark started)]])
@@ -2134,7 +2145,7 @@ them up from noise.)"
         focused-id (and focused (: focused :id))
         roots (icollect [_ p (ipairs panels)] p)
         groups []]
-    (each [_ root (ipairs (window-roots floating))]
+    (each [_ root (ipairs (window-roots floating panels))]
       (table.insert roots root))
     (each [_ root (ipairs roots)]
       (let [acc []]
