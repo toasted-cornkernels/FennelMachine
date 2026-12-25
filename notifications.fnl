@@ -5,6 +5,7 @@
 ;; can't be synthesised; the pointer is put back right after.
 
 (local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
 
 (fn ax [element attribute]
   (: element :attributeValue attribute))
@@ -35,14 +36,7 @@
 
 (fn clock []
   "The menu bar clock, which toggles Notification Center."
-  (let [app (hs.application.get :com.apple.controlcenter)]
-    (when app
-      (accumulate [item nil _ bar (ipairs (or (ax (hs.axuielement.applicationElement app)
-                                                 :AXChildren)
-                                             []))
-                   &until item]
-        (hs.fnutils.find (or (ax bar :AXChildren) [])
-                         #(= (ax $1 :AXIdentifier) :com.apple.menuextra.clock))))))
+  (menu-extras.find :com.apple.menuextra.clock))
 
 (fn wait-for [get on-found on-timeout]
   "Call ON-FOUND with (GET)'s value once it is truthy, polling for up to 2 s."
