@@ -6,7 +6,7 @@ that Safari renames when toggled (Show Sidebar/Hide Sidebar), so those commands
 toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 "
 
-(local {: menu-item} (require :lib.modes))
+(local {: menu-item : notify} (require :lib.modes))
 
 (local close-tab (menu-item ["File" "Close Tab"]))
 (local close-window (menu-item ["File" "Close Window"]))
@@ -17,6 +17,56 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
   (if (?. (: app :findMenuItem ["File" "Close Tab"]) :enabled)
       (close-tab app)
       (close-window app)))
+
+(local tab-bar-path ["View" "Always Show Tab Bar"])
+
+(fn wait-for [get on-found on-timeout]
+  "Call ON-FOUND with (GET)'s value once it is truthy, polling for up to 2 s."
+  (var tries 0)
+  (var timer nil)
+  (set timer (hs.timer.doEvery 0.05
+                               (fn []
+                                 (set tries (+ tries 1))
+                                 (let [value (get)]
+                                   (when (or value (> tries 40))
+                                     (timer:stop)
+                                     (if value (on-found value) (on-timeout))))))))
+
+(fn tab-bar-toggled [was-on?]
+  (notify (.. "Always Show Tab Bar " (if was-on? "off" "on"))))
+
+(fn toggle-tab-bar
+  [app]
+  "Toggle View › Always Show Tab Bar. Safari disables it while the window has
+  more than one tab, as the tab bar shows then anyway; the setting is Safari's,
+  not the window's, so toggle it from a new one-tab window, closed right after."
+  (let [item (: app :findMenuItem tab-bar-path)
+        original (: app :focusedWindow)]
+    (if (not item)
+        (notify "Menu item not found: View → Always Show Tab Bar")
+        item.enabled
+        (do (: app :selectMenuItem tab-bar-path)
+            (tab-bar-toggled item.ticked))
+        (do
+          (: app :selectMenuItem ["File" "New Window"])
+          (wait-for #(let [w (: app :focusedWindow)]
+                       (and w (or (not original) (not= (: w :id) (: original :id))) w))
+                    (fn [window]
+                      (fn done [toggled-from]
+                        (: window :close)
+                        (when original (: original :focus))
+                        (if (= toggled-from nil)
+                            ;; The Compact and Vertical tab layouts have no tab bar.
+                            (notify "Always Show Tab Bar needs View → Tab Layout → Separate")
+                            (tab-bar-toggled toggled-from)))
+                      ;; Safari enables the item a moment after the window shows.
+                      (wait-for #(let [item (: app :findMenuItem tab-bar-path)]
+                                   (when (?. item :enabled) item))
+                                (fn [item]
+                                  (: app :selectMenuItem tab-bar-path)
+                                  (done item.ticked))
+                                #(done nil)))
+                    #(notify "Unavailable now: View → Always Show Tab Bar"))))))
 
 (local menu-commands
        [;; General
@@ -50,7 +100,6 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
         ;; Toolbar and bars
         [:safari.toolbar.show "Always Show Toolbar in Full Screen" ["View" "Always Show Toolbar in Full Screen"]]
         [:safari.toolbar.customize "Customize Toolbar…" ["View" "Customize Toolbar…"]]
-        [:safari.toolbar.tab-bar "Always Show Tab Bar" ["View" "Always Show Tab Bar"]]
         [:safari.toolbar.favorites-bar "Show/hide favorites bar" ["View" ["Show Favorites Bar" "Hide Favorites Bar"]]]
         [:safari.toolbar.status-bar "Show/hide status bar" ["View" ["Show Status Bar" "Hide Status Bar"]]]
         ;; Sidebar
@@ -98,7 +147,9 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 
 (local commands
        {:safari.tab.close {:title "Close tab (window if last tab)"
-                           :fn close-tab-or-window}})
+                           :fn close-tab-or-window}
+        :safari.toolbar.tab-bar {:title "Always Show Tab Bar"
+                                 :fn toggle-tab-bar}})
 
 (each [_ [id title path] (ipairs menu-commands)]
   (tset commands id {: title :fn (menu-item path)}))
