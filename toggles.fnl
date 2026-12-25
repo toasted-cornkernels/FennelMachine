@@ -3,6 +3,7 @@ bar hiding, hidden files, Do Not Disturb, keeping awake, mute, Wi-Fi and
 Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 (local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
 (local system-shortcuts (require :system-shortcuts))
 
 (local blueutil
@@ -77,16 +78,9 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 (fn do-not-disturb? []
   "Whether a Focus such as Do Not Disturb is on, going by its menu extra, which
   macOS shows while one is active (the Focus database itself needs Full Disk
-  Access); nil if Control Center can't be read."
-  (let [app (hs.application.get :com.apple.controlcenter)
-        (ok on?) (pcall
-                  #(accumulate [found false _ bar (ipairs (or (: (hs.axuielement.applicationElement app)
-                                                                 :attributeValue :AXChildren) []))]
-                     (or found
-                         (accumulate [f false _ item (ipairs (or (bar:attributeValue :AXChildren) []))]
-                           (or f (= (item:attributeValue :AXIdentifier)
-                                    :com.apple.menuextra.focusmode))))))]
-    (when (and app ok) on?)))
+  Access); nil if the menu bar can't be read."
+  (when (menu-extras.readable?)
+    (not= nil (menu-extras.find :com.apple.menuextra.focusmode))))
 
 (fn toggle-do-not-disturb []
   (let [was-on? (do-not-disturb?)]

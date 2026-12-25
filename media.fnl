@@ -3,6 +3,7 @@
 ;; EMMS's own controls are in Emacs' mode keymap (Cmd-Shift-, a m e).
 
 (local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
 
 (fn system-key [key]
   (each [_ down? (ipairs [true false])]
@@ -32,20 +33,11 @@
   "Mute or unmute the system volume (the mute key)."
   (system-key :MUTE))
 
-(fn menu-extra [id]
-  "Control Center's menu bar item with identifier ID, if it is shown."
-  (let [app (. (hs.application.applicationsForBundleID :com.apple.controlcenter) 1)
-        bar (and app (: (hs.axuielement.applicationElement app) :attributeValue
-                        :AXExtrasMenuBar))]
-    (when bar
-      (hs.fnutils.find (or (: bar :attributeValue :AXChildren) [])
-                       #(= (: $1 :attributeValue :AXIdentifier) id)))))
-
 (fn now-playing []
   "Show or hide macOS's Now Playing (art, title, controls, position), or
   Control Center when Now Playing isn't in the menu bar."
-  (let [item (or (menu-extra :com.apple.menuextra.now-playing)
-                 (menu-extra :com.apple.menuextra.controlcenter))]
+  (let [item (or (menu-extras.find :com.apple.menuextra.now-playing)
+                 (menu-extras.find :com.apple.menuextra.controlcenter))]
     (if item
         (: item :performAction :AXPress)
         (minibuffer.message "Can't find Now Playing in the menu bar"))))
