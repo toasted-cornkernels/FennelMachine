@@ -19,8 +19,10 @@ partial, case (Fennel's pattern matching), comment.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (fn core-fn [name]
-  "The core function NAME, looked up where the macro expands."
-  `(. (require ,core-path) ,name))
+  "The core function NAME, looked up where the macro expands: in
+  package.loaded, as Hammerspoon's `require` is slow, sorting every loaded
+  module's name on each call."
+  `(. (or (. package.loaded ,core-path) (require ,core-path)) ,name))
 
 (fn last-segment [s]
   (or (string.match s "([^%.]+)$") s))
