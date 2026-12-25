@@ -145,7 +145,7 @@ Returns nil. This function causes side-effects.
 (local config (require :config))
 
 ;; Initialize our modules that depend on config
-(local modules [:lib.hyper :vim :windows :apps :lib.bind :lib.modal :lib.apps
+(local modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
                 :lib.modes :clipboard :buffers :spaces :launcher
                 :pin])
 
