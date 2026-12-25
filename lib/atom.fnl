@@ -44,26 +44,6 @@ Example:
   {:state initial
    :watchers {}})
 
-(fn copy
-  [tbl copies]
-  "
-  Copies a table into a new table
-  Allows us to treat tables as immutable. Tracks visited so recursive
-  references should be no problem here.
-  Returns new table copy
-  "
-  (let [copies (or copies {})]
-    (if (~= (type tbl) :table) tbl
-        ;; is a table, but already visited
-        (. copies tbl)         (. copies tbl)
-        ;; else - Is a table, not yet visited
-        (let [copy-tbl {}]
-          (tset copies tbl copy-tbl)
-          (each [k v (pairs tbl)]
-            (tset copy-tbl (copy k copies) (copy v copies)))
-          (setmetatable copy-tbl (copy (getmetatable tbl) copies))
-          copy-tbl))))
-
 (fn deref
   [atom]
   "
@@ -147,7 +127,7 @@ Example:
   ;; => 2
   "
   (let [prev-value (deref atom)
-        next-value (f (copy prev-value) (table.unpack [...]))]
+        next-value (f prev-value ...)]
     (set atom.state next-value)
     (notify-watchers atom next-value prev-value)
     atom))
