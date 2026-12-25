@@ -4,10 +4,9 @@
 
 (local fennel (require :fennel))
 (require :lib.globals)
-(local {: contains? : for-each : map : merge : reduce : split : some}
+(local {: contains? : map : merge : reduce : split : some}
        (require :lib.functional))
 
-(local atom (require :lib.atom))
 (require-macros :lib.macros)
 (require-macros :lib.advice.macros)
 
@@ -71,17 +70,6 @@ Returns nil. This function causes side-effects.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; create custom config file if it doesn't exist
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
-
-(fn copy-file [source dest]
-  "Copies the contents of a source file to a destination file.
-   Takes a source file path and a destination file path.
-   Returns nil"
-  (let [default-config (io.open source :r)
-        custom-config (io.open dest :a)]
-    (each [line _ (: default-config :lines)]
-      (: custom-config :write (.. line "\n")))
-    (: custom-config :close)
-    (: default-config :close)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; auto reload config

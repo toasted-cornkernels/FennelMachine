@@ -65,12 +65,6 @@
       (table.insert t i))
     t))
 
-(fn slice-end-idx
-  [end-pos list]
-  (if (< end-pos 0)
-    (+ (length list) end-pos)
-    end-pos))
-
 (fn slice-start-end
   [start end list]
   (let [end+ (if (< end 0)

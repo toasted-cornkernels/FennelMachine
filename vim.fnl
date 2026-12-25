@@ -1,14 +1,5 @@
 (local atom (require :lib.atom))
-(local {: call-when
-        : contains?
-        : eq?
-        : filter
-        : find
-        : get-in
-        : has-some?
-        : map
-        : noop
-        : some} (require :lib.functional))
+(local {: get-in} (require :lib.functional))
 (local statemachine (require :lib.statemachine))
 (local {:bind-keys bind-keys} (require :lib.bind))
 (local log (hs.logger.new "vim.fnl" "debug"))

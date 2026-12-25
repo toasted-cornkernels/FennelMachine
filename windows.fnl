@@ -2,7 +2,6 @@
         : get-in
         : count
         : concat
-        : contains?
         : map
         : for-each
         : split} (require :lib.functional))
@@ -407,43 +406,7 @@
 (fn rotate-windows-down [] (rotate-windows 1))
 (fn rotate-windows-up [] (rotate-windows -1))
 
-(fn allowed-app? [window]
-  ((: window :isStandard) true false))
-
-(fn jump []
-  "Displays hammerspoon's window jump UI"
-  (let [wns (->> (hs.window.allWindows)
-                 (filter allowed-app?))]
-    (hs.hints.windowHints wns nil true)))
-
-;; Movement/Resizing Constants ======================
-;; ==================================================
-
-(local arrow-map {:k {:half [0 0 1 0.5]
-                      :movement [0 -20]
-                      :complement :h
-                      :resize :Shorter}
-                  :j {:half [0 0.5 1 0.5]
-                      :movement [0 20]
-                      :complement :l
-                      :resize :Taller}
-                  :h {:half [0 0 0.5 1]
-                      :movement [-20 0]
-                      :complement :j
-                      :resize :Thinner}
-                  :l {:half [0.5 0 0.5 1]
-                      :movement [20 0]
-                      :complement :k
-                      :resize :Wider}})
-
-(fn grid [method direction]
-  "Moves, expands, or shrinks the active window by the next grid
-  dimension. Grid settings are specified in config.fnl."
-  (let [fn-name (.. method direction)
-        f (. hs.grid fn-name)]
-    (f (hs.window.focusedWindow))))
-
-;; Resize window by half ============================
+;; Move or resize to a rect =========================
 ;; ==================================================
 
 (fn rect [rct]
@@ -454,69 +417,7 @@
   (let [win (hs.window.focusedWindow)]
     (when win (: win :move rct))))
 
-;; Resize window by increments ======================
-;; ==================================================
-
-(fn resize-by-increment [arrow]
-  "Resize the active window by the next window increment Let's say we
-  make the grid dimensions 4x4 and we place a window in the 1x1
-  meaning first column in the first row.  We then resize an increment
-  right. The dimensions would now be 2x1
-
-  Takes an arrow like :h :j :k :l
-  Performs a side-effect to resize the current window to the next grid increment
-  Returns nil"
-  (let [directions {:h :Left :j :Down :k :Up :l :Right}]
-    (: history :push)
-    (when (or (= arrow :h) (= arrow :l))
-      (hs.grid.resizeWindowThinner (hs.window.focusedWindow)))
-    (when (or (= arrow :j) (= arrow :k))
-      (hs.grid.resizeWindowShorter (hs.window.focusedWindow)))
-    (grid :pushWindow (. directions arrow))))
-
-(fn resize-inc-left []
-  (resize-by-increment :h))
-
-(fn resize-inc-bottom []
-  (resize-by-increment :j))
-
-(fn resize-inc-top []
-  (resize-by-increment :k))
-
-(fn resize-inc-right []
-  (resize-by-increment :l))
-
-;; Resize windows ===================================
-;; ==================================================
-
-(fn resize-window [arrow]
-  "Resizes a window against the grid specifed in config.fnl Takes an
-  arrow string like :h :k :j :l Performs a side effect to resize the
-  current window.  Returns nil"
-  (: history :push)
-  ;; hs.grid.resizeWindowShorter/Taller/Thinner/Wider
-  (grid :resizeWindow (. arrow-map arrow :resize)))
-
-(fn resize-left []
-  (resize-window :h))
-
-(fn resize-up []
-  (resize-window :j))
-
-(fn resize-down []
-  (resize-window :k))
-
-(fn resize-right []
-  (resize-window :l))
-
-;; Resize to grid preset ============================
-;; ==================================================
-
-(fn resize-to-grid [grid]
-  (: history :push)
-  (hs.grid.set (hs.window.focusedWindow) grid))
-
-;; Move to screen directions ========================
+;; Move to screen ==================================
 ;; ==================================================
 
 (fn move-to-screen [screen]
@@ -524,27 +425,6 @@
   (let [w (hs.window.focusedWindow)
         no-resize true]
     (: w :moveToScreen screen no-resize)))
-
-(fn move-screen [method]
-  " Moves a window to the display in the specified direction
-  :north ^ :south v :east -> :west <- Takes a method name of the
-  hammer spoon window instance.  You probably will not be using this
-  function directly.  Performs a side effect that will move a window
-  the next screen in specified direction.  Returns nil"
-  (let [window (hs.window.focusedWindow)]
-    (: window method nil true)))
-
-(fn move-north []
-  (move-screen :moveOneScreenNorth))
-
-(fn move-south []
-  (move-screen :moveOneScreenSouth))
-
-(fn move-east []
-  (move-screen :moveOneScreenEast))
-
-(fn move-west []
-  (move-screen :moveOneScreenWest))
 
 (local canvas (require :hs.canvas))
 (local screen-number-canvases (atom []))
@@ -660,7 +540,6 @@
                 : exit-window-menu
                 : hide-display-numbers
                 : init
-                : jump
                 : jump-to-last-window
                 : close-window
                 : toggle-fullscreen
@@ -677,22 +556,9 @@
                 : jump-window-right
                 : maximize-window-frame
                 : minimize-window-frame
-                : move-east
-                : move-north
-                : move-south
                 : move-to-screen
-                : move-west
                 : position-window-center
                 : rect
-                : resize-down
-                : resize-inc-bottom
-                : resize-inc-left
-                : resize-inc-right
-                : resize-inc-top
-                : resize-left
-                : resize-right
-                : resize-up
-                : resize-to-grid
                 : set-mouse-cursor-at
                 : show-display-numbers
                 : show-grid

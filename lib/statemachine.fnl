@@ -40,13 +40,8 @@ the next transition.
 
 (require-macros :lib.macros)
 (local atom (require :lib.atom))
-(local {: butlast
-        : call-when
-        : concat
-        : conj
-        : last
-        : merge
-        : slice} (require :lib.functional))
+(local {: call-when
+        : merge} (require :lib.functional))
 
 
 (fn update-state
