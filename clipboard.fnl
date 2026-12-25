@@ -19,7 +19,7 @@ it, a copy is not recorded when:
 (ns clipboard
   (:require [lib.minibuffer :as minibuffer]
             [lib.large-type :as large-type]
-            [lib.core :refer [some boolean map filter take dec empty? assoc
+            [lib.core :refer [some reduce map filter take dec empty? assoc
                               atom deref reset! swap!]]
             [lib.string :as str]))
 
@@ -81,16 +81,16 @@ it, a copy is not recorded when:
 quoted, or unquoted with a digit (so code like token = get_token() passes)."
   [text]
   (let [lower (text:lower)]
-    (boolean
-     (some (fn [name]
-             ;; Not a core function: gmatch yields two values a match.
-             (accumulate [hit false q value
-                          (lower:gmatch (.. name "[%w_]*%s*[=:]%s*([\"']?)([^%s\"',;]+)"))]
-               (or hit
-                   (and (>= (length value) 6)
-                        (or (not= q "")
-                            (and (value:find "%d") (not (value:find "[()]"))))))))
-           secret-names))))
+    (reduce (fn [found name]
+              (or found
+                  ;; Not a core function: gmatch yields two values a match.
+                  (accumulate [hit false q value
+                               (lower:gmatch (.. name "[%w_]*%s*[=:]%s*([\"']?)([^%s\"',;]+)"))]
+                    (or hit
+                        (and (>= (length value) 6)
+                             (or (not= q "")
+                                 (and (value:find "%d") (not (value:find "[()]")))))))))
+            false secret-names)))
 
 (defn secret? [text]
   (let [word (text:match "^%s*(%S+)%s*$")]
@@ -153,7 +153,8 @@ quoted, or unquoted with a digit (so code like token = get_token() passes)."
   "Quietly leave out clipboard changes of the next SECONDS, e.g. while a
   command borrows the clipboard and restores it."
   [seconds]
-  (swap! state assoc :ignore-until (+ (hs.timer.secondsSinceEpoch) seconds)))
+  (swap! state assoc :ignore-until (+ (hs.timer.secondsSinceEpoch) seconds))
+  nil)
 
 (defn toggle-pause
   "Pause or resume recording the clipboard."

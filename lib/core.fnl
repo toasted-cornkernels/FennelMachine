@@ -292,14 +292,20 @@ build a table in place where copying would cost too much.
     out))
 
 (fn concat [...]
-  (let [out []]
-    (for [i 1 (select :# ...)]
-      (each [_ x (ipairs (items (select i ...)))]
+  ;; Packed once: (select i ...) in the loop would make it quadratic.
+  (let [colls (table.pack ...)
+        out []]
+    (for [i 1 colls.n]
+      (each [_ x (ipairs (items (. colls i)))]
         (table.insert out x)))
     out))
 
 (fn mapcat [f ...]
-  (apply concat (map f ...)))
+  (let [out []]
+    (each [_ coll (ipairs (map f ...))]
+      (each [_ x (ipairs (items coll))]
+        (table.insert out x)))
+    out))
 
 (fn some [pred coll]
   "The first truthy (PRED x), or nil."

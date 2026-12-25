@@ -13,7 +13,7 @@ package.path = package.path .. ";" .. os.getenv("HOME") .. "/.nix-profile/share/
 local recordingRequire = require
 require = function(name)
   local loaded = package.loaded[name]
-  if loaded ~= nil then return loaded end
+  if loaded then return loaded end
   return recordingRequire(name)
 end
 

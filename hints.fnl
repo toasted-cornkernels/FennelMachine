@@ -194,7 +194,12 @@ M-RET hovers.
   it entirely, e.g. the uncovered half of a list row under another window."
   [rect holes]
   (let [pieces (c.reduce (fn [pieces hole]
-                           (merge-pieces (c.mapcat #(subtract $ hole) pieces)))
+                           ;; Collected in place: this runs for every element
+                           ;; of a scan, within its time budget.
+                           (let [cut (c.transient [])]
+                             (doseq [p pieces q (subtract p hole)]
+                               (c.conj! cut q))
+                             (merge-pieces (c.persistent! cut))))
                          [rect] holes)]
     (c.reduce (fn [best p]
                 (if (or (not best) (> (* p.w p.h) (* best.w best.h))) p best))
@@ -546,7 +551,9 @@ M-RET hovers.
                                       (panel $))
                                    (or (app-attribute app :AXWindows) []))
                            [])))
-                    (c.sort-by #$.rank))
+                    ;; table.sort, as ties (windows without an id) have
+                    ;; always come out in its order.
+                    (#(doto $ (table.sort #(< $1.rank $2.rank)))))
         {: roots : frames}
         (c.reduce (fn [{: roots : frames} panel]
                     {:roots (if (c.some #(contains? $ panel.clip) frames)
@@ -586,24 +593,29 @@ M-RET hovers.
         menubar (some-> (hs.application.frontmostApplication)
                         (hs.axuielement.applicationElement)
                         (attr :AXMenuBar))
-        ;; Each status item, and where it shows once its hidden bar does.
+        ;; Each status item, as a root, or as a candidate where it shows once
+        ;; its hidden bar does; app by app, each item read as it's found.
         items (->> (hs.application.runningApplications)
                    ;; Background-only processes never own menu extras.
                    (c.filter #(>= (: $ :kind) 0))
-                   (c.keep #(app-attribute $ :AXExtrasMenuBar))
-                   ;; The container reports a bogus off-screen frame; its items don't.
-                   (c.mapcat #(or (attr $ :AXChildren) []))
-                   (c.map (fn [item] [item (hidden-bar-frame (attr item :AXFrame))])))
+                   (c.mapcat
+                    (fn [app]
+                      (if-let [extras (app-attribute app :AXExtrasMenuBar)]
+                        ;; The container reports a bogus off-screen frame; its
+                        ;; items don't.
+                        (c.map (fn [item]
+                                 (if-let [shown (hidden-bar-frame (attr item :AXFrame))]
+                                   {:hidden {:element item :role :AXMenuBarItem
+                                             :subrole (attr item :AXSubrole)
+                                             :frame shown :hidden-bar? true}}
+                                   {:root (root item)}))
+                               (or (attr extras :AXChildren) []))
+                        []))))
         dock (hs.application.get :com.apple.dock)]
     (values (c.concat (if menubar [(root menubar)] [])
-                      (c.keep (fn [[item shown]] (when-not shown (root item))) items)
+                      (c.keep #$.root items)
                       (if dock [(root (hs.axuielement.applicationElement dock))] []))
-            (c.keep (fn [[item shown]]
-                      (when shown
-                        {:element item :role :AXMenuBarItem
-                         :subrole (attr item :AXSubrole)
-                         :frame shown :hidden-bar? true}))
-                    items))))
+            (c.keep #$.hidden items))))
 
 (defn dedupe
   "Drop candidates that would put a second label on the same spot, such as a
@@ -626,14 +638,14 @@ M-RET hovers.
   [app]
   (let [(ok path) (pcall #(: app :path))
         frameworks (.. (or (and ok path) "") "/Contents/Frameworks")]
-    (or (and (hs.fs.attributes frameworks)
-             (c.some (fn [name]
-                       (when (name:match "%.framework$")
-                         (let [helpers (.. frameworks "/" name "/Helpers/")]
-                           (or (hs.fs.attributes (.. helpers "chrome_crashpad_handler"))
-                               (hs.fs.attributes (.. helpers "browser_crashpad_handler"))))))
-                     (icollect [name (hs.fs.dir frameworks)] name)))
-        false)))
+    ;; The directory is read only as far as the first handler.
+    (and (hs.fs.attributes frameworks)
+         (accumulate [found false name (hs.fs.dir frameworks) &until found]
+           (let [helpers (.. frameworks "/" name "/Helpers/")]
+             (and (name:match "%.framework$")
+                  (or (hs.fs.attributes (.. helpers "chrome_crashpad_handler"))
+                      (hs.fs.attributes (.. helpers "browser_crashpad_handler"))
+                      false)))))))
 
 (defn wake
   "Electron and Chromium only build their web accessibility tree once an
@@ -1241,9 +1253,12 @@ M-RET hovers.
                                         rect
                                         (recur (c.assoc rect :x (+ rect.x r.w gap))))))
                           rect (or (beside left?) (beside (not left?)) (below))]
-                      {:placed (c.assoc placed hint rect)
-                       :taken (c.conj taken rect)}))))]
-    (. (c.reduce place {:placed {} :taken []} hints) :placed)))
+                      ;; The accumulator is the reduce's own: grown in place.
+                      (c.assoc! placed hint rect)
+                      (c.conj! taken rect)
+                      acc))))]
+    (. (c.reduce place {:placed (c.transient {}) :taken (c.transient [])} hints)
+       :placed)))
 
 (defn label-text [label typed]
   (let [text (hs.styledtext.new label
@@ -2253,8 +2268,8 @@ them up from noise.)"
                          areas (->> (distinct-areas acc)
                                     (c.filter #(big-enough? $.frame))
                                     (c.map #(c.assoc! $ :window root.window))
-                                    (c.sort-by #(* $.frame.w $.frame.h)
-                                               #(c.compare $2 $1)))
+                                    (#(doto $ (table.sort #(> (* $1.frame.w $1.frame.h)
+                                                              (* $2.frame.w $2.frame.h))))))
                          whole (when (and root.window (= (length areas) 0))
                                  (uncovered root.clip root.occluders))]
                      (cond-> areas

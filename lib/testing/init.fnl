@@ -60,6 +60,15 @@
       (recur (+ i 1))))
   (deref suites))
 
+(defn run-live
+  "Calls F on each item of the list (GET) gives and its index, reading the
+  list again at every step, so items registered while running are run too."
+  [get f]
+  (loop [i 1]
+    (when-let [x (. (or (get) []) i)]
+      (f x i)
+      (recur (+ i 1)))))
+
 (defn color
   [text color]
   (assert (. colors color) (.. "Color " color " could not be found"))
@@ -93,20 +102,19 @@
   []
   (print "")
   (let [start (os.clock)]
-    (doseq [before-f (. (deref state) :before)]
-      (before-f))
-    (doseq [suite-map (deref suites)]
-      (print suite-map.name "\n")
-      (doseq [before-f suite-map.before]
-        (before-f))
-      (doseq [test-map suite-map.tests]
-        (print (.. "  " test-map.desc " ...  \t"))
-        (try-test test-map.test)
-        (swap! state update :ran inc))
-      (doseq [after-f suite-map.after]
-        (after-f)))
-    (doseq [after-f (. (deref state) :after)]
-      (after-f))
+    (run-live #(. (deref state) :before) #($1))
+    (run-live #(deref suites)
+              (fn [suite-map i]
+                (let [live #(. (deref suites) i $1)]
+                  (print suite-map.name "\n")
+                  (run-live #(live :before) #($1))
+                  (run-live #(live :tests)
+                            (fn [test-map]
+                              (print (.. "  " test-map.desc " ...  \t"))
+                              (try-test test-map.test)
+                              (swap! state update :ran inc)))
+                  (run-live #(live :after) #($1)))))
+    (run-live #(. (deref state) :after) #($1))
     (let [end (os.clock)
           elapsed (- end start)
           {: ran : passed : failed} (deref state)]
@@ -115,7 +123,9 @@
         (error "Tests failed")))))
 
 {: init
- :suites (deref suites)
+ ;; A view, so holders of it see suites registered later.
+ :suites (setmetatable {} {:__index #(. (deref suites) $2)
+                           :__len #(length (deref suites))})
  : after
  : before
  : it
