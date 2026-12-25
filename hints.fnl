@@ -385,27 +385,26 @@ M-RET hovers.
 ;; Clicks this close outside a window's edge go to the window, to resize it.
 (local resize-margin 4)
 
-(fn window-roots [floating]
-  "Visible standard windows, front to back, each clipped to its screen and
-  occluded by the windows in front of it, including their resize margins,
-  and by the FLOATING panel frames."
-  (let [roots []
-        occluders (icollect [_ o (ipairs floating)] o)]
-    (each [_ win (ipairs (ordered-windows true))]
-      ;; A tooltip goes away as soon as the pointer moves to click.
-      (when (and (< (length roots) max-windows) (not= (: win :role) :AXHelpTag))
-        (let [frame (: win :frame)
-              clip (on-screen-frame frame)]
-          (when (and clip (not (any? #(contains? $ clip) occluders)))
-            (table.insert roots {:element (hs.axuielement.windowElement win)
-                                 : clip
-                                 :occluders (icollect [_ o (ipairs occluders)] o)
-                                 :window win}))
-          (table.insert occluders
-                        {:x (- frame.x resize-margin) :y (- frame.y resize-margin)
-                         :w (+ frame.w (* 2 resize-margin))
-                         :h (+ frame.h (* 2 resize-margin))}))))
-    roots))
+
+;; Overlay windows (see `painted-frames`) have the AXUnknown subrole, unlike
+;; windows, dialogs and panels.
+(fn scan.overlay? [subrole frame screen]
+  "Whether a window with SUBROLE and FRAME is a transparent overlay as large
+  as its SCREEN."
+  (and (= subrole :AXUnknown)
+       (>= frame.w (* 0.9 screen.w)) (>= frame.h (* 0.9 screen.h))))
+
+(fn scan.click-through? [win frame]
+  "Whether clicks at a few points spread over WIN's FRAME reach other apps,
+  i.e. WIN only draws on part of itself, e.g. a desktop pet, rather than
+  covering the screen, e.g. a presentation."
+  (let [pid (: (: win :application) :pid)]
+    (accumulate [through? false _ [fx fy] (ipairs [[0.5 0.5] [0.25 0.25] [0.75 0.25]
+                                                   [0.25 0.75] [0.75 0.75]])
+                 &until through?]
+      (let [(ok hit) (pcall hs.axuielement.systemElementAtPosition
+                            (+ frame.x (* fx frame.w)) (+ frame.y (* fy frame.h)))]
+        (and ok hit (not= (: hit :pid) pid))))))
 
 (fn screen-clip []
   (bounds (icollect [_ s (ipairs (hs.screen.allScreens))] (: s :fullFrame))))
@@ -439,12 +438,15 @@ M-RET hovers.
 (fn painted-frames [win]
   "The frames WIN actually draws over the windows below it. Notification
   Center draws its alerts and widgets on a transparent window as large as the
-  screen, so such a window is looked through, along with the layers inside it
-  spanning (nearly) the screen's width or height, down to the cards on it."
+  screen, and Gogh its avatar (exposing nothing inside), so such a window is
+  looked through, along with the layers inside it spanning (nearly) the
+  screen's width or height, down to the cards on it."
   (let [frame (attr win :AXFrame)
         screen (and frame (screen-frame frame))]
     (if (not frame) []
-        (not (contains? frame screen)) [frame]
+        (not (or (contains? frame screen)
+                 (scan.overlay? (attr win :AXSubrole) frame screen)))
+        [frame]
         (let [frames []]
           (fn layer? [f depth]
             (and (< depth max-overlay-depth)
@@ -459,6 +461,36 @@ M-RET hovers.
                   (table.insert frames f))))
           (visit win 0)
           frames))))
+
+(fn window-roots [floating]
+  "Visible standard windows, front to back, each clipped to its screen and
+  occluded by the windows in front of it, including their resize margins,
+  and by the FLOATING panel frames. A transparent overlay as large as the
+  screen, such as Gogh's desktop avatar, only occludes what it draws."
+  (let [roots []
+        occluders (icollect [_ o (ipairs floating)] o)]
+    (each [_ win (ipairs (ordered-windows true))]
+      ;; A tooltip goes away as soon as the pointer moves to click.
+      (when (and (< (length roots) max-windows) (not= (: win :role) :AXHelpTag))
+        (let [frame (: win :frame)
+              clip (on-screen-frame frame)
+              element (hs.axuielement.windowElement win)]
+          (when (and clip (not (any? #(contains? $ clip) occluders)))
+            (table.insert roots {: element
+                                 : clip
+                                 :occluders (icollect [_ o (ipairs occluders)] o)
+                                 :window win}))
+          (if (scan.overlay? (: win :subrole) frame (screen-frame frame))
+              (let [painted (painted-frames element)]
+                (if (and (= 0 (length painted)) (not (scan.click-through? win frame)))
+                    (table.insert occluders frame)
+                    (each [_ f (ipairs painted)]
+                      (table.insert occluders f))))
+              (table.insert occluders
+                            {:x (- frame.x resize-margin) :y (- frame.y resize-margin)
+                             :w (+ frame.w (* 2 resize-margin))
+                             :h (+ frame.h (* 2 resize-margin))})))))
+    roots))
 
 (fn window-order []
   "Window id -> position in the on-screen stacking order, front first."
