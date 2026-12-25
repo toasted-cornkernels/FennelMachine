@@ -19,8 +19,6 @@
 (local floor-db -60)
 ;; Only digital silence: a real microphone's noise floor sits well above this.
 (local silence-db -90)
-(local red "#f7768e")
-(local amber "#e0af68")
 
 (local hud {})
 
@@ -101,12 +99,12 @@ half of listening: macOS withholding it, or a muted input."
           pulse (if (= hud.phase :listening)
                     (+ 0.55 (* 0.45 (math.abs (math.sin (* now 3)))))
                     1)
-          [title color] (if (silent?) ["Mic is silent" amber]
+          [title color] (if (silent?) ["Mic is silent" palette.warning]
                             (= hud.phase :starting) ["Starting…" palette.dim]
-                            (= hud.phase :ended) ["Time limit reached" amber]
-                            (= hud.phase :paused) ["Paused" amber]
+                            (= hud.phase :ended) ["Time limit reached" palette.warning]
+                            (= hud.phase :paused) ["Paused" palette.warning]
                             (= hud.phase :transcribing) ["Transcribing…" palette.prefix]
-                            [(.. "Listening · " (or hud.language "")) red])
+                            [(.. "Listening · " (or hud.language "")) palette.error])
           elapsed (clock (- (or hud.stopped-at now) hud.started-at))
           text-w (- width pad 18 12 meter-w pad)
           elements [{:type :rectangle :action :fill

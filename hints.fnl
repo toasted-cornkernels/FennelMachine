@@ -70,6 +70,7 @@ M-RET hovers.
 (local minibuffer (require :lib.minibuffer))
 (local vh (require :lib.voice-hints))
 (local which-key (require :lib.which-key))
+(local theme (require :lib.theme))
 (local {: ordered-windows} (require :lib.ordered-windows))
 
 (local log (hs.logger.new "hints.fnl" "info"))
@@ -94,16 +95,13 @@ M-RET hovers.
         ;; them on to the app.
         :rescan-ns 4e8})
 
-;; Hammerspoon reads hex colours as Generic RGB; see lib/which-key.fnl. Labels
-;; take the colour of the pending action, or peach while parked; calibrated to
-;; show as batppuccin-mocha's colours do in Emacs: right sky #89dceb, double
-;; green #a6e3a1, hold flamingo #f2cdcd, hover yellow #f9e2af, drag blue
-;; #89b4fa, copy red #f38ba8, caret teal #94e2d5, parked peach #fab387; the
-;; caret mode cursor is rosewater #f5e0dc, as Emacs's is.
-(local palette {:bg "#bf90f5" :fg "#161623" :typed "#6f4e99" :border "#161623"
-                :parked "#f5a677" :right "#79d4e6" :double "#97e091"
-                :hold "#edc1c3" :hover "#f7dd9f" :drag "#78a6f8"
-                :copy "#f07897" :caret "#82dbcb" :cursor "#f2d9d4"})
+;; Label colours come from the theme's hint-* roles (lib/theme.fnl), read as
+;; drawn: labels take the colour of the pending action, or the parked one while
+;; parked (batppuccin's sky for right click, green double, flamingo hold, yellow
+;; hover, blue drag, red copy, teal caret, peach parked); the caret mode cursor
+;; is the theme's cursor colour, as Emacs's is.
+(local palette (setmetatable {} {:__index #(when (= (type $2) :string)
+                                             (. theme.palette (.. "hint-" $2)))}))
 (local font-size 16)
 (local pad-x 5)
 (local pad-y 2)
@@ -1207,8 +1205,7 @@ M-RET hovers.
 
 ;; The bindings HUD in the bottom right corner of the main screen. It is drawn
 ;; beneath the labels, so those of elements behind it stay readable.
-(local hud-palette {:bg "#161623" :border "#343647" :fg "#c1cbf1"
-                    :key "#bf90f5" :dim "#8187a1"})
+(local hud-palette theme.palette)
 (local hud-font-size 13)
 (local hud-margin 12)
 (local hud-pad-x 12)

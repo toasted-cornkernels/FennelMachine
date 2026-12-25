@@ -225,6 +225,82 @@ A timer runs it from the command loop rather than the server connection, so
 emacsclient returns at once and COMMAND can prompt in the minibuffer."
   (run-at-time 0 nil #'spacehammer--run-command command))
 
+;;;; Theme sync: Hammerspoon's theme follows Emacs'
+(require 'color)
+
+(defconst spacehammer--theme-faces
+  '((bg default :background)
+    (fg default :foreground)
+    (key which-key-key-face :foreground font-lock-keyword-face)
+    (prefix which-key-group-description-face :foreground minibuffer-prompt)
+    (dim shadow :foreground font-lock-comment-face)
+    (selection vertico-current :background hl-line region)
+    (match lazy-highlight :background isearch)
+    (mode-line mode-line :background)
+    (error error :foreground)
+    (warning warning :foreground)
+    (cursor cursor :background)
+    (red ansi-color-red :foreground)
+    (green ansi-color-green :foreground)
+    (yellow ansi-color-yellow :foreground)
+    (blue ansi-color-blue :foreground)
+    (magenta ansi-color-magenta :foreground)
+    (cyan ansi-color-cyan :foreground))
+  "Colours sent to Hammerspoon: (ROLE FACE ATTRIBUTE FALLBACK-FACE...).")
+
+(defun spacehammer--face-color (face attribute)
+  "FACE's ATTRIBUTE (with inheritance) as #rrggbb, or nil."
+  (when (facep face)
+    (let ((color (face-attribute face attribute nil t)))
+      (when (and (stringp color) (not (string-prefix-p "unspecified" color)))
+        (when-let* ((rgb (color-name-to-rgb color)))
+          (apply #'color-rgb-to-hex (append rgb '(2))))))))
+
+(defun spacehammer--theme-colors ()
+  "The current theme's colours, as a Lua table literal."
+  (concat
+   "{"
+   (mapconcat
+    (pcase-lambda (`(,role ,face ,attribute . ,fallbacks))
+      (when-let* ((color (seq-some (lambda (f) (spacehammer--face-color f attribute))
+                                   (cons face fallbacks))))
+        (format "[%S]=%S," (symbol-name role) color)))
+    spacehammer--theme-faces "")
+   "}"))
+
+(defun spacehammer-push-theme ()
+  "Tell Hammerspoon the enabled Emacs theme and its colours."
+  (interactive)
+  (when-let* ((hs (executable-find "hs")))
+    (call-process hs nil 0 nil "-c"
+                  (format "require('lib.theme')['from-emacs'](%S, %s)"
+                          (if custom-enabled-themes
+                              (symbol-name (car custom-enabled-themes))
+                            "")
+                          (spacehammer--theme-colors)))))
+
+(defvar spacehammer--theme-timer nil)
+
+(defun spacehammer--schedule-push-theme (&rest _)
+  "Push the theme once the current switch (enable, then disable the others)
+is done, and only once for a burst such as consult-theme's previews."
+  (when (timerp spacehammer--theme-timer)
+    (cancel-timer spacehammer--theme-timer))
+  (setq spacehammer--theme-timer
+        (run-at-time 0.1 nil #'spacehammer-push-theme)))
+
+(define-minor-mode spacehammer-theme-sync-mode
+  "Keep Hammerspoon's theme in step with Emacs' (when it is set to follow
+Emacs): every enabled or disabled theme is pushed to it."
+  :global t
+  (if spacehammer-theme-sync-mode
+      (progn
+        (advice-add 'enable-theme :after #'spacehammer--schedule-push-theme)
+        (advice-add 'disable-theme :after #'spacehammer--schedule-push-theme)
+        (spacehammer--schedule-push-theme))
+    (advice-remove 'enable-theme #'spacehammer--schedule-push-theme)
+    (advice-remove 'disable-theme #'spacehammer--schedule-push-theme)))
+
 (provide 'spacehammer)
 
 ;;; spacehammer.el ends here

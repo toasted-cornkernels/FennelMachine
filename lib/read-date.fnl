@@ -23,7 +23,6 @@ it and returns to normal state, RET accepts it.
 (local which-key (require :lib.which-key))
 (local {: palette : font-name : font-size} which-key)
 
-(local colors {:cursor "#bf90f5" :read "#2c2e40" :tag "#77a2f9"})
 (local month-names ["January" "February" "March" "April" "May" "June" "July"
                     "August" "September" "October" "November" "December"])
 (local day-names ["Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday"
@@ -264,10 +263,10 @@ it and returns to normal state, RET accepts it.
                    (if (or (< d 1) (> d n))
                        (style "  " palette.fg)
                        (= days state.cursor)
-                       (style (string.format "%2d" d) palette.bg colors.cursor
+                       (style (string.format "%2d" d) palette.bg palette.key
                               (= days state.today))
                        (= days state.read)
-                       (style (string.format "%2d" d) palette.fg colors.read
+                       (style (string.format "%2d" d) palette.fg palette.selection
                               (= days state.today))
                        (style (string.format "%2d" d) palette.fg nil
                               (= days state.today)))))))
@@ -287,7 +286,7 @@ it and returns to normal state, RET accepts it.
   (let [{: session} (minibuffer.current)
         flash (and session session.flash)]
     (.. (style prompt palette.prefix)
-        (style (.. "<" state.text ">") palette.bg colors.cursor)
+        (style (.. "<" state.text ">") palette.bg palette.key)
         (style (if state.count (.. "  " state.count "-") "") palette.dim)
         (style (if flash (.. " [" flash "]") "") palette.dim))))
 
@@ -306,7 +305,7 @@ it and returns to normal state, RET accepts it.
                                (. months 2 i) (style "   " palette.fg)
                                (. months 3 i))}))
     (table.insert lines
-                  {:left (.. (style (if state.insert? " <I> " " <N> ") colors.tag)
+                  {:left (.. (style (if state.insert? " <I> " " <N> ") palette.prefix)
                              (style (.. "  " (hints state)) palette.fg))
                    :right (hs.styledtext.new (.. (long-date state.cursor) "  > ")
                                              {:font {:name font-name :size font-size}

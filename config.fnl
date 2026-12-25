@@ -341,7 +341,7 @@
 
 (local toggle-bindings
        [{:mods [:shift] :key :f :title "Full Screen" :action "windows:toggle-fullscreen"}
-        {:key :t :title "Dark Mode" :action "toggles:toggle-dark-mode"}
+        {:key :t :title "Switch Theme…" :action "theme:pick"}
         {:key :d :title "Dock Hiding" :action "toggles:toggle-dock-autohide"}
         {:key :m :title "Menu Bar Hiding" :action "toggles:toggle-menu-bar-autohide"}
         {:key :h :title "Hidden Files" :action "toggles:toggle-hidden-files"}
