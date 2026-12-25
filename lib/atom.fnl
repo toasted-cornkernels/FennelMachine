@@ -116,7 +116,8 @@ Example:
   API to update an atom's state by performing a calculation against its current
   state value.
   Takes an atom instance and a function that takes the current value of the atom
-  plus additional args and returns the new value.
+  plus additional args and returns the new value. As in Clojure, the function
+  gets the current value itself, not a copy, so must not mutate it.
   Performs a side-effect to update atom's state
   Returns the atom instance
 

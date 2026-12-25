@@ -288,7 +288,8 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
                              (minibuffer.message (.. name " didn't quit")))
                            (do
                              (stop)
-                             (hs.application.launchOrFocusByBundleID bundle))))))))))
+                             (hs.application.launchOrFocusByBundleID bundle))))))
+            nil))))
 
 (defn relaunch-app
   "Quit the frontmost app and open it again once it has exited, after

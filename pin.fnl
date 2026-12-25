@@ -10,7 +10,7 @@ last until the window closes or is unpinned, and survive reloads.
 "
 (require-macros :lib.clojure)
 (ns pin
-  (:require [lib.core :refer [map first keep find-first count get assoc dissoc update
+  (:require [lib.core :refer [keys vals keep find-first count get assoc dissoc update
                               conj atom deref swap! reset!]]
             [lib.string :as str]
             [lib.minibuffer :as minibuffer]))
@@ -30,13 +30,14 @@ last until the window closes or is unpinned, and survive reloads.
 (defn pinned
   "Ids of the pinned windows."
   []
-  (map first (deref pins)))
+  ;; keys, not seq: a map with window id 1 would pass for a vector.
+  (or (keys (deref pins)) []))
 
 (defn save []
   (let [ids (pinned)
-        pids (keep (fn [[_ pin]]
+        pids (keep (fn [pin]
                      (when (pin.task:isRunning) (pin.task:pid)))
-                   (deref pins))]
+                   (vals (deref pins)))]
     (hs.settings.set setting ids)
     (with-open [f (io.open (pidfile) "w")]
       (f:write (table.concat pids "\n")))))
@@ -190,6 +191,8 @@ last until the window closes or is unpinned, and survive reloads.
     (when-let [win (hs.window.get id)]
       (pin-later id (or (win:title) "") true)))
   (save)
-  pins)
+  ;; Window id -> pin, kept current.
+  (setmetatable {} {:__index #(. (deref pins) $2)
+                    :__pairs #(pairs (deref pins))}))
 
 {: init : toggle : unpin-all : pinned}

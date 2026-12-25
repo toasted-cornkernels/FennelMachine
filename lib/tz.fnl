@@ -112,7 +112,8 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
       (let [file (io.open (.. dir "/" zone) :rb)
             data (when file (let [d (file:read :a)] (file:close) d))
             (ok parsed) (pcall parse (or data ""))]
-        (swap! cache assoc zone (or (and ok parsed) false))))
+        ;; In place: the picker loads hundreds of zones in a row.
+        (assoc! (deref cache) zone (or (and ok parsed) false))))
     (or (. (deref cache) zone) nil)))
 
 (defn info

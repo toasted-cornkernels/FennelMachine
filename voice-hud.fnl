@@ -91,7 +91,8 @@ half of listening: macOS withholding it, or a muted input."
   (let [{: timer : canvas} (deref hud)]
     (when timer (timer:stop))
     (when canvas (canvas:delete))
-    (swap! hud dissoc :timer :canvas)))
+    (swap! hud dissoc :timer :canvas)
+    nil))
 
 (defn render []
   ;; Whoever transcribes hides it when done; this is only in case they can't.
@@ -177,7 +178,8 @@ make room for the text as it's said. Clicks go through to the windows below."
                  : canvas})
     (render)
     (canvas:show)
-    (swap! hud assoc :timer (hs.timer.doEvery 0.1 render))))
+    (swap! hud assoc :timer (hs.timer.doEvery 0.1 render))
+    nil))
 
 (defn set-phase
   "Move the HUD to PHASE: :listening, :paused (by a spoken \"pause
@@ -203,7 +205,8 @@ dictation\"), :ended (the recording stopped by itself) or :transcribing."
   "Show the live text: COMMITTED, then PREVIEW, the words not settled yet."
   [committed preview]
   (when (. (deref hud) :canvas)
-    (swap! hud assoc :live-text committed :live-preview preview)))
+    (swap! hud assoc :live-text committed :live-preview preview)
+    nil))
 
 (defn level
   "Add a microphone level reading, in dBFS (-math.huge for silence)."
@@ -211,6 +214,7 @@ dictation\"), :ended (the recording stopped by itself) or :transcribing."
   (let [{: canvas : levels} (deref hud)]
     (when canvas
       (when (> db silence-db) (swap! hud assoc :heard? true))
-      (swap! hud assoc :levels (take-last bar-count (conj levels db))))))
+      (swap! hud assoc :levels (take-last bar-count (conj levels db)))
+      nil)))
 
 {: show : hide : done : set-phase : level : live}

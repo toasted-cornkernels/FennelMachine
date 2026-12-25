@@ -176,7 +176,8 @@ fi
     (when refresh-timer (: refresh-timer :stop))
     (when hide-timer (: hide-timer :stop))
     (when canvas (: canvas :delete)))
-  (swap! hud dissoc :canvas :refresh-timer :hide-timer))
+  (swap! hud dissoc :canvas :refresh-timer :hide-timer)
+  nil)
 
 (defn visible? [] (some? (. (deref hud) :canvas)))
 

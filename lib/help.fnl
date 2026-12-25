@@ -22,7 +22,7 @@ segmented ones with a hanging indent under their second segment.
             [lib.hotkeys :as hotkeys]
             [lib.minibuffer :as minibuffer]
             [lib.core :refer [atom deref reset! swap! assoc map reduce range
-                              find-first conj! string? some?]]
+                              conj! string? some?]]
             [lib.string :as str]))
 
 ;; Faces name palette roles, read as drawn so a theme switch shows at once.
@@ -264,8 +264,11 @@ segmented ones with a hanging indent under their second segment.
 (defn search-from [start dir]
   (let [{: rows :query wanted : top :page page-size} (deref hud)
         query (wanted:lower)
-        found (find-first #(: (: (plain (. rows $1)) :lower) :find query 1 true)
-                          (range start (if (> dir 0) (+ (length rows) 1) 0) dir))]
+        found (loop [i start]
+                (when (<= 1 i (length rows))
+                  (if (: (: (plain (. rows i)) :lower) :find query 1 true)
+                      i
+                      (recur (+ i dir)))))]
     (if found
         (do (swap! hud assoc :match found)
             (when (or (< found top) (>= found (+ top page-size)))

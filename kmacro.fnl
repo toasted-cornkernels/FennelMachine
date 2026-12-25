@@ -122,7 +122,8 @@ in the middle: replayed keys run hotkeys like typed ones.
                 (reset! playing (hs.timer.doAfter step-delay #(step (inc i)))))
             (reset! playing nil)))
         (reset! playing true)
-        (step 0))))
+        (step 0)
+        nil)))
 
 (defn call-last
   "Replay the last macro, like kmacro-call-macro."

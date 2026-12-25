@@ -6,7 +6,7 @@
 
 (require-macros :lib.clojure)
 (ns notifications
-  (:require [lib.core :refer [some find-first first sort-by conj! atom deref
+  (:require [lib.core :refer [some find-first first keep sort-by conj! atom deref
                               reset! swap! inc]]
             [lib.minibuffer :as minibuffer]
             [lib.menu-extras :as menu-extras]))
@@ -116,8 +116,12 @@
   as one notification."
   []
   (let [w (and (not (open?)) (window))
+        ;; Frames read once: a notification can vanish between reads.
         top-of (fn [elements]
-                 (first (sort-by #(. (ax $1 :AXFrame) :y) elements)))
+                 (?. (first (sort-by #(. $1 2)
+                                     (keep #(when-let [f (ax $1 :AXFrame)] [$1 f.y])
+                                           elements)))
+                     1))
         of-kind (fn [subrole]
                   (find-all w #(and (let [s (ax $1 :AXSubrole)]
                                       (or (= s subrole) (= s (.. subrole :Stack))))

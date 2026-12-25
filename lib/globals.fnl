@@ -8,12 +8,9 @@
           "
           Similar to print but formats table arguments for human readability
           "
-          (let [n (select :# ...)]
-            (print
-             (table.unpack
-              (fcollect [i 1 n]
-                (let [x (select i ...)]
-                  (match (type x)
-                    "table" (fennel.view x)
-                    _       x)))
-              1 n)))))
+          ;; Packed, not collected: arguments keep their places around nils.
+          (let [args (table.pack ...)]
+            (for [i 1 args.n]
+              (when (= (type (. args i)) :table)
+                (tset args i (fennel.view (. args i)))))
+            (print (table.unpack args 1 args.n)))))
