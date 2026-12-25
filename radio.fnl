@@ -1,39 +1,44 @@
 "Internet radio, like eradio: pick a station from Emacs' eradio-channels and
 play it in a background mpv, which the Media keys also control"
 
-(local minibuffer (require :lib.minibuffer))
-(local emacs (require :emacs))
-(local mpv (require :mpv))
+(require-macros :lib.clojure)
+(ns radio
+  (:require [lib.core :refer [some map not-empty empty? atom deref reset!]]
+            [lib.minibuffer :as minibuffer]
+            [emacs]
+            [mpv]))
 
-(local socket (.. (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" "") "/mpv-radio.sock"))
+(def socket (.. (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" "") "/mpv-radio.sock"))
 
 ;; Read when Emacs can't be asked, e.g. its server isn't running.
-(local init-files [(.. (os.getenv :HOME) "/.emacs.d/init.el")
-                   (.. (os.getenv :HOME) "/.config/emacs/init.el")])
+(def init-files [(.. (os.getenv :HOME) "/.emacs.d/init.el")
+                 (.. (os.getenv :HOME) "/.config/emacs/init.el")])
 
-(var stations nil)
+(def stations (atom nil))
 
-(local stations-file (.. (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" "")
-                         "/hammerspoon-radio.json"))
+(def stations-file (.. (: (or (os.getenv :TMPDIR) "/tmp") :gsub "/$" "")
+                       "/hammerspoon-radio.json"))
 
-(fn init-file-stations []
+(defn init-file-stations
   "The (\"name\" . \"url\") pairs of the eradio-channels setting in the Emacs
   init file."
-  (accumulate [found nil _ path (ipairs init-files)]
-    (or found
-        (let [file (io.open path)
-              text (when file (let [t (file:read :a)] (file:close) t))
-              start (and text (text:find "%(eradio%-channels%s+'%("))
-              form (and start (text:match "%b()" start))
-              found (when form
-                      (icollect [name url (form:gmatch "%(%s*\"(.-)\"%s*%.%s*\"(.-)\"%s*%)")]
-                        {: name : url}))]
-          (when (and found (> (length found) 0)) found)))))
+  []
+  (some (fn [path]
+          (let [file (io.open path)
+                text (when file (let [t (file:read :a)] (file:close) t))
+                start (and text (text:find "%(eradio%-channels%s+'%("))
+                form (and start (text:match "%b()" start))
+                found (when form
+                        (icollect [name url (form:gmatch "%(%s*\"(.-)\"%s*%.%s*\"(.-)\"%s*%)")]
+                          {: name : url}))]
+            (not-empty found)))
+        init-files))
 
-(fn read-stations [callback]
+(defn read-stations
   "Call CALLBACK with the stations of eradio-channels: from Emacs (loading
   eradio if needed), else the last ones read, else the init file's. Emacs
   writes them to a file: emacsclient garbles long non-ASCII output."
+  [callback]
   (os.remove stations-file)
   (emacs.emacsclient
    ["-e" (string.format
@@ -52,32 +57,33 @@ play it in a background mpv, which the Media keys also control"
            (ok decoded) (pcall hs.json.decode (or json ""))]
        (os.remove stations-file)
        (when (and ok (= (type decoded) :table) (> (length decoded) 0))
-         (set stations decoded))
-       (callback (or stations (init-file-stations) []))))))
+         (reset! stations decoded))
+       (callback (or (deref stations) (init-file-stations) []))))))
 
-(fn sh-quote [s]
+(defn sh-quote [s]
   (.. "'" (s:gsub "'" "'\\''") "'"))
 
-(fn spawn [station]
+(defn spawn
   "Start the radio mpv, detached so it outlives a Hammerspoon reload."
-  (let [path (mpv.executable)]
-    (if (not path)
-        (minibuffer.message "mpv is not installed")
-        (do
-          (os.remove socket)
-          (: (hs.task.new "/bin/sh" nil
-                          ["-c" (.. "nohup " (sh-quote path)
-                                    " --no-video --no-terminal --idle=no"
-                                    " --input-ipc-server=" (sh-quote socket)
-                                    " --force-media-title=" (sh-quote station.name)
-                                    " " (sh-quote station.url)
-                                    " >/dev/null 2>&1 &")])
-             :start)))))
+  [station]
+  (if-let [path (mpv.executable)]
+    (do
+      (os.remove socket)
+      (: (hs.task.new "/bin/sh" nil
+                      ["-c" (.. "nohup " (sh-quote path)
+                                " --no-video --no-terminal --idle=no"
+                                " --input-ipc-server=" (sh-quote socket)
+                                " --force-media-title=" (sh-quote station.name)
+                                " " (sh-quote station.url)
+                                " >/dev/null 2>&1 &")])
+         :start))
+    (minibuffer.message "mpv is not installed")))
 
-(local last-station-key :radio.last-station)
+(def last-station-key :radio.last-station)
 
-(fn play [station]
+(defn play
   "Play STATION in the running radio mpv, or start one."
+  [station]
   (hs.settings.set last-station-key {:name station.name :url station.url})
   (if (not (hs.fs.attributes socket))
       (do (spawn station)
@@ -91,54 +97,61 @@ play it in a background mpv, which the Media keys also control"
                      (when (not loaded) (spawn station))
                      (minibuffer.message (.. "Playing " station.name))))))
 
-(fn host-of [url]
+(defn host-of [url]
   (or (url:match "^%a+://([^/:?]+)") url))
 
-(fn playing-title [callback]
+(defn playing-title
   "Call CALLBACK with the media title of the radio mpv, or nil."
+  [callback]
   (if (hs.fs.attributes socket)
       (mpv.request socket [["get_property" "force-media-title"]]
                    (fn [[title]]
                      (callback (and title (= title.error :success) title.data))))
       (callback nil)))
 
-(fn choose-station []
+(defn choose-station
   "Pick a station in the minibuffer and play it."
+  []
   (playing-title
    (fn [playing]
      (read-stations
       (fn [list]
-        (if (= 0 (length list))
+        (if (empty? list)
             (minibuffer.message "No stations: eradio-channels isn't set in Emacs")
             (minibuffer.completing-read
              "Radio: "
-             (icollect [_ s (ipairs list)]
-               {:text s.name
-                :annotation (.. (host-of s.url) (if (= s.name playing) "  playing" ""))
-                :station s})
+             (map (fn [s]
+                    {:text s.name
+                     :annotation (.. (host-of s.url) (if (= s.name playing) "  playing" ""))
+                     :station s})
+                  list)
              {:on-accept (fn [c] (when c (play c.station)))})))))))
 
-(fn stop []
+(defn stop
   "Quit the radio mpv."
+  []
   (mpv.request socket [["quit"]]
                (fn [[answer]]
                  (os.remove socket)
                  (minibuffer.message (if answer "Radio stopped" "The radio isn't on")))))
 
-(fn toggle []
+(defn toggle
   "Stop the radio if it is on, else play the last station again (or pick
   one), like eradio-toggle."
+  []
   (playing-title
    (fn [playing]
      (let [last (hs.settings.get last-station-key)]
-       (if playing (stop)
-           last (play last)
-           (choose-station))))))
+       (cond
+         playing (stop)
+         last (play last)
+         :else (choose-station))))))
 
-(fn history-count [] (if (hs.settings.get last-station-key) 1 0))
+(defn history-count [] (if (hs.settings.get last-station-key) 1 0))
 
-(fn clear-history []
+(defn clear-history
   "Forget the last station played."
+  []
   (hs.settings.clear last-station-key))
 
 {: choose-station

@@ -1,114 +1,121 @@
-(var suites [])
-(var state {:suite nil
-            :before []
-            :after []
-            :ran 0
-            :failed 0
-            :passed 0})
+(require-macros :lib.clojure)
+(ns lib.testing
+  (:require [lib.core :refer [atom deref reset! swap! conj assoc update update-in inc]]))
+
+(def initial-state {:suite nil
+                    :before []
+                    :after []
+                    :ran 0
+                    :failed 0
+                    :passed 0})
+
+(def suites (atom []))
+;; :suite is the index of the suite being collected
+(def state (atom initial-state))
 
 ;; 4-bit colors
 ;; https://i.stack.imgur.com/9UVnC.png
 
-(local colors {:red   "31"
-               :green "92"})
+(def colors {:red   "31"
+             :green "92"})
 
-(fn describe
+(defn describe
   [suite-name suite-f]
-  (table.insert suites {:name suite-name
-                        :suite suite-f
-                        :before []
-                        :after []
-                        :tests []}))
+  (swap! suites conj {:name suite-name
+                      :suite suite-f
+                      :before []
+                      :after []
+                      :tests []}))
 
-(fn it
+(defn it
   [description test-f]
-  (if state.suite
-      (table.insert state.suite.tests {:desc description
-                                       :test test-f})
-      (error "Calling it outside of a describe test suite")))
+  (if-let [i (. (deref state) :suite)]
+    (swap! suites update-in [i :tests] conj {:desc description
+                                              :test test-f})
+    (error "Calling it outside of a describe test suite")))
 
-(fn before
+(defn add-hook
+  "Adds F to the KEY (:before or :after) hooks of the current suite, or the
+  global ones outside of a suite."
+  [key f]
+  (if-let [i (. (deref state) :suite)]
+    (swap! suites update-in [i key] conj f)
+    (swap! state update key conj f)))
+
+(defn before
   [before-f]
-  (if state.suite
-      (table.insert state.suite.before before-f)
-      (table.insert state.before before-f)))
+  (add-hook :before before-f))
 
-(fn after
+(defn after
   [after-f]
-  (if state.suite
-      (table.insert state.suite.after after-f)
-      (table.insert state.after after-f)))
+  (add-hook :after after-f))
 
-(fn collect-tests
+(defn collect-tests
   []
-  (each [i suite-map (ipairs suites)]
-    (tset state :suite suite-map)
-    (suite-map.suite))
-  suites)
+  ;; Re-reads suites each step, as suites may describe more suites.
+  (loop [i 1]
+    (when-let [suite-map (. (deref suites) i)]
+      (swap! state assoc :suite i)
+      (suite-map.suite)
+      (recur (+ i 1))))
+  (deref suites))
 
-(fn color
+(defn color
   [text color]
   (assert (. colors color) (.. "Color " color " could not be found"))
   (.. "\27[" (. colors color) "m" text "\27[0m"))
 
 
-(fn green
+(defn green
   [text]
   (color text :green))
 
-(fn red
+(defn red
   [text]
   (color text :red))
 
-(fn try-test
+(defn try-test
   [f]
   (let [(ok err) (xpcall f (fn [err]
-                             (do
-                               (tset state :failed (+ state.failed 1))
-                               (print (.. "    " (red "[ FAIL ]") "\n"))
-                               (print (debug.traceback err) "\n"))))]
-    (if ok
-        (do
-          (print  (.. "    " (green "[ OK ]") "\n"))
-          (tset state :passed (+ state.passed 1)))
-        )))
+                             (swap! state update :failed inc)
+                             (print (.. "    " (red "[ FAIL ]") "\n"))
+                             (print (debug.traceback err) "\n")))]
+    (when ok
+      (print  (.. "    " (green "[ OK ]") "\n"))
+      (swap! state update :passed inc))))
 
-(fn init
+(defn init
   []
-  (set suites [])
-  (set state {:suite nil
-              :before []
-              :after []
-              :ran 0
-              :failed 0
-              :passed 0}))
+  (reset! suites [])
+  (reset! state initial-state))
 
-(fn run-all-tests
+(defn run-all-tests
   []
   (print "")
   (let [start (os.clock)]
-    (each [i before-f (ipairs state.before)]
+    (doseq [before-f (. (deref state) :before)]
       (before-f))
-    (each [i suite-map (ipairs suites)]
+    (doseq [suite-map (deref suites)]
       (print suite-map.name "\n")
-      (each [i before-f (ipairs suite-map.before)]
+      (doseq [before-f suite-map.before]
         (before-f))
-      (each [_ test-map (ipairs suite-map.tests)]
+      (doseq [test-map suite-map.tests]
         (print (.. "  " test-map.desc " ...  \t"))
         (try-test test-map.test)
-        (tset state :ran (+ state.ran 1)))
-      (each [i after-f (ipairs suite-map.after)]
+        (swap! state update :ran inc))
+      (doseq [after-f suite-map.after]
         (after-f)))
-    (each [i after-f (ipairs state.after)]
+    (doseq [after-f (. (deref state) :after)]
       (after-f))
     (let [end (os.clock)
-          elapsed (- end start)]
-      (print (.. "\n  Ran " state.ran " tests " (green state.passed) " passed " (red state.failed) " failed in " elapsed " seconds"))
-      (when (> state.failed 0)
+          elapsed (- end start)
+          {: ran : passed : failed} (deref state)]
+      (print (.. "\n  Ran " ran " tests " (green passed) " passed " (red failed) " failed in " elapsed " seconds"))
+      (when (> failed 0)
         (error "Tests failed")))))
 
 {: init
- : suites
+ :suites (deref suites)
  : after
  : before
  : it

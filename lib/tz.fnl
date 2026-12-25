@@ -6,24 +6,32 @@ instant (DST included), wall clock time in a zone to UTC, and zone names.
 Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
 "
 
-(local dir
-       (let [dirs ["/var/db/timezone/zoneinfo" "/usr/share/zoneinfo"]]
-         (or (accumulate [found nil _ d (ipairs dirs)]
-               (or found (let [f (io.open (.. d "/zone.tab"))]
-                           (when f (f:close) d))))
-             (. dirs 2))))
+(require-macros :lib.clojure)
+(ns lib.tz
+  (:require [lib.core :refer [atom deref reset! swap! assoc assoc! map keep concat
+                              reduce range some find-first]]))
+
+(def dir
+  (let [dirs ["/var/db/timezone/zoneinfo" "/usr/share/zoneinfo"]]
+    (or (find-first (fn [d]
+                      (when-let [f (io.open (.. d "/zone.tab"))]
+                        (f:close)
+                        true))
+                    dirs)
+        (. dirs 2))))
 
 ;; 28 Gregorian years (in 1901-2099): the weekdays repeat, so DST rules do too.
-(local cycle (* 10227 86400))
-(local nul (string.char 0))
+(def cycle (* 10227 86400))
+(def nul (string.char 0))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Civil dates
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn days-from-civil [y m d]
+(defn days-from-civil
   "Days since 1970-01-01 of the date Y-M-D (proleptic Gregorian)."
+  [y m d]
   (let [y (if (<= m 2) (- y 1) y)
         era (// y 400)
         yoe (- y (* era 400))
@@ -31,8 +39,9 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         doe (+ (* yoe 365) (// yoe 4) (- (// yoe 100)) doy)]
     (+ (* era 146097) doe -719468)))
 
-(fn civil-from-days [days]
+(defn civil-from-days
   "The year, month and day of DAYS since 1970-01-01."
+  [days]
   (let [z (+ days 719468)
         era (// z 146097)
         doe (- z (* era 146097))
@@ -44,11 +53,12 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         y (+ yoe (* era 400))]
     (values (if (<= m 2) (+ y 1) y) m d)))
 
-(fn weekday [days]
+(defn weekday
   "0 for Sunday to 6 for Saturday."
+  [days]
   (% (+ days 4) 7))
 
-(fn days-in-month [y m]
+(defn days-in-month [y m]
   (- (days-from-civil (if (= m 12) (+ y 1) y) (+ (% m 12) 1) 1)
      (days-from-civil y m 1)))
 
@@ -57,9 +67,10 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
 ;; TZif
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn parse [data]
+(defn parse
   "The transitions and local time types of TZif DATA (version 2+ data block
   when present), and whether its footer has a DST rule."
+  [data]
   (when (= (data:sub 1 4) "TZif")
     (let [counts ">I4I4I4I4I4I4"
           (isutc isstd leap times types chars) (string.unpack counts data 21)
@@ -71,70 +82,67 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
               (values isutc isstd leap times types chars))
           size (if v2? 8 4)
           fmt (if v2? ">i8" ">i4")
-          transitions []
-          indices []
-          infos []]
-      (var pos (if v2? (+ header 44) 45))
-      (for [i 1 times]
-        (tset transitions i (string.unpack fmt data pos))
-        (set pos (+ pos size)))
-      (for [i 1 times]
-        (tset indices i (+ 1 (string.unpack "B" data pos)))
-        (set pos (+ pos 1)))
-      (let [abbrs (data:sub (+ pos (* types 6)) (+ pos (* types 6) chars -1))]
-        (for [i 1 types]
-          (let [(offset dst idx) (string.unpack ">i4BB" data pos)
-                stop (or (abbrs:find nul (+ idx 1) true) (+ (length abbrs) 1))]
-            (tset infos i {: offset :dst? (= dst 1) :abbr (abbrs:sub (+ idx 1) (- stop 1))})
-            (set pos (+ pos 6)))))
-      (set pos (+ pos chars (* leap (+ size 4)) isstd isutc))
-      (let [footer (and v2? (data:match "^\n([^\n]*)\n" pos))]
-        {: transitions
-         : indices
-         : infos
-         :rule? (not (not (and footer (footer:find "," 1 true))))}))))
+          start (if v2? (+ header 44) 45)
+          transitions (forv [i (range times)]
+                        (pick-values 1 (string.unpack fmt data (+ start (* i size)))))
+          indices-at (+ start (* times size))
+          indices (forv [i (range times)]
+                    (+ 1 (string.unpack "B" data (+ indices-at i))))
+          types-at (+ indices-at times)
+          abbrs-at (+ types-at (* types 6))
+          abbrs (data:sub abbrs-at (+ abbrs-at chars -1))
+          infos (forv [i (range types)]
+                  (let [(offset dst idx) (string.unpack ">i4BB" data (+ types-at (* i 6)))
+                        stop (or (abbrs:find nul (+ idx 1) true) (+ (length abbrs) 1))]
+                    {: offset :dst? (= dst 1) :abbr (abbrs:sub (+ idx 1) (- stop 1))}))
+          footer-at (+ abbrs-at chars (* leap (+ size 4)) isstd isutc)
+          footer (and v2? (data:match "^\n([^\n]*)\n" footer-at))]
+      {: transitions
+       : indices
+       : infos
+       :rule? (not (not (and footer (footer:find "," 1 true))))})))
 
-(local cache {})
+(def cache (atom {}))
 
-(fn load [zone]
+(defn load
   "The parsed TZif file of ZONE (e.g. Europe/Berlin), or nil."
+  [zone]
   (when (and zone (not (zone:find ".." 1 true)) (not (zone:find "^/")))
-    (when (= (. cache zone) nil)
+    (when (= (. (deref cache) zone) nil)
       (let [file (io.open (.. dir "/" zone) :rb)
             data (when file (let [d (file:read :a)] (file:close) d))
             (ok parsed) (pcall parse (or data ""))]
-        (tset cache zone (or (and ok parsed) false))))
-    (or (. cache zone) nil)))
+        (swap! cache assoc zone (or (and ok parsed) false))))
+    (or (. (deref cache) zone) nil)))
 
-(fn info [zone t]
+(defn info
   "{:offset :abbr :dst?} of ZONE at instant T, or nil for an unknown zone."
-  (let [z (load zone)]
-    (when z
-      (let [{: transitions : indices : infos} z
-            n (length transitions)
-            last (. transitions n)
-            ;; The files list transitions until 2037; later, the rule repeats.
-            t (if (and z.rule? last (> t last))
-                  (- t (* cycle (math.ceil (/ (- t last) cycle))))
-                  t)]
-        (if (or (= n 0) (< t (. transitions 1)))
-            (or (accumulate [found nil _ i (ipairs infos)]
-                  (or found (when (not i.dst?) i)))
-                (. infos 1))
-            (do
-              (var lo 1)
-              (var hi n)
-              (while (< lo hi)
-                (let [mid (// (+ lo hi 1) 2)]
-                  (if (<= (. transitions mid) t)
-                      (set lo mid)
-                      (set hi (- mid 1)))))
-              (. infos (. indices lo))))))))
+  [zone t]
+  (when-let [z (load zone)]
+    (let [{: transitions : indices : infos} z
+          n (length transitions)
+          last (. transitions n)
+          ;; The files list transitions until 2037; later, the rule repeats.
+          t (if (and z.rule? last (> t last))
+                (- t (* cycle (math.ceil (/ (- t last) cycle))))
+                t)]
+      (if (or (= n 0) (< t (. transitions 1)))
+          (or (find-first #(not $1.dst?) infos)
+              (. infos 1))
+          (let [index (loop [lo 1 hi n]
+                        (if (< lo hi)
+                            (let [mid (// (+ lo hi 1) 2)]
+                              (if (<= (. transitions mid) t)
+                                  (recur mid hi)
+                                  (recur lo (- mid 1))))
+                            lo))]
+            (. infos (. indices index)))))))
 
-(fn wall->instant [zone wall]
+(defn wall->instant
   "The instant at which ZONE's clocks show WALL (seconds since the epoch as if
   the wall clock were UTC): the earlier one when clocks go back, and in a gap
   when they go forward, the time read with the offset before it (2:30 is 3:30)."
+  [zone wall]
   (let [offset #(let [i (info zone $1)] (if i i.offset 0))
         before (offset (- wall 86400))
         after (offset (+ wall 86400))
@@ -144,9 +152,10 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         (valid? after) (- wall after)
         (- wall before))))
 
-(fn components [zone t]
+(defn components
   "The wall clock in ZONE at instant T: {:year :month :day :hour :min :wday
   :days :abbr :offset}."
+  [zone t]
   (let [i (or (info zone t) {:offset 0 :abbr "UTC"})
         wall (+ t i.offset)
         days (// wall 86400)
@@ -160,8 +169,9 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
      :abbr i.abbr
      :offset i.offset}))
 
-(fn offset-string [offset]
+(defn offset-string
   "+09:00 for 9 hours east of UTC."
+  [offset]
   (let [a (math.abs offset)]
     (string.format "%s%02d:%02d" (if (< offset 0) "-" "+") (// a 3600) (// (% a 3600) 60))))
 
@@ -172,7 +182,7 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
 
 ;; Abbreviations name a region, not a fixed offset: EST in July reads as New
 ;; York time (EDT), and conversions show the abbreviation in effect.
-(local aliases
+(def aliases
        {:utc "UTC" :gmt "UTC" :z "UTC" :zulu "UTC"
         :et "America/New_York" :est "America/New_York" :edt "America/New_York"
         :eastern "America/New_York"
@@ -209,50 +219,63 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         :us "America/New_York" :usa "America/New_York"})
 
 ;; Offered first by `zones`, after the local zone.
-(local popular
+(def popular
        ["America/New_York" "America/Chicago" "America/Denver" "America/Los_Angeles"
         "Pacific/Honolulu" "UTC" "Europe/London" "Europe/Berlin" "Europe/Paris"
         "Europe/Athens" "Europe/Moscow" "Asia/Dubai" "Asia/Kolkata" "Asia/Shanghai"
         "Asia/Seoul" "Asia/Tokyo" "Asia/Singapore" "Australia/Sydney"
         "Pacific/Auckland" "America/Sao_Paulo"])
 
-(var zone-list nil)
-(local primary {})
+;; {:zones [...] :primary {code id}}, read on first use.
+(def zone-table (atom nil))
 
-(fn read-lines [path f]
-  (let [file (io.open path)]
-    (when file
-      (each [line (file:lines)]
-        (when (not (line:match "^#"))
-          (f line)))
-      (file:close))))
+(defn read-lines
+  "The lines of the file at PATH but for comments; none when it can't be opened."
+  [path]
+  (if-let [file (io.open path)]
+    (let [lines (icollect [line (file:lines)]
+                  (when (not (line:match "^#")) line))]
+      (file:close)
+      lines)
+    []))
 
-(fn zones []
+(defn read-zone-table []
+  (let [countries (into {} (keep #(let [(code name) ($1:match "^(%u%u)\t(.+)$")]
+                                    (when code [code name]))
+                                 (read-lines (.. dir "/iso3166.tab"))))
+        rows (keep #(let [(code id) ($1:match "^(%u%u)\t%S+\t(%S+)")]
+                      (when id {: code : id}))
+                   (read-lines (.. dir "/zone.tab")))
+        ;; zone.tab lists a country's main zone first (US: New York).
+        primary (reduce (fn [m {: code : id}]
+                          (if (. m code) m (assoc! m code id)))
+                        {}
+                        rows)
+        found (concat [{:id "UTC" :city "UTC" :country "" :code ""}]
+                      (map (fn [{: code : id}]
+                             {: id
+                              : code
+                              :city (: (id:match "([^/]+)$") :gsub "_" " ")
+                              :country (or (. countries code) code)})
+                           rows))]
+    (table.sort found #(< $1.id $2.id))
+    {:zones found : primary}))
+
+(defn zone-data []
+  (when-not (deref zone-table)
+    (reset! zone-table (read-zone-table)))
+  (deref zone-table))
+
+(defn zones
   "Every zone of zone.tab and UTC, as {:id :city :country :code}, by id."
-  (when (not zone-list)
-    (let [countries {}
-          found [{:id "UTC" :city "UTC" :country "" :code ""}]]
-      (read-lines (.. dir "/iso3166.tab")
-                  #(let [(code name) ($1:match "^(%u%u)\t(.+)$")]
-                     (when code (tset countries code name))))
-      (read-lines (.. dir "/zone.tab")
-                  #(let [(code id) ($1:match "^(%u%u)\t%S+\t(%S+)")]
-                     (when id
-                       ;; zone.tab lists a country's main zone first (US: New York).
-                       (when (not (. primary code)) (tset primary code id))
-                       (table.insert found
-                                     {: id
-                                      : code
-                                      :city (: (id:match "([^/]+)$") :gsub "_" " ")
-                                      :country (or (. countries code) code)}))))
-      (table.sort found #(< $1.id $2.id))
-      (set zone-list found)))
-  zone-list)
+  []
+  (. (zone-data) :zones))
 
-(fn local-zone []
+(defn local-zone
   "The zone of the system clock, e.g. America/New_York."
+  []
   (let [env (os.getenv :TZ)
-        link (when (not env)
+        link (when-not env
                (let [p (io.popen "/usr/bin/readlink /etc/localtime")
                      out (p:read :a)]
                  (p:close)
@@ -261,27 +284,29 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         (and link (link:match "zoneinfo/(%S+)"))
         "UTC")))
 
-(fn normalize [name]
+(defn normalize [name]
   (-> (name:lower) (: :gsub "_" " ") (: :gsub "%s+" " ") (: :match "^%s*(.-)%s*$")))
 
-(fn lookup [name]
+(defn lookup
   "The zone id NAME stands for: an abbreviation (EST, CET, KST), a zone id
   (Europe/Berlin), a city (Seoul, New York) or a country (Germany), or nil."
+  [name]
   (let [key (normalize name)
-        all (zones)]
+        {:zones all : primary} (zone-data)]
     (when (not= key "")
       (or (. aliases key)
           (when (= key "local") (local-zone))
-          (accumulate [found nil _ z (ipairs all)]
-            (or found (when (or (= (normalize z.id) key) (= (normalize z.city) key))
-                        z.id)))
-          (accumulate [found nil _ z (ipairs all)]
-            (or found
-                (let [country (normalize z.country)]
-                  (when (and (not= country "")
-                             (or (= country key)
-                                 (= (normalize (country:gsub "%s*%b()" "")) key)))
-                    (. primary z.code)))))))))
+          (some (fn [z]
+                  (when (or (= (normalize z.id) key) (= (normalize z.city) key))
+                    z.id))
+                all)
+          (some (fn [z]
+                  (let [country (normalize z.country)]
+                    (when (and (not= country "")
+                               (or (= country key)
+                                   (= (normalize (country:gsub "%s*%b()" "")) key)))
+                      (. primary z.code))))
+                all)))))
 
 {: dir
  : days-from-civil

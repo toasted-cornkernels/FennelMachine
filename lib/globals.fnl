@@ -1,5 +1,6 @@
-(local fennel (require :fennel))
-(local {: map} (require :lib.functional))
+(require-macros :lib.clojure)
+(ns lib.globals
+  (:require [fennel]))
 
 (global pprint
         (fn pprint
@@ -7,9 +8,12 @@
           "
           Similar to print but formats table arguments for human readability
           "
-          (print
-           (table.unpack
-            (map #(match (type $1)
-                    "table" (fennel.view $1)
-                    _       $1)
-                 [...])))))
+          (let [n (select :# ...)]
+            (print
+             (table.unpack
+              (fcollect [i 1 n]
+                (let [x (select i ...)]
+                  (match (type x)
+                    "table" (fennel.view x)
+                    _       x)))
+              1 n)))))

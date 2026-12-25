@@ -7,9 +7,12 @@ commands toggle. Titles that embed the selection, such as
 Copy “notes.txt” as Pathname, are matched by Lua pattern.
 "
 
-(local {: menu-item : menu-item-matching} (require :lib.modes))
+(require-macros :lib.clojure)
+(ns finder
+  (:require [lib.core :refer [map]]
+            [lib.modes :refer [menu-item menu-item-matching]]))
 
-(local menu-commands
+(def menu-commands
        [;; General
         [:finder.back "Back" ["Go" "Back"]]
         [:finder.forward "Forward" ["Go" "Forward"]]
@@ -86,18 +89,18 @@ Copy “notes.txt” as Pathname, are matched by Lua pattern.
         [:finder.window.merge "Merge all windows" ["Window" "Merge All Windows"]]
         [:finder.window.full-screen "Enter/exit full screen" ["View" ["Enter Full Screen" "Exit Full Screen"]]]])
 
-(local matching-commands
+(def matching-commands
        [[:finder.quick-look "Quick Look (toggle)" ["File"] "^[%w ]*Quick Look"]
         [:finder.file.new-folder-with "New folder with selection" ["File"] "^New Folder with "]
         [:finder.file.compress "Compress" ["File"] "^Compress “"]
         [:finder.file.copy-path "Copy as pathname" ["Edit"] "^Copy “.*” as Pathname$"]])
 
-(local commands {})
-
-(each [_ [id title path] (ipairs menu-commands)]
-  (tset commands id {: title :fn (menu-item path)}))
-
-(each [_ [id title parent pattern] (ipairs matching-commands)]
-  (tset commands id {: title :fn (menu-item-matching parent pattern)}))
+(def commands
+  (into (into {} (map (fn [[id title path]]
+                        [id {: title :fn (menu-item path)}])
+                      menu-commands))
+        (map (fn [[id title parent pattern]]
+               [id {: title :fn (menu-item-matching parent pattern)}])
+             matching-commands)))
 
 {: commands}

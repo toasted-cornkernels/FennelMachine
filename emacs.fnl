@@ -1,45 +1,49 @@
-(local log (hs.logger.new "emacs.fnl" "warning"))
+(require-macros :lib.clojure)
+(ns emacs
+  (:require [lib.core :refer [find-first mapcat keep]]))
 
-(fn find-emacsclient
-  []
+(def log (hs.logger.new "emacs.fnl" "warning"))
+
+(defn find-emacsclient
   "Homebrew's prefix is /opt/homebrew on Apple Silicon and /usr/local on Intel;
   Nix profiles live elsewhere. Fall back to the login shell's PATH."
-  (or (hs.fnutils.find ["/opt/homebrew/bin/emacsclient"
-                        "/usr/local/bin/emacsclient"
-                        (.. "/etc/profiles/per-user/" (os.getenv "USER")
-                            "/bin/emacsclient")
-                        "/run/current-system/sw/bin/emacsclient"]
-                       #(hs.fs.attributes $1))
+  []
+  (or (find-first #(hs.fs.attributes $1)
+                  ["/opt/homebrew/bin/emacsclient"
+                   "/usr/local/bin/emacsclient"
+                   (.. "/etc/profiles/per-user/" (os.getenv "USER")
+                       "/bin/emacsclient")
+                   "/run/current-system/sw/bin/emacsclient"])
       (let [(out ok) (hs.execute "command -v emacsclient" true)
             path (and ok (out:match "^%s*(.-)%s*$"))]
         (when (and path (not= path "")) path))))
 
-(local emacsclient-path (find-emacsclient))
+(def emacsclient-path (find-emacsclient))
 
-(fn elisp
-  [form]
+(defn elisp
   "Wrap FORM so spacehammer.el (shipped with this config) is loaded first."
+  [form]
   (.. "(progn (unless (featurep 'spacehammer) (load "
       (string.format "%q" (.. hs.configdir "/spacehammer.el"))
       " nil t)) " form ")"))
 
-(fn failure
-  [code stderr]
+(defn failure
   "What went wrong in an emacsclient run that exited with CODE and STDERR."
-  (if (= code nil)
-      "emacsclient not found"
-      (or (stderr:find "can't connect" 1 true)
-          (stderr:find "can't find socket" 1 true)
-          (stderr:find "No socket" 1 true))
-      "Emacs isn't running its server: M-x server-start"
-      (.. "emacsclient failed: "
-          (or (stderr:match "[^\n]+") (.. "exit code " code)))))
+  [code stderr]
+  (cond
+    (= code nil) "emacsclient not found"
+    (or (stderr:find "can't connect" 1 true)
+        (stderr:find "can't find socket" 1 true)
+        (stderr:find "No socket" 1 true))
+    "Emacs isn't running its server: M-x server-start"
+    :else (.. "emacsclient failed: "
+              (or (stderr:match "[^\n]+") (.. "exit code " code)))))
 
-(fn emacsclient
-  [args on-exit]
+(defn emacsclient
   "Run emacsclient with ARGS (no shell involved); log failures to the console.
   ON-EXIT, if given, is called with the exit code, stdout and stderr (code nil
   without emacsclient). Without it, failures are also shown in the echo area."
+  [args on-exit]
   (fn report [code stdout stderr]
     (when (and (not on-exit) (not= code 0))
       ((. (require :lib.minibuffer) :message) (failure code stderr)))
@@ -57,8 +61,9 @@
                       args)
          :start)))
 
-(fn capture [is-note]
+(defn capture
   "Activates org-capture"
+  [is-note]
   (let [window (hs.window.focusedWindow)
         pid (if window (tostring (: window :pid)) "")
         title (if window (: window :title) "")
@@ -68,9 +73,10 @@
                       #(emacsclient ["-c" "-F" "((name . \"capture\"))"
                                      "-e" (elisp form)]))))
 
-(fn edit-with-emacs []
+(defn edit-with-emacs
   "Executes emacsclient, evaluating a special elisp function in spacehammer.el
    (loaded on demand), passing PID, title and display-id of the caller."
+  []
   (let [current-app (: (hs.window.focusedWindow) :application)
         form (string.format "(spacehammer/edit-with-emacs %q %q %q)"
                             (tostring (: current-app :pid))
@@ -85,9 +91,10 @@
       )
     (emacsclient ["-c" "-F" "((name . \"edit\"))" "-e" (elisp form)])))
 
-(fn edit-with-emacs-callback [pid title screen]
+(defn edit-with-emacs-callback
   "Don't remove! - this is callable from Emacs
    See: `spacehammer/edit-with-emacs` in spacehammer.el"
+  [pid title screen]
   (let [emacs-app   (hs.application.find :Emacs)
         edit-window (: emacs-app :findWindow :edit)
         scr         (hs.screen.find (tonumber screen))
@@ -96,52 +103,49 @@
       (: edit-window :moveToScreen scr)
       (: windows :center-window-frame))))
 
-(fn run-emacs-fn
-  [form]
+(defn run-emacs-fn
   "Evaluates the elisp FORM (a string) in the running Emacs."
+  [form]
   (emacsclient ["-e" (elisp form)]))
 
-(fn run-command
-  [command]
+(defn run-command
   "
   Run the interactive Emacs COMMAND (a symbol name) as M-x would, in the
   selected frame, via spacehammer/run-command. spacehammer.el is reloaded if
   an older copy without that function is already loaded.
   "
+  [command]
   (emacsclient
    ["-e"
     (string.format "(progn (unless (fboundp 'spacehammer/run-command) (load %q nil t)) (spacehammer/run-command '%s))"
                    (.. hs.configdir "/spacehammer.el") command)]))
 
-(fn commands-for
-  [keymap]
+(defn commands-for
   "
   Mode commands for every leaf of KEYMAP whose command id is emacs.NAME: each
   runs the Emacs command NAME. The keymap is the only list of commands.
   "
-  (let [commands {}]
-    (fn walk [nodes]
-      (each [_ node (ipairs nodes)]
-        (if node.items
-            (walk node.items)
-            (let [name (and node.command (node.command:match "^emacs%.(.+)$"))]
-              (when name
-                (tset commands node.command
-                      {:title name :fn #(run-command name)}))))))
-    (walk keymap)
-    commands))
+  [keymap]
+  (letfn [(leaves [nodes]
+            (mapcat (fn [node] (if node.items (leaves node.items) [node]))
+                    nodes))]
+    (into {} (keep (fn [node]
+                     (when-let [name (and node.command
+                                          (node.command:match "^emacs%.(.+)$"))]
+                       [node.command {:title name :fn #(run-command name)}]))
+                   (leaves keymap)))))
 
-(fn full-screen
-  []
+(defn full-screen
   "Switches to current instance of GUI Emacs and makes its frame fullscreen"
+  []
   (hs.application.launchOrFocus :Emacs)
   (run-emacs-fn "(progn (set-frame-parameter nil 'fullscreen 'fullboth) (spacehammer/fix-frame))"))
 
-(fn vertical-split-with-emacs
-  []
+(defn vertical-split-with-emacs
   "Creates vertical split with Emacs window sitting next to the current app"
+  []
   (let [windows    (require :windows)
-        cur-app    (-?> (hs.window.focusedWindow) (: :application) (: :name))
+        cur-app    (some-> (hs.window.focusedWindow) (: :application) (: :name))
         rect-left  [0  0 .5  1]
         rect-right [.5 0 .5  1]]
     ;; A fullscreen (fullboth) frame snaps back when resized, so release it first.
@@ -159,25 +163,26 @@
              (hs.application.launchOrFocus :Emacs)
              (windows.rect rect-left)))))))
 
-(fn switch-to-app [pid]
+(defn switch-to-app
   "Don't remove! - this is callable from Emacs See: `spacehammer/switch-to-app`
    in spacehammer.el "
-  (let [app (hs.application.applicationForPID (tonumber pid))]
-    (when app (: app :activate))))
+  [pid]
+  (when-let [app (hs.application.applicationForPID (tonumber pid))]
+    (: app :activate)))
 
-(fn switch-to-app-and-paste-from-clipboard [pid]
+(defn switch-to-app-and-paste-from-clipboard
   "Don't remove! - this is callable from Emacs See:
    `spacehammer/finish-edit-with-emacs` in spacehammer.el."
-  (let [app (hs.application.applicationForPID (tonumber pid))]
-    (when app
-      (: app :activate)
-      (hs.timer.doAfter
-       0.001
-       (fn [] (: app :selectMenuItem [:Edit :Paste]))))))
+  [pid]
+  (when-let [app (hs.application.applicationForPID (tonumber pid))]
+    (: app :activate)
+    (hs.timer.doAfter
+     0.001
+     (fn [] (: app :selectMenuItem [:Edit :Paste])))))
 
-(fn maximize
-  []
+(defn maximize
   "Maximizes Emacs GUI window after a short delay."
+  []
   (hs.timer.doAfter
    1.5
    (fn []

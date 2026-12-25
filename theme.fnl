@@ -4,39 +4,39 @@ moving through the candidates previews each on the minibuffer itself. RET
 keeps the selected one (across reloads); C-g or ESC goes back. `emacs` follows
 Emacs' theme, `auto` the macOS appearance.
 "
-(local minibuffer (require :lib.minibuffer))
-(local theme (require :lib.theme))
+(require-macros :lib.clojure)
+(ns theme
+  (:require [lib.minibuffer :as minibuffer]
+            [lib.theme :as theme]
+            [lib.core :refer [atom deref reset! map remove concat]]))
 
-(fn annotation [name]
-  (if (= name :emacs)
-      (.. "follows Emacs: " (or (theme.emacs-theme) "no word from it yet"))
-      (= name :auto)
-      (.. "follows the appearance: " theme.auto-themes.dark " / "
-          theme.auto-themes.light)
-      (. theme.themes name :description)))
+(defn annotation [name]
+  (cond (= name :emacs)
+        (.. "follows Emacs: " (or (theme.emacs-theme) "no word from it yet"))
+        (= name :auto)
+        (.. "follows the appearance: " theme.auto-themes.dark " / "
+            theme.auto-themes.light)
+        :else (. theme.themes name :description)))
 
-(fn candidates []
+(defn candidates
   "`emacs`, the theme names and `auto`, the selected one first."
+  []
   (let [current (theme.selected)
-        names (doto (icollect [_ name (ipairs theme.names)] name)
-                (table.insert :auto)
-                (table.insert 1 :emacs))
-        ordered [current]]
-    (each [_ name (ipairs names)]
-      (when (not= name current) (table.insert ordered name)))
-    (icollect [_ name (ipairs ordered)]
-      {:text name :annotation (annotation name) :theme name})))
+        names (concat [:emacs] theme.names [:auto])]
+    (map (fn [name] {:text name :annotation (annotation name) :theme name})
+         (concat [current] (remove #(= $1 current) names)))))
 
-(fn pick []
+(defn pick
   "Choose a colour theme, previewing each candidate as it is selected."
-  (let [original (theme.selected)]
-    (var previewed original)
-    (fn preview [name]
-      (when (not= name previewed)
-        (set previewed name)
-        (theme.show name)
-        ;; Redraw the minibuffer in the theme just shown.
-        (minibuffer.refresh)))
+  []
+  (let [original (theme.selected)
+        previewed (atom original)
+        preview (fn [name]
+                  (when (not= name (deref previewed))
+                    (reset! previewed name)
+                    (theme.show name)
+                    ;; Redraw the minibuffer in the theme just shown.
+                    (minibuffer.refresh)))]
     (minibuffer.completing-read
      "Theme: " (candidates)
      {:no-repeat true

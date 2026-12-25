@@ -2,13 +2,14 @@
 
 ; ensure CLI installed
 
-(local fennel (require :fennel))
-(require :lib.globals)
-(local {: contains? : map : merge : reduce : split : some}
-       (require :lib.functional))
+(require-macros :lib.clojure)
+(ns core
+  (:require [fennel]
+            lib.globals
+            [lib.core :refer [includes? map some]]
+            [lib.string :as str]))
 
-(require-macros :lib.macros)
-(require-macros :lib.advice.macros)
+(import-macros {: afn : defadvice} :lib.advice.macros)
 
 ;; Add compatability with spoons as the spoon global may not exist at
 ;; this point until a spoon is loaded. It will exist if a spoon is
@@ -17,11 +18,11 @@
 (global spoon (or _G.spoon {}))
 
 ;; Make ~/.hammerspoon folder override repo files
-(local homedir (os.getenv :HOME))
-(local customdir (.. homedir :/.hammerspoon))
+(def homedir (os.getenv :HOME))
+(def customdir (.. homedir :/.hammerspoon))
 (tset fennel :path (.. customdir "/?.fnl;" fennel.path))
 
-(local log (hs.logger.new "\tcore.fnl\t" :debug))
+(def log (hs.logger.new "\tcore.fnl\t" :debug))
 
 ;; Record each hotkey's chord, callback and origin for the describe commands.
 ;; Must run before anything binds a key.
@@ -58,10 +59,11 @@ Returns nil. This function causes side-effects.
              "Returns the global config object, or error if called early"
              (error "get-config can only be called after all modules have initialized")))
 
-(fn file-exists? [filepath]
+(defn file-exists?
   "Determine if a file exists and is readable.
    Takes a file path string
    Returns true if file is readable"
+  [filepath]
   (let [file (io.open filepath :r)]
     (when file
       (io.close file))
@@ -75,34 +77,37 @@ Returns nil. This function causes side-effects.
 ;; auto reload config
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn source-filename? [file]
+(defn source-filename? [file]
   (not (string.match file ".#")))
 ; if starts with \".#\" then it's an emacs backup file
 
-(fn source-extension? [file]
-  (let [ext (split "%p" file)]
-    (and (or (contains? :fnl ext) (contains? :lua ext))
+(defn source-extension? [file]
+  (let [ext (str.split file "%p" {:pattern true})]
+    (and (or (includes? ext :fnl) (includes? ext :lua))
          (not (string.match file "-test%..*$")))))
 
-(fn source-updated? [file]
+(defn source-updated?
   "Determine if a file is a valid source file that we can load. Takes a
   file string path. Returns true if file is not an emacs backup and is
   a .fnl or .lua type."
+  [file]
   (and (source-filename? file) (source-extension? file)))
 
-(fn config-reloader [files]
+(defn config-reloader
   " If the list of files contains some hammerspoon or spacehammer source
   files: reload hammerspoon Takes a list of files from our config file
   watcher.  Performs side effect of reloading hammerspoon.  Returns
   nil"
+  [files]
   (when (some source-updated? files)
     (hs.console.clearConsole)
     (hs.reload)))
 
-(fn watch-files [dir]
+(defn watch-files
   " Watches hammerspoon or spacehammer source files. When a file updates
   we reload hammerspoon.  Takes a directory to watch.  Returns a
   function to stop the watcher."
+  [dir]
   (let [watcher (hs.pathwatcher.new dir config-reloader)]
     (: watcher :start)
     (fn []
@@ -130,10 +135,10 @@ Returns nil. This function causes side-effects.
 ;;   collection.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local config (require :config))
+(def config (require :config))
 
 ;; Initialize our modules that depend on config
-(local modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
+(def modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
                 :lib.modes :clipboard :buffers :spaces :launcher
                 :pin])
 
@@ -146,9 +151,9 @@ Returns nil. This function causes side-effects.
 
 ;; Create a global reference so services like hs.application.watcher
 ;; do not get garbage collected.
-(global resources (->> modules
+(global resources (into {}
                        (map (fn [path]
                               (let [module (require path)]
-                                {path (module.init config)})))
-                       (reduce #(merge $1 $2) {})))
+                                [path (module.init config)]))
+                            modules)))
 

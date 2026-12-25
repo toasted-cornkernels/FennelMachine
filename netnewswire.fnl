@@ -10,25 +10,25 @@ search never descends into lists or the article web view: the timeline can
 hold thousands of rows, and walking them over AX stalls Hammerspoon.
 "
 
-(local {: menu-item : notify} (require :lib.modes))
+(require-macros :lib.clojure)
+(ns netnewswire
+  (:require [lib.core :refer [some map]]
+            [lib.modes :refer [menu-item notify]]))
 
-(local opaque-roles {:AXOutline true :AXTable true :AXWebArea true :AXToolbar true})
+(def opaque-roles {:AXOutline true :AXTable true :AXWebArea true :AXToolbar true})
 
-(fn find-pane
-  [element role depth]
-  (var found nil)
-  (each [_ child (ipairs (or (: element :attributeValue :AXChildren) []))
-         &until found]
-    (let [child-role (: child :attributeValue :AXRole)]
-      (if (= child-role role)
-          (set found child)
-          (and (not (. opaque-roles child-role)) (< depth 12))
-          (set found (find-pane child role (+ depth 1))))))
-  found)
+(defn find-pane [element role depth]
+  (some (fn [child]
+          (let [child-role (: child :attributeValue :AXRole)]
+            (cond
+              (= child-role role) child
+              (and (not (. opaque-roles child-role)) (< depth 12))
+              (find-pane child role (+ depth 1)))))
+        (or (: element :attributeValue :AXChildren) [])))
 
-(fn focus-pane
-  [role name]
+(defn focus-pane
   "Returns a command fn focusing the main window's pane with AXRole ROLE."
+  [role name]
   (fn [app]
     (let [window (: app :mainWindow)
           pane (and window (find-pane (hs.axuielement.windowElement window) role 0))]
@@ -36,7 +36,7 @@ hold thousands of rows, and walking them over AX stalls Hammerspoon.
           (: pane :setAttributeValue :AXFocused true)
           (notify (.. "Pane not found: " name))))))
 
-(local menu-commands
+(def menu-commands
        [;; General
         [:netnewswire.refresh "Refresh" ["File" "Refresh"]]
         [:netnewswire.search "Article search…" ["Edit" "Find" "Article Search…"]]
@@ -89,12 +89,12 @@ hold thousands of rows, and walking them over AX stalls Hammerspoon.
         [:netnewswire.window.activity "Activity log" ["Window" "Activity Log"]]
         [:netnewswire.window.errors "Error log" ["Window" "Error Log"]]])
 
-(local commands
-       {:netnewswire.pane.feeds {:title "Focus feeds" :fn (focus-pane :AXOutline "feeds")}
-        :netnewswire.pane.timeline {:title "Focus timeline" :fn (focus-pane :AXTable "timeline")}
-        :netnewswire.pane.article {:title "Focus article" :fn (focus-pane :AXWebArea "article")}})
-
-(each [_ [id title path] (ipairs menu-commands)]
-  (tset commands id {: title :fn (menu-item path)}))
+(def commands
+  (into {:netnewswire.pane.feeds {:title "Focus feeds" :fn (focus-pane :AXOutline "feeds")}
+         :netnewswire.pane.timeline {:title "Focus timeline" :fn (focus-pane :AXTable "timeline")}
+         :netnewswire.pane.article {:title "Focus article" :fn (focus-pane :AXWebArea "article")}}
+        (map (fn [[id title path]]
+               [id {: title :fn (menu-item path)}])
+             menu-commands)))
 
 {: commands}

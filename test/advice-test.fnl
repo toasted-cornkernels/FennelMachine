@@ -8,8 +8,8 @@
         : get-advice} (require :lib.advice))
 
 (local is (require :lib.testing.assert))
-(local {: join
-        : map} (require :lib.functional))
+(local {: join} (require :lib.string))
+(local {: map} (require :lib.core))
 
 (describe
  "Advice"
