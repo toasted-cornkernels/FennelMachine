@@ -2,9 +2,29 @@
 return to the last Space, pick one from a list, add and close desktops"
 
 (require-macros :lib.clojure)
-(local {: filter : remove : keep : find-first : index-of : distinct : sort-by
-        : map-indexed : mapcat : index-by : concat : take : range : first
-        : last : count : inc : assoc! : atom : deref : swap! : reset!} (require :lib.core))
+(local {: filter
+        : remove
+        : keep
+        : find-first
+        : index-of
+        : distinct
+        : sort-by
+        : map-indexed
+        : mapcat
+        : index-by
+        : concat
+        : take
+        : range
+        : first
+        : last
+        : count
+        : inc
+        : assoc!
+        : atom
+        : deref
+        : swap!
+        : reset!} (require :lib.core))
+
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 (local system-shortcuts (require :system-shortcuts))
@@ -46,8 +66,7 @@ return to the last Space, pick one from a list, add and close desktops"
               ((. (require :buffers) :windows))))
 
 (fn stop-timer! []
-  (when-let [t (deref timer)]
-    (t:stop)))
+  (when-let [t (deref timer)] (t:stop)))
 
 (fn goto-space [space]
   "Show SPACE with the usual slide: a desktop through its Switch to Desktop
@@ -57,32 +76,30 @@ return to the last Space, pick one from a list, add and close desktops"
         win (when (not n) (own-window space))]
     (if (and n (<= n max-desktop-hotkeys))
         (system-shortcuts.run (+ desktop-1-hotkey n -1))
-
         win
         (do
           (win:focus)
           (stop-timer!)
-          (reset! timer (hs.timer.doAfter
-                         1 #(when (not= (hs.spaces.focusedSpace) space)
-                              (hs.spaces.gotoSpace space)))))
-
+          (reset! timer
+                  (hs.timer.doAfter 1
+                                    #(when (not= (hs.spaces.focusedSpace) space)
+                                       (hs.spaces.gotoSpace space)))))
         (hs.spaces.gotoSpace space))))
 
 (fn goto-space-number [n]
   "Show the Nth Space of the screen in Mission Control's order, counting
   full-screen apps, like tab-bar-select-tab."
-  (if-let [space (. (screen-spaces) n)]
-    (goto-space space)
-    (minibuffer.message (.. "No Space " n))))
+  (if-let [space (. (screen-spaces) n)] (goto-space space)
+          (minibuffer.message (.. "No Space " n))))
 
 (fn space-left [] (system-shortcuts.run move-left-hotkey))
 (fn space-right [] (system-shortcuts.run move-right-hotkey))
 
 (fn visit [space]
   (when space
-    (swap! recent (fn [spaces]
-                    (take recent-limit
-                          (concat [space] (remove #(= $1 space) spaces)))))
+    (swap! recent
+           (fn [spaces]
+             (take recent-limit (concat [space] (remove #(= $1 space) spaces)))))
     (hs.settings.set recent-key (deref recent))))
 
 (fn history-count [] (count (deref recent)))
@@ -104,8 +121,7 @@ return to the last Space, pick one from a list, add and close desktops"
 
 (fn windows-by-id []
   "Every titled window, on any Space; hs.window.get only sees the current one."
-  (index-by (fn [w] (w:id))
-            (: ((. (require :buffers) :init)) :getWindows)))
+  (index-by (fn [w] (w:id)) (: ((. (require :buffers) :init)) :getWindows)))
 
 (fn space-windows [space by-id]
   (keep #(. by-id $1) (or (hs.spaces.windowsForSpace space) [])))
@@ -129,20 +145,23 @@ return to the last Space, pick one from a list, add and close desktops"
   Control's order."
   (let [focused (hs.spaces.focusedSpace)
         by-id (windows-by-id)
-        rank (into {} (map-indexed (fn [i space] [space (+ i 1)]) (deref recent)))
-        candidates (map-indexed
-                    (fn [i space]
-                      {:text (.. (space-name space by-id)
-                                 (if (= space focused) " (current)" ""))
-                       :annotation (window-names space by-id)
-                       : space
-                       :order (if (= space focused) math.huge
-                                  (or (. rank space)
-                                      (+ recent-limit i 1)))})
-                    (mapcat screen-spaces (hs.screen.allScreens)))]
-    (minibuffer.completing-read
-     "Switch to Space: " (sort-by #$1.order candidates)
-     {:on-accept (fn [c] (when c (goto-space c.space)))})))
+        rank (into {} (map-indexed (fn [i space] [space (+ i 1)])
+                                   (deref recent)))
+        candidates (map-indexed (fn [i space]
+                                  {:text (.. (space-name space by-id)
+                                             (if (= space focused)
+                                                 " (current)"
+                                                 ""))
+                                   :annotation (window-names space by-id)
+                                   : space
+                                   :order (if (= space focused) math.huge
+                                              (or (. rank space)
+                                                  (+ recent-limit i 1)))})
+                                (mapcat screen-spaces (hs.screen.allScreens)))]
+    (minibuffer.completing-read "Switch to Space: "
+                                (sort-by #$1.order candidates)
+                                {:on-accept (fn [c]
+                                              (when c (goto-space c.space)))})))
 
 (fn new-space []
   "Add a desktop to the focused screen and show it."
@@ -165,61 +184,65 @@ return to the last Space, pick one from a list, add and close desktops"
         n (position all space)]
     (if (not n) (minibuffer.message "Only desktops can be closed")
         (= (length all) 1) (minibuffer.message "Can't close the only desktop")
-        (minibuffer.y-or-n-p
-         (.. "Close Desktop " n "?")
-         (fn []
-           (let [target (. all (if (> n 1) (- n 1) (+ n 1)))]
-             (goto-space target)
-             (let [waited (atom 0)]
-               (stop-timer!)
-               (reset!
-                timer
-                (hs.timer.doEvery
-                 0.2
-                 (fn []
-                   (swap! waited #(+ $1 0.2))
-                   (if (= (hs.spaces.focusedSpace) target)
-                       (do
-                         (: (deref timer) :stop)
-                         ;; Wait for the slide to finish.
-                         (hs.timer.doAfter
-                          0.5
-                          #(let [(ok err) (hs.spaces.removeSpace space false)]
-                             (minibuffer.message
-                              (if ok (.. "Closed Desktop " n)
-                                  (.. "Can't close Desktop " n ": "
-                                      (tostring err)))))))
-
-                       (>= (deref waited) 5)
-                       (do
-                         (: (deref timer) :stop)
-                         (minibuffer.message "Couldn't leave the desktop")))))))))))))
+        (minibuffer.y-or-n-p (.. "Close Desktop " n "?")
+                             (fn []
+                               (let [target (. all (if (> n 1) (- n 1) (+ n 1)))]
+                                 (goto-space target)
+                                 (let [waited (atom 0)]
+                                   (stop-timer!)
+                                   (reset! timer
+                                           (hs.timer.doEvery 0.2
+                                                             (fn []
+                                                               (swap! waited
+                                                                      #(+ $1
+                                                                          0.2))
+                                                               (if (= (hs.spaces.focusedSpace)
+                                                                      target)
+                                                                   (do
+                                                                     (: (deref timer)
+                                                                        :stop)
+                                                                     ;; Wait for the slide to finish.
+                                                                     (hs.timer.doAfter 0.5
+                                                                                       #(let [(ok err) (hs.spaces.removeSpace space
+                                                                                                                              false)]
+                                                                                          (minibuffer.message (if ok
+                                                                                                                  (.. "Closed Desktop "
+                                                                                                                      n)
+                                                                                                                  (.. "Can't close Desktop "
+                                                                                                                      n
+                                                                                                                      ": "
+                                                                                                                      (tostring err)))))))
+                                                                   (>= (deref waited)
+                                                                       5)
+                                                                   (do
+                                                                     (: (deref timer)
+                                                                        :stop)
+                                                                     (minibuffer.message "Couldn't leave the desktop")))))))))))))
 
 (fn init []
   (reset! recent (or (hs.settings.get recent-key) []))
   (visit (hs.spaces.focusedSpace))
-  (reset! watcher (hs.spaces.watcher.new
-                   (fn []
-                     (let [space (hs.spaces.focusedSpace)]
-                       (when (not= space (first (deref recent)))
-                         (visit space))))))
+  (reset! watcher
+          (hs.spaces.watcher.new (fn []
+                                   (let [space (hs.spaces.focusedSpace)]
+                                     (when (not= space (first (deref recent)))
+                                       (visit space))))))
   (: (deref watcher) :start)
   (deref watcher))
 
-(local exports
-  {: init
-   : history-count
-   : clear-history
-   : goto-space
-   : goto-space-number
-   : space-left
-   : space-right
-   : last-space
-   : list-spaces
-   : new-space
-   : close-space})
+(local exports {: init
+                : history-count
+                : clear-history
+                : goto-space
+                : goto-space-number
+                : space-left
+                : space-right
+                : last-space
+                : list-spaces
+                : new-space
+                : close-space})
 
-(doseq [n (range 1 10)]
-  (assoc! exports (.. "goto-space-" n) #(goto-space-number n)))
+(doseq [n (range 1 10)] (assoc! exports (.. :goto-space- n)
+                                #(goto-space-number n)))
 
 exports

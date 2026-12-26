@@ -3,8 +3,15 @@
 
 (require-macros :lib.clojure)
 (local {: palette : font-name} (require :lib.which-key))
-(local {: find-first : some : some? : map-indexed : atom : deref : assoc
-        : dissoc : swap!} (require :lib.core))
+(local {: find-first
+        : some
+        : some?
+        : map-indexed
+        : atom
+        : deref
+        : assoc
+        : dissoc
+        : swap!} (require :lib.core))
 
 (local width 520)
 (local height 168)
@@ -12,22 +19,28 @@
 (local pad 16)
 (local art-size (- height (* 2 pad)))
 (local display-seconds 8)
-(local properties [:path :working-directory :metadata :media-title :pause
-                     :idle-active :time-pos :duration :seekable])
+(local properties [:path
+                   :working-directory
+                   :metadata
+                   :media-title
+                   :pause
+                   :idle-active
+                   :time-pos
+                   :duration
+                   :seekable])
 
 (local hud (atom {}))
 
 (fn find-executable [name]
   (find-first #(hs.fs.attributes $ :mode)
-              [(.. "/etc/profiles/per-user/" (os.getenv "USER") "/bin/" name)
-               (.. "/run/current-system/sw/bin/" name)
-               (.. "/opt/homebrew/bin/" name)
-               (.. "/usr/local/bin/" name)]))
+              [(.. :/etc/profiles/per-user/ (os.getenv :USER) :/bin/ name)
+               (.. :/run/current-system/sw/bin/ name)
+               (.. :/opt/homebrew/bin/ name)
+               (.. :/usr/local/bin/ name)]))
 
 (local ffmpeg (find-executable :ffmpeg))
 
-(local cache-dir (.. (hs.fs.temporaryDirectory) "hammerspoon-now-playing/"))
-
+(local cache-dir (.. (hs.fs.temporaryDirectory) :hammerspoon-now-playing/))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Album art
@@ -64,7 +77,7 @@ fi
   "Call CALLBACK with a PNG of FILE's album art, or nil: its embedded cover
   (extracted with ffmpeg), else an image in its directory. Results are cached
   in the temporary directory."
-  (let [cached (.. cache-dir (hs.hash.MD5 file) ".png")]
+  (let [cached (.. cache-dir (hs.hash.MD5 file) :.png)]
     (if (hs.fs.attributes cached :mode)
         (callback cached)
         (do
@@ -72,20 +85,24 @@ fi
           (let [running (. (deref hud) :task)]
             (when (and running (: running :isRunning)) (: running :terminate)))
           (var task nil)
-          (set task (hs.task.new "/bin/sh"
+          (set task (hs.task.new :/bin/sh
                                  (fn [code]
                                    (when (= task (. (deref hud) :task))
                                      (swap! hud dissoc :task))
                                    (callback (when (and (= code 0)
-                                                        (hs.fs.attributes cached :mode))
+                                                        (hs.fs.attributes cached
+                                                                          :mode))
                                                cached)))
-                                 ["-c" art-script "now-playing" (or ffmpeg "")
-                                  file cached]))
+                                 [:-c
+                                  art-script
+                                  :now-playing
+                                  (or ffmpeg "")
+                                  file
+                                  cached]))
           (swap! hud assoc :task task)
           (: task :start)
           (hs.timer.doAfter art-timeout
                             #(when (: task :isRunning) (: task :terminate)))))))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Rendering
@@ -93,8 +110,8 @@ fi
 
 (fn tag [metadata name]
   "The metadata tag NAME, matched case-insensitively (FLAC tags are upper case)."
-  (some (fn [[k v]] (when (= (k:lower) name) v))
-        (or metadata {})))
+  (some (fn [[k v]]
+          (when (= (k:lower) name) v)) (or metadata {})))
 
 (fn clock [seconds]
   (let [s (math.floor (or seconds 0))
@@ -118,8 +135,10 @@ fi
         title (or (tag s.metadata :title) s.media-title "Nothing playing")
         ;; Live streams report their buffered stretch as the duration.
         duration (when (not= s.seekable false) s.duration)
-        state (if (not s.responding) "mpv isn't responding"
-                  s.idle-active "Idle"
+        state (if (not s.responding)
+                  "mpv isn't responding"
+                  s.idle-active
+                  :Idle
                   (.. (if s.pause "⏸ " "▶ ") (clock s.time-pos)
                       (if duration (.. " / " (clock duration)) "")))
         progress (if (and duration (> duration 0) s.time-pos)
@@ -127,39 +146,53 @@ fi
                      0)
         art (when art-file (hs.image.imageFromPath art-file))
         art-frame {:x pad :y pad :w art-size :h art-size}
-        elements [{:type :rectangle :action :fill
+        elements [{:type :rectangle
+                   :action :fill
                    :fillColor {:hex palette.bg :alpha 0.97}
-                   :strokeColor {:hex palette.border} :strokeWidth 1
+                   :strokeColor {:hex palette.border}
+                   :strokeWidth 1
                    :roundedRectRadii {:xRadius 10 :yRadius 10}}
-                  {:type :rectangle :action :fill :frame art-frame
+                  {:type :rectangle
+                   :action :fill
+                   :frame art-frame
                    :fillColor {:hex palette.border}
                    :roundedRectRadii {:xRadius 6 :yRadius 6}}
                   (if art
-                      {:type :image :image art :frame art-frame
+                      {:type :image
+                       :image art
+                       :frame art-frame
                        :imageScaling :scaleProportionally}
-                      {:type :text :text (text "♪" 64 palette.dim :center)
-                       :frame {:x pad :y (+ pad (/ art-size 2) -44)
-                               :w art-size :h 90}})
-                  {:type :text :text (text title 20 palette.fg)
+                      {:type :text
+                       :text (text "♪" 64 palette.dim :center)
+                       :frame {:x pad
+                               :y (+ pad (/ art-size 2) -44)
+                               :w art-size
+                               :h 90}})
+                  {:type :text
+                   :text (text title 20 palette.fg)
                    :frame {: x :y (+ pad 2) : w :h 28}}
-                  {:type :text :text (text (or (tag s.metadata :artist)
-                                               (tag s.metadata :album_artist))
-                                           16 palette.prefix)
+                  {:type :text
+                   :text (text (or (tag s.metadata :artist)
+                                   (tag s.metadata :album_artist))
+                               16 palette.prefix)
                    :frame {: x :y (+ pad 36) : w :h 24}}
-                  {:type :text :text (text (tag s.metadata :album) 16 palette.dim)
+                  {:type :text
+                   :text (text (tag s.metadata :album) 16 palette.dim)
                    :frame {: x :y (+ pad 62) : w :h 24}}
-                  {:type :text :text (text state 14 palette.dim)
+                  {:type :text
+                   :text (text state 14 palette.dim)
                    :frame {: x :y (- height pad 34) : w :h 22}}
-                  {:type :rectangle :action :fill
+                  {:type :rectangle
+                   :action :fill
                    :fillColor {:hex palette.border}
                    :roundedRectRadii {:xRadius 2 :yRadius 2}
                    :frame {: x :y (- height pad 6) : w :h 4}}
-                  {:type :rectangle :action :fill
+                  {:type :rectangle
+                   :action :fill
                    :fillColor {:hex palette.key}
                    :roundedRectRadii {:xRadius 2 :yRadius 2}
                    :frame {: x :y (- height pad 6) :w (* w progress) :h 4}}]]
     (: canvas :replaceElements elements)))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Showing and hiding
@@ -174,7 +207,8 @@ fi
   (swap! hud dissoc :canvas :refresh-timer :hide-timer)
   nil)
 
-(fn visible? [] (some? (. (deref hud) :canvas)))
+(fn visible? []
+  (some? (. (deref hud) :canvas)))
 
 (fn show-art [file]
   (find-art file (fn [art]
@@ -201,8 +235,7 @@ fi
 (fn refresh []
   (let [{: request : instance} (deref hud)]
     (request instance.socket
-             (map-indexed (fn [_ p] ["get_property" p]) properties)
-             update-state)))
+             (map-indexed (fn [_ p] [:get_property p]) properties) update-state)))
 
 (fn show [instance request]
   "Show the Now Playing HUD for the mpv INSTANCE, using REQUEST (mpv.fnl's
@@ -214,11 +247,11 @@ fi
   (swap! hud assoc :instance instance :request request)
   (when (not (. (deref hud) :canvas))
     (let [frame (: (hs.screen.mainScreen) :frame)]
-      (swap! hud assoc
-             :state {:responding true}
-             :canvas
+      (swap! hud assoc :state {:responding true} :canvas
              (doto (hs.canvas.new {:x (- (+ frame.x frame.w) width margin)
-                                   :y (+ frame.y margin) :w width :h height})
+                                   :y (+ frame.y margin)
+                                   :w width
+                                   :h height})
                (: :level hs.canvas.windowLevels.overlay)
                (: :behavior [:canJoinAllSpaces :transient])))
       (render)

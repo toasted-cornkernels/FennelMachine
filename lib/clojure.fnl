@@ -26,7 +26,8 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
   (and (= (type x) :string) (or (= v nil) (= x v))))
 
 (fn pairs-of [seq]
-  (fcollect [i 1 (length seq) 2] [(. seq i) (. seq (+ i 1))]))
+  (fcollect [i 1 (length seq) 2]
+    [(. seq i) (. seq (+ i 1))]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Destructuring
@@ -65,15 +66,16 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
   "A function calling the method `defmethod` registered for (DISPATCH args),
   or for :default."
   `(local ,name
-          (setmetatable
-           {:methods {}}
-           {:__call (fn [self# ...]
-                      (let [v# (,dispatch ...)
-                            m# (or (. self#.methods v#) (. self#.methods :default))]
-                        (if m#
-                            (m# ...)
-                            (error (.. ,(tostring name) ": no method for "
-                                       (tostring v#))))))})))
+          (setmetatable {:methods {}}
+                        {:__call (fn [self# ...]
+                                   (let [v# (,dispatch ...)
+                                         m# (or (. self#.methods v#)
+                                                (. self#.methods :default))]
+                                     (if m#
+                                         (m# ...)
+                                         (error (.. ,(tostring name)
+                                                    ": no method for "
+                                                    (tostring v#))))))})))
 
 (fn defmethod [name dispatch-value args ...]
   `(tset (. ,name :methods) ,dispatch-value (fn ,args ,...)))
@@ -90,7 +92,8 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
 (fn when-let [[binding value] ...]
   (let [v (gensym :v)]
     `(let [,v ,value]
-       (when ,v (let [,binding ,v] ,...)))))
+       (when ,v
+         (let [,binding ,v] ,...)))))
 
 (fn if-some [[binding value] then ...]
   (let [v (gensym :v)]
@@ -100,12 +103,14 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
 (fn when-some [[binding value] ...]
   (let [v (gensym :v)]
     `(let [,v ,value]
-       (when (not= ,v nil) (let [,binding ,v] ,...)))))
+       (when (not= ,v nil)
+         (let [,binding ,v] ,...)))))
 
 (fn when-first [[binding coll] ...]
   (let [v (gensym :v)]
     `(let [,v (,(core-fn :first) ,coll)]
-       (when (not= ,v nil) (let [,binding ,v] ,...)))))
+       (when (not= ,v nil)
+         (let [,binding ,v] ,...)))))
 
 (fn condp [pred expr ...]
   "(condp pred expr test result ... default): the result of the first test
@@ -118,7 +123,8 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
       (table.insert forms (. clauses (+ i 1))))
     (when (= 1 (% (length clauses) 2))
       (table.insert forms (. clauses (length clauses))))
-    `(let [,v ,expr] (if ,(table.unpack forms)))))
+    `(let [,v ,expr]
+       (if ,(table.unpack forms)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Threading
@@ -132,8 +138,8 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
       (table.insert bindings `(if ,test (,arrow ,v ,form) ,v)))
     `(let ,bindings ,v)))
 
-(fn cond-> [x ...] (cond-threading (sym :->) x [...]))
-(fn cond->> [x ...] (cond-threading (sym :->>) x [...]))
+(fn cond-> [x ...] (cond-threading (sym "->") x [...]))
+(fn cond->> [x ...] (cond-threading (sym "->>") x [...]))
 
 (fn as-> [expr name ...]
   (let [bindings [name expr]]
@@ -154,9 +160,13 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
       (if (> i (length steps))
           body
           (let [[b v] (. steps i)]
-            (if (keyword? b :let) `(let ,v ,(build (+ i 1)))
-                (keyword? b :when) `(when ,v ,(build (+ i 1)))
-                (keyword? b :while) `(when ,v ,(build (+ i 1)))
+            (if (keyword? b :let)
+                `(let ,v
+                   ,(build (+ i 1))) (keyword? b :when)
+                `(when ,v
+                   ,(build (+ i 1))) (keyword? b :while)
+                `(when ,v
+                   ,(build (+ i 1)))
                 (let [defaults []
                       b (translate-binding b defaults)
                       inner (build (+ i 1))
@@ -164,23 +174,27 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
                                 `(let ,(let [bs []]
                                          (each [_ [k d] (ipairs defaults)]
                                            (table.insert bs k)
-                                           (table.insert bs `(if (= ,k nil) ,d ,k)))
+                                           (table.insert bs
+                                                         `(if (= ,k nil) ,d ,k)))
                                          bs)
                                    ,inner))
                       ;; :while stops this loop at the first failing element.
                       while-test (let [[nb nv] (or (. steps (+ i 1)) [])]
                                    (when (keyword? nb :while) nv))]
                   (if while-test
-                      `(each [_# ,b (ipairs (,(core-fn :items) ,v)) &until (not ,while-test)]
+                      `(each [_# ,b (ipairs (,(core-fn :items) ,v))
+                              &until (not ,while-test)]
                          ,inner)
                       `(each [_# ,b (ipairs (,(core-fn :items) ,v))]
                          ,inner)))))))
+
     (build 1)))
 
 (fn doseq [bindings ...]
   "(doseq [x coll :when test y other] body...): BODY for each combination,
   for side effects. A map's elements are its [k v] entries."
-  (comprehension bindings `(do ,...)))
+  (comprehension bindings `(do
+                             ,...)))
 
 (fn forv [bindings ...]
   "Clojure's `for` (eager, as a vector): (forv [x coll :when (odd? x)] (* x x))."
@@ -188,7 +202,8 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
         v (gensym :v)]
     `(let [,out []]
        ,(comprehension bindings
-                       `(let [,v (do ,...)]
+                       `(let [,v (do
+                                   ,...)]
                           (when (not= ,v nil) (table.insert ,out ,v))))
        ,out)))
 
@@ -207,14 +222,26 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
   "Clojure's into: a literal {} or [] TO says which it builds, as Lua can't
   tell an empty map from an empty vector."
   (if (sequence? to) `(,(core-fn :into-vec) ,to ,from)
-      (and (table? to) (not (sym? to)) (not (list? to))) `(,(core-fn :into-map) ,to ,from)
+      (and (table? to) (not (sym? to)) (not (list? to))) `(,(core-fn :into-map) ,to
+                                                                                ,from)
       `(,(core-fn :into) ,to ,from)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-{: defmulti : defmethod
- : if-let : when-let : if-some : when-some : when-first
- : condp : cond-> : cond->> : as->
- : doseq : forv : loop : into}
+{: defmulti
+ : defmethod
+ : if-let
+ : when-let
+ : if-some
+ : when-some
+ : when-first
+ : condp
+ : cond->
+ : cond->>
+ : as->
+ : doseq
+ : forv
+ : loop
+ : into}

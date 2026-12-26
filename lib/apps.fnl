@@ -7,22 +7,29 @@ for, versus switching between apps, versus exiting apps, versus activating apps.
 
 This module works mechanically similar to lib/modal.fnl.
 "
+
 (require-macros :lib.clojure)
-(local {: atom : deref : reset! : add-watch : remove-watch : find-first
-        : merge : repeatedly : fn?} (require :lib.core))
+(local {: atom
+        : deref
+        : reset!
+        : add-watch
+        : remove-watch
+        : find-first
+        : merge
+        : repeatedly
+        : fn?} (require :lib.core))
+
 (local statemachine (require :lib.statemachine))
 (local {: bind-keys} (require :lib.bind))
 (local lifecycle (require :lib.lifecycle))
 (local str (require :lib.string))
 
-
-(local log (hs.logger.new "apps.fnl" "debug"))
+(local log (hs.logger.new :apps.fnl :debug))
 
 (local actions (atom nil))
 ;; An atom to hold an accessible instance of our finite state machine for
 ;; apps.
 (local fsm (atom nil))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Utils
@@ -95,7 +102,6 @@ This module works mechanically similar to lib/modal.fnl.
   "
   (send :close-app app-name))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Set Key Bindings
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -107,7 +113,6 @@ This module works mechanically similar to lib/modal.fnl.
   Returns a function to call without arguments to remove bindings.
   "
   (bind-keys items))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Apps Navigation
@@ -124,7 +129,6 @@ This module works mechanically similar to lib/modal.fnl.
   (fn [app]
     (= app.key target)))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; State Transitions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -137,15 +141,11 @@ This module works mechanically similar to lib/modal.fnl.
   Takes the current app state machine state table
   Returns update modal state machine state table.
   "
-  (let [{: apps
-         : app} state.context
+  (let [{: apps : app} state.context
         next-app (find-first (by-key app-name) apps)]
     {:state {:current-state :in-app
-             :context {:apps apps
-                       :app next-app
-                       :prev-app app}}
+             :context {: apps :app next-app :prev-app app}}
      :effect :enter-app-effect}))
-
 
 (fn in-app->leave [state action app-name]
   "
@@ -158,8 +158,7 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to run leave-app effects and unbind the old app's keys
   Returns the old state.
   "
-  {:state state
-   :effect :leave-app-effect})
+  {: state :effect :leave-app-effect})
 
 (fn launch-app [state action app-name]
   "
@@ -170,13 +169,10 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to bind app-specific keys & fire launch app lifecycle
   Returns a new state.
   "
-  (let [{: apps
-         : app} state.context
+  (let [{: apps : app} state.context
         next-app (find-first (by-key app-name) apps)]
     {:state {:current-state :in-app
-             :context {:apps apps
-                       :app next-app
-                       :prev-app app}}
+             :context {: apps :app next-app :prev-app app}}
      :effect :launch-app-effect}))
 
 (fn ->close [state action app-name]
@@ -189,9 +185,7 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to bind app-specific keys
   Returns the old state
   "
-  {:state state
-   :effect :close-app-effect})
-
+  {: state :effect :close-app-effect})
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Finite State Machine States
@@ -207,33 +201,28 @@ Maps each state to a table of actions mapped to handlers responsible for
 returning the next state the statemachine is in.
 "
 
-(local states
-       {:general-app {:enter-app ->enter
-                      :leave-app (fn [])
-                      :launch-app launch-app
-                      :close-app ->close}
-        :in-app {:enter-app ->enter
-                 :leave-app in-app->leave
-                 :launch-app launch-app
-                 :close-app ->close}})
-
+(local states {:general-app {:enter-app ->enter
+                             :leave-app (fn [])
+                             : launch-app
+                             :close-app ->close}
+               :in-app {:enter-app ->enter
+                        :leave-app in-app->leave
+                        : launch-app
+                        :close-app ->close}})
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Watchers, Dispatchers, & Logging
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-"
-Assign some simple keywords for each hs.application.watcher event type.
-"
-(local app-events
-       {hs.application.watcher.activated   :activated
-        hs.application.watcher.deactivated :deactivated
-        hs.application.watcher.hidden      :hidden
-        hs.application.watcher.launched    :launched
-        hs.application.watcher.launching   :launching
-        hs.application.watcher.terminated  :terminated
-        hs.application.watcher.unhidden    :unhidden})
+"\nAssign some simple keywords for each hs.application.watcher event type.\n"
 
+(local app-events {hs.application.watcher.activated :activated
+                   hs.application.watcher.deactivated :deactivated
+                   hs.application.watcher.hidden :hidden
+                   hs.application.watcher.launched :launched
+                   hs.application.watcher.launching :launching
+                   hs.application.watcher.terminated :terminated
+                   hs.application.watcher.unhidden :unhidden})
 
 (fn watch-apps [app-name event app]
   "
@@ -247,11 +236,9 @@ Assign some simple keywords for each hs.application.watcher event type.
   Returns nil. Relies on side-effects.
   "
   (let [event-type (. app-events event)]
-    (condp = event-type
-      :activated  (enter app-name)
-      :deactivated (leave app-name)
-      :launched   (launch app-name)
-      :terminated (close app-name))))
+    (condp = event-type :activated (enter app-name) :deactivated
+           (leave app-name) :launched (launch app-name) :terminated
+           (close app-name))))
 
 (fn active-app-name []
   "
@@ -266,11 +253,10 @@ Assign some simple keywords for each hs.application.watcher event type.
   Debugging handler to add a watcher to the apps finite-state-machine
   state atom to log changes over time.
   "
-  (add-watch
-   fsm.state :log-state
-   (fn log-state
-     [state]
-     (log.df "app is now: %s" (and state.context.app state.context.app.key)))))
+  (add-watch fsm.state :log-state
+             (fn log-state [state]
+               (log.df "app is now: %s"
+                       (and state.context.app state.context.app.key)))))
 
 (fn watch-actions [{: prev-state : next-state : action : effect : extra}]
   "
@@ -282,7 +268,6 @@ Assign some simple keywords for each hs.application.watcher event type.
   Returns nil.
   "
   (emit action next-state.context.app))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; API Methods
@@ -297,8 +282,8 @@ Assign some simple keywords for each hs.application.watcher event type.
   current app.
   "
   (when-let [machine (deref fsm)]
-    (let [state (deref machine.state)]
-      state.context.app)))
+            (let [state (deref machine.state)]
+              state.context.app)))
 
 (fn subscribe [f]
   "
@@ -310,8 +295,8 @@ Assign some simple keywords for each hs.application.watcher event type.
   "
   (let [key (gen-key)]
     (add-watch actions key f)
-    (fn unsubscribe
-      []
+
+    (fn unsubscribe []
       (remove-watch actions key))))
 
 (fn enter-app-effect [context]
@@ -363,20 +348,18 @@ Assign some simple keywords for each hs.application.watcher event type.
                                 (effect-func next-state extra))}))))))
 
 (local apps-effect
-       (app-effect-handler
-         {:enter-app-effect (fn [state extra]
-                              (enter-app-effect state.context))
-          :leave-app-effect (fn [state extra]
-                              (when state.context.prev-app
-                                (lifecycle.deactivate-app state.context.prev-app))
-                              nil)
-          :launch-app-effect (fn [state extra]
-                               (launch-app-effect state.context))
-          :close-app-effect (fn [state extra]
-                              (when state.context.prev-app
-                                (lifecycle.close-app state.context.prev-app))
-                              nil)}))
-
+       (app-effect-handler {:enter-app-effect (fn [state extra]
+                                                (enter-app-effect state.context))
+                            :leave-app-effect (fn [state extra]
+                                                (when state.context.prev-app
+                                                  (lifecycle.deactivate-app state.context.prev-app))
+                                                nil)
+                            :launch-app-effect (fn [state extra]
+                                                 (launch-app-effect state.context))
+                            :close-app-effect (fn [state extra]
+                                                (when state.context.prev-app
+                                                  (lifecycle.close-app state.context.prev-app))
+                                                nil)}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Initialization
@@ -390,12 +373,10 @@ Assign some simple keywords for each hs.application.watcher event type.
   Returns a function to cleanup the hs.application.watcher.
   "
   (let [active-app (active-app-name)
-        initial-context {:apps config.apps
-                         :app nil}
-        template {:state {:current-state :general-app
-                          :context initial-context}
-                  :states states
-                  :log "apps"}
+        initial-context {:apps config.apps :app nil}
+        template {:state {:current-state :general-app :context initial-context}
+                  : states
+                  :log :apps}
         app-watcher (hs.application.watcher.new watch-apps)]
     (reset! fsm (statemachine.new template))
     (let [machine (deref fsm)]
@@ -404,15 +385,12 @@ Assign some simple keywords for each hs.application.watcher event type.
       (machine.subscribe watch-actions))
     (enter active-app)
     (: app-watcher :start)
+
     (fn cleanup []
       (: app-watcher :stop))))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-
-{: init
- : get-app
- : subscribe}
+{: init : get-app : subscribe}

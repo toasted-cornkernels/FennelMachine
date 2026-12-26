@@ -1,7 +1,6 @@
 (require-macros :lib.clojure)
 (local {: find-first : atom : deref : reset!} (require :lib.core))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Hyper Mode
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -40,10 +39,10 @@
   Performs a side effect when a binding matches a target key
   Side effect: Changes hotkey modal
   "
-  (when-let [binding (find-first (fn [{:msg msg}]
-                                   (= msg key))
-                                 hyper.keys)]
-    (: binding :delete)))
+  (when-let [binding
+             (find-first (fn [{: msg}]
+                           (= msg key)) hyper.keys)]
+            (: binding :delete)))
 
 (fn bind [key f]
   "
@@ -52,14 +51,11 @@
   Returns a function to remove the binding for this key.
   "
   (: hyper :bind nil key nil f)
-  (fn unbind
-    []
+
+  (fn unbind []
     (unbind-key key)))
 
-(fn bind-spec [{:key key
-                :press press-f
-                :release release-f
-                :repeat repeat-f}]
+(fn bind-spec [{: key :press press-f :release release-f :repeat repeat-f}]
   "
   Creates a hyper hotkey modal binding based on a binding spec table
   Takes a table:
@@ -69,8 +65,8 @@
   - repeat <function> A function to bind when thek ey is repeated
   "
   (: hyper :bind nil key press-f release-f repeat-f)
-  (fn unbind
-    []
+
+  (fn unbind []
     (unbind-key key)))
 
 (fn init [config]
@@ -83,10 +79,7 @@
     release.
   "
   (let [h (or config.hyper {})]
-    (hs.hotkey.bind (or h.mods [])
-                    h.key
-                    enter-hyper-mode
-                    exit-hyper-mode)))
+    (hs.hotkey.bind (or h.mods []) h.key enter-hyper-mode exit-hyper-mode)))
 
 (fn enabled? []
   "
@@ -95,12 +88,8 @@
   "
   (= (deref enabled) true))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Exports
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-{:init      init
- :bind      bind
- :bind-spec bind-spec
- :enabled?  enabled?}
+{: init : bind : bind-spec : enabled?}

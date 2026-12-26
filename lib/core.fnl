@@ -27,7 +27,9 @@ build a table in place where copying would cost too much.
       (and (= (type x) :table)
            (let [mt (getmetatable x)]
              (and (= (type mt) :table) (not= nil (rawget mt :__call)))))))
-(fn int? [x] (and (number? x) (= x (math.floor x))))
+
+(fn int? [x]
+  (and (number? x) (= x (math.floor x))))
 (fn zero? [x] (= x 0))
 (fn pos? [x] (> x 0))
 (fn neg? [x] (< x 0))
@@ -61,9 +63,8 @@ build a table in place where copying would cost too much.
 (fn comp [...]
   "Compose functions right to left; (comp) is `identity`."
   (let [fs [...]
-        n (select :# ...)]
-    (if (= n 0) identity
-        (= n 1) (. fs 1)
+        n (select "#" ...)]
+    (if (= n 0) identity (= n 1) (. fs 1)
         (fn [...]
           (var result [((. fs n) ...)])
           (for [i (- n 1) 1 -1]
@@ -74,7 +75,7 @@ build a table in place where copying would cost too much.
 
 (fn apply [f ...]
   "Call F with the arguments, the last of which is a sequence spliced in."
-  (let [n (select :# ...)
+  (let [n (select "#" ...)
         args [...]
         spliced (or (. args n) [])
         all []]
@@ -100,10 +101,9 @@ build a table in place where copying would cost too much.
     (fn [x]
       (let [k (if (= x nil) none x)
             hit (. cache k)]
-        (if (not= hit nil) hit
-            (let [v (f x)]
-              (tset cache k v)
-              v))))))
+        (if (not= hit nil) hit (let [v (f x)]
+                                 (tset cache k v)
+                                 v))))))
 
 (fn every-pred [...]
   (let [ps [...]]
@@ -151,7 +151,8 @@ build a table in place where copying would cost too much.
 
 (fn first [coll] (. (items coll) 1))
 (fn second [coll] (. (items coll) 2))
-(fn last [coll] (let [xs (items coll)] (. xs (length xs))))
+(fn last [coll]
+  (let [xs (items coll)] (. xs (length xs))))
 (fn ffirst [coll] (first (first coll)))
 
 (fn nth [coll i ?not-found]
@@ -173,15 +174,18 @@ build a table in place where copying would cost too much.
 
 (fn butlast [coll]
   (let [xs (items coll)]
-    (seq (fcollect [i 1 (- (length xs) 1)] (. xs i)))))
+    (seq (fcollect [i 1 (- (length xs) 1)]
+           (. xs i)))))
 
 (fn take [n coll]
   (let [xs (items coll)]
-    (fcollect [i 1 (math.min n (length xs))] (. xs i))))
+    (fcollect [i 1 (math.min n (length xs))]
+      (. xs i))))
 
 (fn drop [n coll]
   (let [xs (items coll)]
-    (fcollect [i (+ (math.max n 0) 1) (length xs)] (. xs i))))
+    (fcollect [i (+ (math.max n 0) 1) (length xs)]
+      (. xs i))))
 
 (fn take-last [n coll]
   (let [xs (items coll)]
@@ -210,11 +214,13 @@ build a table in place where copying would cost too much.
   (let [[start stop step] (if (= ?b nil) [0 a 1] [a ?b (or ?step 1)])
         out []]
     (if (> step 0)
-        (do (var i start)
-            (while (< i stop) (table.insert out i) (set i (+ i step))))
+        (do
+          (var i start)
+          (while (< i stop) (table.insert out i) (set i (+ i step))))
         (< step 0)
-        (do (var i start)
-            (while (> i stop) (table.insert out i) (set i (+ i step)))))
+        (do
+          (var i start)
+          (while (> i stop) (table.insert out i) (set i (+ i step)))))
     out))
 
 (fn repeat* [n x]
@@ -239,34 +245,42 @@ build a table in place where copying would cost too much.
 (fn map [f ...]
   "Apply F to the elements of each collection in turn, as long as the
   shortest; F of a map's entries [k v]."
-  (let [n (select :# ...)]
+  (let [n (select "#" ...)]
     (if (= n 1)
-        (icollect [_ x (ipairs (items ...))] (f x))
-        (let [colls (icollect [_ c (ipairs [...])] (items c))
-              len (accumulate [m math.huge _ c (ipairs colls)] (math.min m (length c)))]
+        (icollect [_ x (ipairs (items ...))]
+          (f x))
+        (let [colls (icollect [_ c (ipairs [...])]
+                      (items c))
+              len (accumulate [m math.huge _ c (ipairs colls)]
+                    (math.min m (length c)))]
           (fcollect [i 1 (if (= len math.huge) 0 len)]
             (f (unpack (icollect [_ c (ipairs colls)] (. c i)))))))))
 
 (fn map-indexed [f coll]
   "F of each element's index, from 0, and the element."
-  (icollect [i x (ipairs (items coll))] (f (- i 1) x)))
+  (icollect [i x (ipairs (items coll))]
+    (f (- i 1) x)))
 
 (fn keep [f coll]
   "The non-nil results of F on COLL."
-  (icollect [_ x (ipairs (items coll))] (f x)))
+  (icollect [_ x (ipairs (items coll))]
+    (f x)))
 
 (fn keep-indexed [f coll]
-  (icollect [i x (ipairs (items coll))] (f (- i 1) x)))
+  (icollect [i x (ipairs (items coll))]
+    (f (- i 1) x)))
 
 (fn filter [pred coll]
-  (icollect [_ x (ipairs (items coll))] (when (pred x) x)))
+  (icollect [_ x (ipairs (items coll))]
+    (when (pred x) x)))
 
 (fn remove [pred coll]
-  (icollect [_ x (ipairs (items coll))] (when (not (pred x)) x)))
+  (icollect [_ x (ipairs (items coll))]
+    (when (not (pred x)) x)))
 
 (fn reduce [f ...]
   "(reduce f coll) or (reduce f init coll)."
-  (let [n (select :# ...)]
+  (let [n (select "#" ...)]
     (if (= n 1)
         (let [xs (items ...)]
           (if (= (length xs) 0) (f)
@@ -281,7 +295,8 @@ build a table in place where copying would cost too much.
   indices from 0, in order."
   (if (vector? m)
       (accumulate [acc init i v (ipairs m)] (f acc (- i 1) v))
-      (accumulate [acc init k v (pairs (or m {}))] (f acc k v))))
+      (accumulate [acc init k v (pairs (or m {}))]
+        (f acc k v))))
 
 (fn reductions [f init coll]
   (var acc init)
@@ -352,8 +367,10 @@ build a table in place where copying would cost too much.
     out))
 
 (fn interleave [...]
-  (let [colls (icollect [_ c (ipairs [...])] (items c))
-        len (accumulate [m math.huge _ c (ipairs colls)] (math.min m (length c)))
+  (let [colls (icollect [_ c (ipairs [...])]
+                (items c))
+        len (accumulate [m math.huge _ c (ipairs colls)]
+              (math.min m (length c)))
         out []]
     (for [i 1 (if (= len math.huge) 0 len)]
       (each [_ c (ipairs colls)]
@@ -374,7 +391,8 @@ build a table in place where copying would cost too much.
   "Groups of N, the last perhaps shorter."
   (let [xs (items coll)]
     (fcollect [i 1 (length xs) n]
-      (fcollect [j i (math.min (+ i n -1) (length xs))] (. xs j)))))
+      (fcollect [j i (math.min (+ i n -1) (length xs))]
+        (. xs j)))))
 
 (fn partition-by [f coll]
   "Runs of COLL for which F returns the same value."
@@ -385,9 +403,10 @@ build a table in place where copying would cost too much.
       (let [k (f x)]
         (if (and run (= k key))
             (table.insert run x)
-            (do (set run [x])
-                (set key k)
-                (table.insert out run)))))
+            (do
+              (set run [x])
+              (set key k)
+              (table.insert out run)))))
     out))
 
 (fn split-at [n coll] [(take n coll) (drop n coll)])
@@ -429,7 +448,8 @@ build a table in place where copying would cost too much.
 
 (fn frequencies [coll]
   (accumulate [acc {} _ x (ipairs (items coll))]
-    (doto acc (tset x (+ 1 (or (. acc x) 0))))))
+    (doto acc
+      (tset x (+ 1 (or (. acc x) 0))))))
 
 (fn group-by [f coll]
   (accumulate [acc {} _ x (ipairs (items coll))]
@@ -440,13 +460,16 @@ build a table in place where copying would cost too much.
 
 (fn index-by [f coll]
   "A map of (F x) to x."
-  (collect [_ x (ipairs (items coll))] (f x) x))
+  (collect [_ x (ipairs (items coll))]
+    (f x)
+    x))
 
 (fn flatten [coll]
   (let [out []]
     (fn walk [xs]
       (each [_ x (ipairs xs)]
         (if (vector? x) (walk x) (table.insert out x))))
+
     (walk (items coll))
     out))
 
@@ -480,21 +503,23 @@ build a table in place where copying would cost too much.
     (= x y)))
 
 (fn keys [m]
-  (when m (seq (icollect [k (pairs m)] k))))
+  (when m
+    (seq (icollect [k (pairs m)] k))))
 
 (fn vals [m]
-  (when m (seq (icollect [_ v (pairs m)] v))))
+  (when m
+    (seq (icollect [_ v (pairs m)] v))))
 
 (fn assoc [m ...]
   (let [out (or (copy m) {})]
-    (for [i 1 (select :# ...) 2]
+    (for [i 1 (select "#" ...) 2]
       (let [(k v) (select i ...)]
         (tset out k v)))
     out))
 
 (fn dissoc [m ...]
   (let [out (or (copy m) {})]
-    (for [i 1 (select :# ...)]
+    (for [i 1 (select "#" ...)]
       (tset out (select i ...) nil))
     out))
 
@@ -515,14 +540,14 @@ build a table in place where copying would cost too much.
 (fn merge [...]
   "Merge maps left to right; nil arguments are skipped."
   (let [out {}]
-    (for [i 1 (select :# ...)]
+    (for [i 1 (select "#" ...)]
       (each [k v (pairs (or (select i ...) {}))]
         (tset out k v)))
     out))
 
 (fn merge-with [f ...]
   (let [out {}]
-    (for [i 1 (select :# ...)]
+    (for [i 1 (select "#" ...)]
       (each [k v (pairs (or (select i ...) {}))]
         (tset out k (if (= nil (. out k)) v (f (. out k) v)))))
     out))
@@ -530,25 +555,33 @@ build a table in place where copying would cost too much.
 (fn zipmap [ks vs]
   (let [ks (items ks)
         vs (items vs)]
-    (collect [i k (ipairs ks) &until (> i (length vs))] k (. vs i))))
+    (collect [i k (ipairs ks) &until (> i (length vs))]
+      k
+      (. vs i))))
 
 (fn update-vals [m f]
-  (collect [k v (pairs (or m {}))] k (f v)))
+  (collect [k v (pairs (or m {}))]
+    k
+    (f v)))
 
 (fn update-keys [m f]
-  (collect [k v (pairs (or m {}))] (f k) v))
+  (collect [k v (pairs (or m {}))]
+    (f k)
+    v))
 
 (fn filter-vals [pred m]
-  (collect [k v (pairs (or m {}))] (when (pred v) (values k v))))
+  (collect [k v (pairs (or m {}))]
+    (when (pred v) (values k v))))
 
 (fn filter-keys [pred m]
-  (collect [k v (pairs (or m {}))] (when (pred k) (values k v))))
+  (collect [k v (pairs (or m {}))]
+    (when (pred k) (values k v))))
 
 (fn conj [coll ...]
   "COLL with the values added: at the end of a vector, as [k v] entries into
   a map."
   (let [out (or (copy coll) [])]
-    (for [i 1 (select :# ...)]
+    (for [i 1 (select "#" ...)]
       (let [x (select i ...)]
         (if (map? coll)
             (tset out (. x 1) (. x 2))
@@ -578,11 +611,14 @@ build a table in place where copying would cost too much.
       (into-vec to from)))
 
 (fn vec [coll]
-  (icollect [_ x (ipairs (items coll))] x))
+  (icollect [_ x (ipairs (items coll))]
+    x))
 
 (fn set* [coll]
   "A map from each element to true."
-  (collect [_ x (ipairs (items coll))] x true))
+  (collect [_ x (ipairs (items coll))]
+    x
+    true))
 
 (fn peek [v] (. v (length v)))
 (fn pop [v] (drop-last 1 v))
@@ -603,7 +639,7 @@ build a table in place where copying would cost too much.
 
 (fn str [...]
   "Concatenate the arguments' string forms; nil is \"\"."
-  (table.concat (fcollect [i 1 (select :# ...)]
+  (table.concat (fcollect [i 1 (select "#" ...)]
                   (let [x (select i ...)]
                     (if (= x nil) "" (tostring x))))))
 
@@ -617,7 +653,8 @@ build a table in place where copying would cost too much.
 (fn boolean [x] (not (not x)))
 
 (fn rand-nth [coll]
-  (let [xs (items coll)] (. xs (math.random (length xs)))))
+  (let [xs (items coll)]
+    (. xs (math.random (length xs)))))
 
 (fn clamp [lo hi x] (math.max lo (math.min hi x)))
 
@@ -636,25 +673,143 @@ build a table in place where copying would cost too much.
 ;; Exports
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-{: nil? : some? : true? : false? : string? : number? : boolean? : table? : fn?
- : int? : zero? : pos? : neg? : even? : odd? : vector? : map? : coll?
- : identity : constantly : inc : dec : complement : comp : apply
- : juxt : fnil : memoize : every-pred : some-fn
- : seq : items : empty? : not-empty : count : first : second : last : ffirst
- : nth : subvec : rest :next next* : butlast : take : drop : take-last
- : drop-last : take-while : drop-while : range :repeat repeat* : repeatedly
- : iterate : reverse : map : map-indexed : keep : keep-indexed : filter
- : remove : reduce : reduce-kv : reductions : concat : mapcat : some : every?
- : not-any? : not-every? : find-first : index-of : distinct : dedupe
- : interpose : interleave : partition : partition-all : partition-by
- : split-at : split-with : compare : sort-by : sort : max-key : min-key : max
- : min : frequencies : group-by : index-by : flatten
- : copy : get : get-in : contains? : includes? : keys : vals : assoc : dissoc
- : update : assoc-in : update-in : select-keys : merge : merge-with : zipmap
- : update-vals : update-keys : filter-vals : filter-keys : conj : into
- : into-map : into-vec : vec
- :set set* : peek : pop : empty
- : transient : persistent! : conj! : assoc! : dissoc! : pop!
- : str : subs : name : boolean : rand-nth : clamp : trampoline
- :atom atoms.atom :deref atoms.deref :reset! atoms.reset! :swap! atoms.swap!
- :add-watch atoms.add-watch :remove-watch atoms.remove-watch}
+{: nil?
+ : some?
+ : true?
+ : false?
+ : string?
+ : number?
+ : boolean?
+ : table?
+ : fn?
+ : int?
+ : zero?
+ : pos?
+ : neg?
+ : even?
+ : odd?
+ : vector?
+ : map?
+ : coll?
+ : identity
+ : constantly
+ : inc
+ : dec
+ : complement
+ : comp
+ : apply
+ : juxt
+ : fnil
+ : memoize
+ : every-pred
+ : some-fn
+ : seq
+ : items
+ : empty?
+ : not-empty
+ : count
+ : first
+ : second
+ : last
+ : ffirst
+ : nth
+ : subvec
+ : rest
+ :next next*
+ : butlast
+ : take
+ : drop
+ : take-last
+ : drop-last
+ : take-while
+ : drop-while
+ : range
+ :repeat repeat*
+ : repeatedly
+ : iterate
+ : reverse
+ : map
+ : map-indexed
+ : keep
+ : keep-indexed
+ : filter
+ : remove
+ : reduce
+ : reduce-kv
+ : reductions
+ : concat
+ : mapcat
+ : some
+ : every?
+ : not-any?
+ : not-every?
+ : find-first
+ : index-of
+ : distinct
+ : dedupe
+ : interpose
+ : interleave
+ : partition
+ : partition-all
+ : partition-by
+ : split-at
+ : split-with
+ : compare
+ : sort-by
+ : sort
+ : max-key
+ : min-key
+ : max
+ : min
+ : frequencies
+ : group-by
+ : index-by
+ : flatten
+ : copy
+ : get
+ : get-in
+ : contains?
+ : includes?
+ : keys
+ : vals
+ : assoc
+ : dissoc
+ : update
+ : assoc-in
+ : update-in
+ : select-keys
+ : merge
+ : merge-with
+ : zipmap
+ : update-vals
+ : update-keys
+ : filter-vals
+ : filter-keys
+ : conj
+ : into
+ : into-map
+ : into-vec
+ : vec
+ :set set*
+ : peek
+ : pop
+ : empty
+ : transient
+ : persistent!
+ : conj!
+ : assoc!
+ : dissoc!
+ : pop!
+ : str
+ : subs
+ : name
+ : boolean
+ : rand-nth
+ : clamp
+ : trampoline
+ :atom atoms.atom
+ :deref atoms.deref
+ :reset! atoms.reset!
+ :swap! atoms.swap!
+ :add-watch atoms.add-watch
+ :remove-watch atoms.remove-watch}

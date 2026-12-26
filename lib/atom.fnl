@@ -31,8 +31,8 @@ Example:
 ;; => 7
 ;; (remove-watch x :my-watcher)
 "
-(fn atom
-  [initial]
+
+(fn atom [initial]
   "
   Create an atom instance
   Takes an initial value
@@ -41,11 +41,9 @@ Example:
   Example:
   (local x (atom 5))
   "
-  {:state initial
-   :watchers {}})
+  {:state initial :watchers {}})
 
-(fn deref
-  [atom]
+(fn deref [atom]
   "
   Dereferences the atom instance to return the current value
   Takes an atom instance
@@ -58,8 +56,7 @@ Example:
   "
   (. atom :state))
 
-(fn notify-watchers
-  [atom next-value prev-value]
+(fn notify-watchers [atom next-value prev-value]
   "
   When updating an atom, call each watcher with the next and previous value.
   Takes an atom instance, the next state value and the previous state value
@@ -70,8 +67,7 @@ Example:
     (each [_ f (pairs watchers)]
       (f next-value prev-value))))
 
-(fn add-watch
-  [atom key f]
+(fn add-watch [atom key f]
   "
   Adds a watcher function by a given key to an atom instance. Allows us to
   subscribe to an atom for changes.
@@ -89,8 +85,7 @@ Example:
   "
   (tset atom :watchers key f))
 
-(fn remove-watch
-  [atom key]
+(fn remove-watch [atom key]
   "
   Removes a watcher function by a given key
   Takes an atom instance and key to target a specific watcher.
@@ -110,8 +105,7 @@ Example:
   "
   (table.remove (. atom :watchers) key))
 
-(fn swap!
-  [atom f ...]
+(fn swap! [atom f ...]
   "
   API to update an atom's state by performing a calculation against its current
   state value.
@@ -133,8 +127,7 @@ Example:
     (notify-watchers atom next-value prev-value)
     atom))
 
-(fn reset!
-  [atom v]
+(fn reset! [atom v]
   "
   API to replace an atom's state value with a new value.
   Takes an atom instance and the new value
@@ -149,11 +142,11 @@ Example:
   "
   (swap! atom (fn [] v)))
 
-{:atom            atom
- :new             atom
- :deref           deref
- :notify-watchers notify-watchers
- :add-watch       add-watch
- :remove-watch    remove-watch
- :reset!          reset!
- :swap!           swap!}
+{: atom
+ :new atom
+ : deref
+ : notify-watchers
+ : add-watch
+ : remove-watch
+ : reset!
+ : swap!}

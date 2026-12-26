@@ -18,7 +18,8 @@ Besides the themes, two choices follow something else:
 "
 
 (require-macros :lib.clojure)
-(local {: atom : deref : reset! : map : keys : merge : sort} (require :lib.core))
+(local {: atom : deref : reset! : map : keys : merge : sort}
+       (require :lib.core))
 (local str (require :lib.string))
 
 (local setting :theme)
@@ -27,7 +28,6 @@ Besides the themes, two choices follow something else:
 (local fallback :batppuccin-mocha)
 (local auto-themes {:dark :tron-legacy :light :batppuccin-latte})
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Colours
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -35,11 +35,17 @@ Besides the themes, two choices follow something else:
 (fn hex->rgb [hex]
   (let [h (hex:gsub "^#" "")
         h (if (= (length h) 3) (h:gsub "." "%0%0") h)]
-    (map (fn [i] (/ (tonumber (h:sub i (+ i 1)) 16) 255)) [1 3 5])))
+    (map (fn [i]
+           (/ (tonumber (h:sub i (+ i 1)) 16) 255)) [1 3 5])))
 
 (fn rgb->hex [rgb]
   (.. "#" (str.join (map (fn [c]
-                           (string.format "%02x" (math.floor (+ (* 255 (math.max 0 (math.min 1 c))) 0.5))))
+                           (string.format "%02x"
+                                          (math.floor (+ (* 255
+                                                            (math.max 0
+                                                                      (math.min 1
+                                                                                c)))
+                                                         0.5))))
                          rgb))))
 
 (fn srgb->linear [c]
@@ -48,9 +54,10 @@ Besides the themes, two choices follow something else:
 ;; Linear sRGB to linear Generic RGB (both D65), from their primaries; Generic
 ;; RGB's transfer curve is a plain 1.8 gamma. Matches macOS' own conversion
 ;; (NSColorSpace) to within a hundredth of a step.
-(local srgb->generic-matrix [[0.974850 0.027295 -0.002145]
-                               [-0.020000 1.054209 -0.034209]
-                               [0.001691 0.001564 0.996745]])
+(local srgb->generic-matrix
+       [[0.974850 0.027295 -0.002145]
+        [-0.020000 1.054209 -0.034209]
+        [0.001691 0.001564 0.996745]])
 
 (fn srgb->generic [hex]
   "HEX, an sRGB colour, as the Generic RGB hex colour Hammerspoon shows the same."
@@ -63,10 +70,9 @@ Besides the themes, two choices follow something else:
 
 (fn mix [a b amount]
   "Hex colour A blended with B by AMOUNT (0 is A, 1 is B)."
-  (rgb->hex (map (fn [x y] (+ (* x (- 1 amount)) (* y amount)))
-                 (hex->rgb a)
-                 (hex->rgb b))))
-
+  (rgb->hex (map (fn [x y]
+                   (+ (* x (- 1 amount)) (* y amount)))
+                 (hex->rgb a) (hex->rgb b))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Themes
@@ -85,63 +91,121 @@ Besides the themes, two choices follow something else:
 
 (fn catppuccin [c overrides]
   "Roles for a batppuccin flavour with palette C, as batppuccin.el maps them."
-  (let [roles {:bg c.base :border c.surface1 :fg c.text
-               :key c.mauve :prefix c.blue :dim c.overlay2
-               :selection c.surface0 :match c.surface2 :mode-line c.surface0
-               :error c.red :warning c.yellow
-               :hint-bg c.mauve :hint-fg c.base :hint-border c.base
+  (let [roles {:bg c.base
+               :border c.surface1
+               :fg c.text
+               :key c.mauve
+               :prefix c.blue
+               :dim c.overlay2
+               :selection c.surface0
+               :match c.surface2
+               :mode-line c.surface0
+               :error c.red
+               :warning c.yellow
+               :hint-bg c.mauve
+               :hint-fg c.base
+               :hint-border c.base
                :hint-typed (mix c.mauve c.base 0.4)
-               :hint-parked c.peach :hint-right c.sky :hint-double c.green
-               :hint-hold c.flamingo :hint-hover c.yellow :hint-drag c.blue
-               :hint-copy c.red :hint-caret c.teal :hint-cursor c.rosewater}]
+               :hint-parked c.peach
+               :hint-right c.sky
+               :hint-double c.green
+               :hint-hold c.flamingo
+               :hint-hover c.yellow
+               :hint-drag c.blue
+               :hint-copy c.red
+               :hint-caret c.teal
+               :hint-cursor c.rosewater}]
     (merge roles overrides)))
 
-(local mocha {:base "#1e1e2e" :surface0 "#313244" :surface1 "#45475a"
-                :surface2 "#585b70" :overlay2 "#9399b2" :text "#cdd6f4"
-                :rosewater "#f5e0dc" :flamingo "#f2cdcd" :mauve "#cba6f7"
-                :red "#f38ba8" :peach "#fab387" :yellow "#f9e2af" :green "#a6e3a1"
-                :teal "#94e2d5" :sky "#89dceb" :blue "#89b4fa"})
+(local mocha {:base "#1e1e2e"
+              :surface0 "#313244"
+              :surface1 "#45475a"
+              :surface2 "#585b70"
+              :overlay2 "#9399b2"
+              :text "#cdd6f4"
+              :rosewater "#f5e0dc"
+              :flamingo "#f2cdcd"
+              :mauve "#cba6f7"
+              :red "#f38ba8"
+              :peach "#fab387"
+              :yellow "#f9e2af"
+              :green "#a6e3a1"
+              :teal "#94e2d5"
+              :sky "#89dceb"
+              :blue "#89b4fa"})
 
-(local latte {:base "#eff1f5" :surface0 "#ccd0da" :surface1 "#bcc0cc"
-                :surface2 "#acb0be" :overlay2 "#7c7f93" :text "#4c4f69"
-                :rosewater "#dc8a78" :flamingo "#dd7878" :mauve "#8839ef"
-                :red "#d20f39" :peach "#fe640b" :yellow "#df8e1d" :green "#40a02b"
-                :teal "#179299" :sky "#04a5e5" :blue "#1e66f5"})
+(local latte {:base "#eff1f5"
+              :surface0 "#ccd0da"
+              :surface1 "#bcc0cc"
+              :surface2 "#acb0be"
+              :overlay2 "#7c7f93"
+              :text "#4c4f69"
+              :rosewater "#dc8a78"
+              :flamingo "#dd7878"
+              :mauve "#8839ef"
+              :red "#d20f39"
+              :peach "#fe640b"
+              :yellow "#df8e1d"
+              :green "#40a02b"
+              :teal "#179299"
+              :sky "#04a5e5"
+              :blue "#1e66f5"})
 
 ;; tron-legacy-theme.el with its default options.
-(local tron {:bg "#000000" :fg1 "#B0CCDC" :fg2 "#BBCCDD" :bg3 "#1B324B"
-               :bg4 "#2B4255" :mode-line-bg "#3D5666" :comment "#5A7387"
-               :accent "#FFFFFF" :cursor "#B0CCDC" :str "#387AAA"
-               :yellow "#DEB45B" :bluegreen "#4BB5BE" :magenta "#B62D66"
-               :blue "#8Fd4FF" :lightred "#FF7DBB" :lightblue "#A0DCFF"
-               :lightgreen "#BBF0EF"})
+(local tron {:bg "#000000"
+             :fg1 "#B0CCDC"
+             :fg2 "#BBCCDD"
+             :bg3 "#1B324B"
+             :bg4 "#2B4255"
+             :mode-line-bg "#3D5666"
+             :comment "#5A7387"
+             :accent "#FFFFFF"
+             :cursor "#B0CCDC"
+             :str "#387AAA"
+             :yellow "#DEB45B"
+             :bluegreen "#4BB5BE"
+             :magenta "#B62D66"
+             :blue "#8Fd4FF"
+             :lightred "#FF7DBB"
+             :lightblue "#A0DCFF"
+             :lightgreen "#BBF0EF"})
 
-(local themes
-       {:batppuccin-mocha
-        {:description "dark, soothing pastels"
-         ;; Selection and match keep the shades this config always had.
-         :colors (catppuccin mocha {:selection "#3a3d51" :mode-line "#3a3d51"
-                                    :match "#4b4f6f"})}
-        :batppuccin-latte
-        {:description "light, soothing pastels"
-         :colors (catppuccin latte)}
-        :tron-legacy
-        {:description "dark, the Grid's cyan on black"
-         :colors {:bg tron.bg :border tron.bg4 :fg tron.fg1
-                  ;; keywords for keys; minibuffer-prompt's blue-green for prompts
-                  :key tron.blue :prefix tron.bluegreen :dim tron.comment
-                  :selection tron.bg3 :match tron.bg4 :mode-line tron.mode-line-bg
-                  :error tron.lightred :warning tron.yellow
-                  :hint-bg tron.blue :hint-fg tron.bg :hint-border tron.bg
-                  :hint-typed (mix tron.blue tron.bg 0.4)
-                  :hint-parked tron.yellow :hint-right tron.lightgreen
-                  :hint-double tron.bluegreen :hint-hold tron.lightred
-                  :hint-hover tron.accent :hint-drag tron.str
-                  :hint-copy tron.magenta :hint-caret tron.lightblue
-                  :hint-cursor tron.cursor}}})
+(local themes {:batppuccin-mocha {:description "dark, soothing pastels"
+                                  ;; Selection and match keep the shades this config always had.
+                                  :colors (catppuccin mocha
+                                                      {:selection "#3a3d51"
+                                                       :mode-line "#3a3d51"
+                                                       :match "#4b4f6f"})}
+               :batppuccin-latte {:description "light, soothing pastels"
+                                  :colors (catppuccin latte)}
+               :tron-legacy {:description "dark, the Grid's cyan on black"
+                             :colors {:bg tron.bg
+                                      :border tron.bg4
+                                      :fg tron.fg1
+                                      ;; keywords for keys; minibuffer-prompt's blue-green for prompts
+                                      :key tron.blue
+                                      :prefix tron.bluegreen
+                                      :dim tron.comment
+                                      :selection tron.bg3
+                                      :match tron.bg4
+                                      :mode-line tron.mode-line-bg
+                                      :error tron.lightred
+                                      :warning tron.yellow
+                                      :hint-bg tron.blue
+                                      :hint-fg tron.bg
+                                      :hint-border tron.bg
+                                      :hint-typed (mix tron.blue tron.bg 0.4)
+                                      :hint-parked tron.yellow
+                                      :hint-right tron.lightgreen
+                                      :hint-double tron.bluegreen
+                                      :hint-hold tron.lightred
+                                      :hint-hover tron.accent
+                                      :hint-drag tron.str
+                                      :hint-copy tron.magenta
+                                      :hint-caret tron.lightblue
+                                      :hint-cursor tron.cursor}}})
 
 (local names (sort (keys themes)))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Themes derived from Emacs' faces
@@ -156,7 +220,9 @@ Besides the themes, two choices follow something else:
         red (or c.red c.error (mix fg "#ff0000" 0.6))
         yellow (or c.yellow c.warning (mix fg "#ffcc00" 0.6))
         cyan (or c.cyan key)]
-    {: bg : fg : key
+    {: bg
+     : fg
+     : key
      :border (mix bg fg 0.2)
      :prefix (or c.prefix key)
      :dim (or c.dim (mix fg bg 0.4))
@@ -165,7 +231,9 @@ Besides the themes, two choices follow something else:
      :mode-line (or c.mode-line (mix bg fg 0.12))
      :error (or c.error red)
      :warning (or c.warning yellow)
-     :hint-bg key :hint-fg bg :hint-border bg
+     :hint-bg key
+     :hint-fg bg
+     :hint-border bg
      :hint-typed (mix key bg 0.4)
      :hint-parked (mix red yellow 0.5)
      :hint-right cyan
@@ -176,7 +244,6 @@ Besides the themes, two choices follow something else:
      :hint-copy red
      :hint-caret (mix cyan (or c.green cyan) 0.5)
      :hint-cursor (or c.cursor fg)}))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Applying
@@ -233,7 +300,6 @@ Besides the themes, two choices follow something else:
   (hs.settings.set emacs-setting (deref emacs))
   (when (= (selected) :emacs) (show :emacs)))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Watching
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -244,37 +310,38 @@ Besides the themes, two choices follow something else:
 (fn connect-emacs [?tries]
   "Turn on spacehammer-theme-sync-mode in Emacs, which pushes its theme now and
   on every change. Emacs' server may still be starting, so try again a few times."
-  (when-let [timer (deref connect-timer)]
-    (: timer :stop)
-    (reset! connect-timer nil))
+  (when-let [timer (deref connect-timer)] (: timer :stop)
+            (reset! connect-timer nil))
   (let [tries (or ?tries 1)
         {: emacsclient} (require :emacs)]
     (when (hs.application.get :org.gnu.Emacs)
-      (emacsclient
-       ["-e" (string.format "(progn (unless (fboundp 'spacehammer-theme-sync-mode) (load %q nil t)) (spacehammer-theme-sync-mode 1) t)"
-                            (.. hs.configdir "/spacehammer.el"))]
-       (fn [code]
-         (when (and code (not= code 0) (< tries 15))
-           (reset! connect-timer
-                   (hs.timer.doAfter 2 #(connect-emacs (+ tries 1))))))))))
+      (emacsclient [:-e
+                    (string.format "(progn (unless (fboundp 'spacehammer-theme-sync-mode) (load %q nil t)) (spacehammer-theme-sync-mode 1) t)"
+                                   (.. hs.configdir :/spacehammer.el))]
+                   (fn [code]
+                     (when (and code (not= code 0) (< tries 15))
+                       (reset! connect-timer
+                               (hs.timer.doAfter 2 #(connect-emacs (+ tries 1))))))))))
 
 (fn watch []
   (when (not (deref appearance-watcher))
-    (reset! appearance-watcher
-            (doto (hs.distributednotifications.new
-                   ;; The appearance can still read as the old one right away.
-                   #(hs.timer.doAfter 0.3 #(when (= (selected) :auto) (show :auto)))
-                   :AppleInterfaceThemeChangedNotification)
-              (: :start))))
+    (reset! appearance-watcher (doto (hs.distributednotifications.new ;; The appearance can still read as the old one right away.
+                                                                      #(hs.timer.doAfter 0.3
+                                                                                         #(when (= (selected)
+                                                                                                   :auto)
+                                                                                            (show :auto)))
+                                                                      :AppleInterfaceThemeChangedNotification)
+                                 (: :start))))
   (when (not (deref emacs-watcher))
-    (reset! emacs-watcher
-            (doto (hs.application.watcher.new
-                   (fn [name event]
-                     (when (and (= name :Emacs)
-                                (= event hs.application.watcher.launched)
-                                (= (selected) :emacs))
-                       (connect-emacs))))
-              (: :start)))))
+    (reset! emacs-watcher (doto (hs.application.watcher.new (fn [name event]
+                                                              (when (and (= name
+                                                                            :Emacs)
+                                                                         (= event
+                                                                            hs.application.watcher.launched)
+                                                                         (= (selected)
+                                                                            :emacs))
+                                                                (connect-emacs))))
+                            (: :start)))))
 
 (fn set-theme [name]
   "Switch to theme NAME (or `auto` or `emacs`) and remember it across reloads."

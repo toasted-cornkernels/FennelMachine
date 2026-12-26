@@ -5,9 +5,25 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
 
 (require-macros :lib.clojure)
 (local minibuffer (require :lib.minibuffer))
-(local {: map : filter : remove : concat : some : find-first : index-of
-        : sort-by : nth : count : empty? : seq : conj : atom : deref : reset!
-        : swap! : assoc : dissoc} (require :lib.core))
+(local {: map
+        : filter
+        : remove
+        : concat
+        : some
+        : find-first
+        : index-of
+        : sort-by
+        : nth
+        : count
+        : empty?
+        : seq
+        : conj
+        : atom
+        : deref
+        : reset!
+        : swap!
+        : assoc
+        : dissoc} (require :lib.core))
 
 (local relaunch-timeout 10)
 
@@ -60,26 +76,27 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
   "Read a window in the minibuffer, like switch-to-buffer: most recent first,
   the current window last. s-w closes the selected window."
   (let [current (hs.window.focusedWindow)
-        others (cond-> (remove #(same? $1 current) (windows))
-                 current (conj current))]
+        others (cond-> (remove #(same? $1 current) (windows)) current
+                       (conj current))]
     (if (empty? others)
         (minibuffer.message "No windows")
-        (minibuffer.completing-read
-         "Switch to window: "
-         (map candidate others)
-         {:on-accept (fn [c] (when c (show c.window)))
-          :actions {"s-w" (fn [c]
-                            (when c
-                              (if (c.window:close)
-                                  ;; Give the filter a moment to drop it.
-                                  (hs.timer.doAfter 0.2 switch-to-window)
-                                  (minibuffer.message
-                                   (.. "Can't close " c.text)))))}}))))
+        (minibuffer.completing-read "Switch to window: " (map candidate others)
+                                    {:on-accept (fn [c]
+                                                  (when c (show c.window)))
+                                     :actions {:s-w (fn [c]
+                                                      (when c
+                                                        (if (c.window:close)
+                                                            ;; Give the filter a moment to drop it.
+                                                            (hs.timer.doAfter 0.2
+                                                                              switch-to-window)
+                                                            (minibuffer.message (.. "Can't close "
+                                                                                    c.text)))))}}))))
 
 (fn app-windows [app]
   "The standard, unminimized windows of APP in a stable order."
   (->> (app:allWindows)
-       (filter (fn [w] (and (w:isStandard) (not (w:isMinimized)))))
+       (filter (fn [w]
+                 (and (w:isStandard) (not (w:isMinimized)))))
        (sort-by (fn [w] (w:id)))))
 
 (fn cycle [step]
@@ -102,13 +119,12 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
   "Switch to the previously focused window, like evil-switch-to-windows-last-buffer."
   (let [current (hs.window.focusedWindow)]
     (if-let [target (find-first #(not (same? $1 current)) (windows))]
-      (show target)
-      (minibuffer.message "No other window"))))
+            (show target) (minibuffer.message "No other window"))))
 
 (fn frontmost []
-  (if-let [app (hs.application.frontmostApplication)]
-    app
-    (do (minibuffer.message "No frontmost app") nil)))
+  (if-let [app (hs.application.frontmostApplication)] app
+          (do
+            (minibuffer.message "No frontmost app") nil)))
 
 (fn regular? [app]
   (and app (= (app:kind) 1)))
@@ -132,8 +148,7 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
   none is visible."
   (when (app:isHidden) (app:unhide))
   (when (empty? (app:visibleWindows))
-    (when-let [w (find-first #($:isMinimized) (app:allWindows))]
-      (w:unminimize)))
+    (when-let [w (find-first #($:isMinimized) (app:allWindows))] (w:unminimize)))
   (app:activate))
 
 (fn app-candidate [app mark?]
@@ -149,33 +164,31 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
 
 (fn others-first [all current same?]
   "ALL with CURRENT moved to the end, like switch-to-buffer's list."
-  (cond-> (remove #(same? $1 current) all)
-    (some #(same? $1 current) all) (conj current)))
+  (cond-> (remove #(same? $1 current) all) (some #(same? $1 current) all)
+          (conj current)))
 
 (fn switch-to-app []
   "Read an app in the minibuffer, like switch-to-buffer: most recent first,
   the frontmost last. s-q quits the selected app and reopens the list."
-  (let [listed (others-first (apps) (hs.application.frontmostApplication) same-app?)]
-    (minibuffer.completing-read
-     "Switch to app: "
-     (map app-candidate listed)
-     {:on-accept (fn [c] (when c (show-app c.app)))
-      :actions {"s-q" (fn [c]
-                        (when c
-                          (c.app:kill)
-                          (hs.timer.doAfter 0.5 switch-to-app)))}})))
+  (let [listed (others-first (apps) (hs.application.frontmostApplication)
+                             same-app?)]
+    (minibuffer.completing-read "Switch to app: " (map app-candidate listed)
+                                {:on-accept (fn [c] (when c (show-app c.app)))
+                                 :actions {:s-q (fn [c]
+                                                  (when c
+                                                    (c.app:kill)
+                                                    (hs.timer.doAfter 0.5
+                                                                      switch-to-app)))}})))
 
 (fn last-app []
   "Switch to the previously used app, like evil-switch-to-windows-last-buffer."
   (let [current (hs.application.frontmostApplication)]
     (if-let [target (find-first #(not (same-app? $1 current)) (apps))]
-      (show-app target)
-      (minibuffer.message "No other app"))))
+            (show-app target) (minibuffer.message "No other app"))))
 
 (fn bury-app []
   "Hide the frontmost app (Cmd-H), like bury-buffer."
-  (when-let [app (frontmost)]
-    (app:hide)))
+  (when-let [app (frontmost)] (app:hide)))
 
 (fn new-window []
   "A new window of the frontmost app (Cmd-N), like clone-indirect-buffer."
@@ -213,72 +226,79 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
                        (minibuffer.message (.. verb " " n
                                                (if (= n 1) " app" " apps"))))
                      (hs.timer.doAfter 0.6 list-apps))))]
-    (minibuffer.completing-read
-     "Apps: "
-     candidates
-     {:on-accept (fn [c] (clear-marks) (when c (show-app c.app)))
-      :on-cancel #(clear-marks)
-      ;; The candidates are renamed in place: the minibuffer holds them.
-      :keys {"s-m" #(let [c (selected)]
-                      (when c
-                        (let [pid (c.app:pid)
-                              mark? (not (. (deref marks) pid))]
-                          (if mark?
-                              (swap! marks assoc pid true)
-                              (swap! marks dissoc pid))
-                          (set c.text (.. (if mark? "* " "") (c.app:name)))))
-                      true)
-             "s-u" #(do (clear-marks)
-                        (doseq [c candidates] (set c.text (c.app:name)))
-                        true)}
-      :actions {"s-d" (run-on "Quit" #($:kill))
-                "s-D" (run-on "Force quit" #($:kill9))
-                "s-h" (run-on "Hid" #($:hide))}})))
+    (minibuffer.completing-read "Apps: " candidates
+                                {:on-accept (fn [c] (clear-marks)
+                                              (when c (show-app c.app)))
+                                 :on-cancel #(clear-marks)
+                                 ;; The candidates are renamed in place: the minibuffer holds them.
+                                 :keys {:s-m #(let [c (selected)]
+                                                (when c
+                                                  (let [pid (c.app:pid)
+                                                        mark? (not (. (deref marks)
+                                                                      pid))]
+                                                    (if mark?
+                                                        (swap! marks assoc pid
+                                                               true)
+                                                        (swap! marks dissoc pid))
+                                                    (set c.text
+                                                         (.. (if mark? "* "
+                                                                 "")
+                                                             (c.app:name)))))
+                                                true)
+                                        :s-u #(do
+                                                (clear-marks)
+                                                (doseq [c candidates]
+                                                       (set c.text (c.app:name)))
+                                                true)}
+                                 :actions {:s-d (run-on :Quit #($:kill))
+                                           :s-D (run-on "Force quit" #($:kill9))
+                                           :s-h (run-on :Hid #($:hide))}})))
 
 (fn quit-app []
   "Quit the frontmost app the way Cmd-Q does, so it may still ask to save,
   like kill-buffer."
   (when-let [app (frontmost)]
-    (minibuffer.y-or-n-p (.. "Quit " (app:name) "?")
-                         #(app:kill))))
+            (minibuffer.y-or-n-p (.. "Quit " (app:name) "?") #(app:kill))))
 
 (fn force-quit-app []
   "Terminate the frontmost app without letting it save, like Force Quit."
   (when-let [app (frontmost)]
-    (minibuffer.y-or-n-p (.. "Force quit " (app:name) "? Unsaved changes are lost.")
-                         #(app:kill9))))
+            (minibuffer.y-or-n-p (.. "Force quit " (app:name)
+                                     "? Unsaved changes are lost.")
+                                 #(app:kill9))))
 
 (fn relaunch [app]
   "Quit APP and open it again once it has exited, like revert-buffer.
   Hammerspoon itself relaunches."
   (let [name (app:name)
         bundle (app:bundleID)]
-    (if (= bundle hs.processInfo.bundleID) (hs.relaunch)
-        (not bundle) (minibuffer.message (.. "Can't relaunch " name))
+    (if (= bundle hs.processInfo.bundleID) (hs.relaunch) (not bundle)
+        (minibuffer.message (.. "Can't relaunch " name))
         (let [waited (atom 0)
               stop #(: (deref relaunch-timer) :stop)]
           (app:kill)
           (when (deref relaunch-timer) (stop))
           (reset! relaunch-timer
-                  (hs.timer.doEvery
-                   0.25
-                   (fn []
-                     (swap! waited #(+ $1 0.25))
-                     (if (app:isRunning)
-                         (when (>= (deref waited) relaunch-timeout)
-                           (stop)
-                           (minibuffer.message (.. name " didn't quit")))
-                         (do
-                           (stop)
-                           (hs.application.launchOrFocusByBundleID bundle))))))
+                  (hs.timer.doEvery 0.25
+                                    (fn []
+                                      (swap! waited #(+ $1 0.25))
+                                      (if (app:isRunning)
+                                          (when (>= (deref waited)
+                                                    relaunch-timeout)
+                                            (stop)
+                                            (minibuffer.message (.. name
+                                                                    " didn't quit")))
+                                          (do
+                                            (stop)
+                                            (hs.application.launchOrFocusByBundleID bundle))))))
           nil))))
 
 (fn relaunch-app []
   "Quit the frontmost app and open it again once it has exited, after
   confirmation."
   (when-let [app (frontmost)]
-    (minibuffer.y-or-n-p (.. "Relaunch " (app:name) "?")
-                         #(relaunch app))))
+            (minibuffer.y-or-n-p (.. "Relaunch " (app:name) "?")
+                                 #(relaunch app))))
 
 {: init
  : windows

@@ -10,7 +10,7 @@ Meant for internal use only.
 "
 
 (local {: do-action} (require :lib.bind))
-(local log (hs.logger.new "lifecycle.fnl" "debug"))
+(local log (hs.logger.new :lifecycle.fnl :debug))
 
 (fn do-method [obj method-name]
   "
@@ -24,9 +24,7 @@ Meant for internal use only.
     (match (type method)
       :function (method obj)
       :string (do-action method [obj])
-      _       (log.wf "Could not call lifecycle method %s on %s"
-                      method-name
-                      obj))))
+      _ (log.wf "Could not call lifecycle method %s on %s" method-name obj))))
 
 (fn call-method [menu method-name]
   "Calls lifecycle METHOD-NAME on MENU when MENU defines it."
@@ -57,9 +55,9 @@ Meant for internal use only.
   "Calls the :launch app table in config.fnl when user opens the app."
   (call-method menu :launch))
 
-{:activate-app   activate-app
- :close-app      close-app
- :deactivate-app deactivate-app
- :enter-menu     enter-menu
- :exit-menu      exit-menu
- :launch-app     launch-app}
+{: activate-app
+ : close-app
+ : deactivate-app
+ : enter-menu
+ : exit-menu
+ : launch-app}

@@ -8,6 +8,7 @@ input evaluates the selected one again; s-DEL forgets it and
 `clear-history` forgets them all. An expression typed with a leading space,
 or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
 "
+
 (require-macros :lib.clojure)
 (local {: map : remove : take : dec : count : range} (require :lib.core))
 (local str (require :lib.string))
@@ -42,12 +43,13 @@ or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
 (fn confirm-clear []
   "Clear the eval history after asking."
   (minibuffer.y-or-n-p "Clear the eval history?"
-                       #(do (clear-history)
-                            (minibuffer.message "Eval history cleared"))))
+                       #(do
+                          (clear-history)
+                          (minibuffer.message "Eval history cleared"))))
 
 (fn show-values [code vals private?]
   (let [shown (if (= vals.n 0)
-                  ["nil"]
+                  [:nil]
                   (forv [i (range 1 (+ vals.n 1))] (fennel.view (. vals i))))
         text (str.join "\t" shown)]
     (when (not private?) (print (.. "eval: " code "\n" text)))
@@ -64,29 +66,29 @@ or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
     (if private?
         (minibuffer.clear-history)
         (remember code))
-    (let [result (table.pack (xpcall #(fennel.eval code {:env _G :filename :eval})
+    (let [result (table.pack (xpcall #(fennel.eval code
+                                                   {:env _G :filename :eval})
                                      fennel.traceback))]
       (if (. result 1)
-          (show-values code (table.pack (table.unpack result 2 result.n)) private?)
+          (show-values code (table.pack (table.unpack result 2 result.n))
+                       private?)
           (let [err (tostring (. result 2))]
             (when (not private?) (print (.. "eval: " code "\n" err)))
             (minibuffer.message (or (err:match "^[^\n]*") err) nil private?))))))
 
 (fn eval-expression []
   "Read a Fennel expression in the minibuffer and evaluate it."
-  (minibuffer.completing-read
-   "Eval: "
-   (map (fn [code] {:text code}) (history))
-   {:on-accept (fn [candidate input]
-                 (when-let [code (if (input:match "%S") input
-                                     candidate candidate.text)]
-                   (eval-code code (not= nil (input:find "^%s+%S")))))
-    :actions {"s-DEL" #(when $1
-                         (forget $1.text)
-                         (eval-expression))}}))
+  (minibuffer.completing-read "Eval: " (map (fn [code] {:text code}) (history))
+                              {:on-accept (fn [candidate input]
+                                            (when-let [code
+                                                       (if (input:match "%S")
+                                                           input candidate
+                                                           candidate.text)]
+                                                      (eval-code code
+                                                                 (not= nil
+                                                                       (input:find "^%s+%S")))))
+                               :actions {:s-DEL #(when $1
+                                                   (forget $1.text)
+                                                   (eval-expression))}}))
 
-{: eval-expression
- : eval-code
- : history-count
- : clear-history
- : confirm-clear}
+{: eval-expression : eval-code : history-count : clear-history : confirm-clear}

@@ -21,15 +21,29 @@ window shares with a window beside it.
 "
 
 (require-macros :lib.clojure)
-(local {: map : filter : remove : find-first : some : reduce : sort-by : first
-        : concat : count : seq : conj! : atom : deref : reset!} (require :lib.core))
+(local {: map
+        : filter
+        : remove
+        : find-first
+        : some
+        : reduce
+        : sort-by
+        : first
+        : concat
+        : count
+        : seq
+        : conj!
+        : atom
+        : deref
+        : reset!} (require :lib.core))
+
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 (local {: ordered-windows} (require :lib.ordered-windows))
 (local buffers (require :buffers))
 (local spaces (require :spaces))
 
-(local menu-path ["Window" "Full Screen Tile" "Left of Screen"])
+(local menu-path [:Window "Full Screen Tile" "Left of Screen"])
 ;; The same item in the green button's menu, for apps without the former.
 (local button-item "Left of Screen")
 ;; The separator moves by this share of the screen's width.
@@ -44,9 +58,7 @@ window shares with a window beside it.
 (local poller (atom nil))
 
 (fn stop []
-  (when-let [timer (deref poller)]
-    (timer:stop)
-    (reset! poller nil)))
+  (when-let [timer (deref poller)] (timer:stop) (reset! poller nil)))
 
 (fn wait-until [ready? timeout on-ready on-timeout]
   "Call ON-READY once READY? is true, checking every poll-interval, or
@@ -54,16 +66,24 @@ window shares with a window beside it.
   (stop)
   (let [started (hs.timer.secondsSinceEpoch)]
     (reset! poller
-            (hs.timer.doEvery
-             poll-interval
-             (fn []
-               (if (ready?) (do (stop) (on-ready))
-                   (> (- (hs.timer.secondsSinceEpoch) started) timeout)
-                   (do (stop) (when on-timeout (on-timeout)))))))))
+            (hs.timer.doEvery poll-interval
+                              (fn []
+                                (if (ready?)
+                                    (do
+                                      (stop)
+                                      (on-ready))
+                                    (> (- (hs.timer.secondsSinceEpoch) started)
+                                       timeout)
+                                    (do
+                                      (stop)
+                                      (when on-timeout (on-timeout)))))))))
 
 (fn after [seconds f]
   (stop)
-  (reset! poller (hs.timer.doAfter seconds #(do (reset! poller nil) (f)))))
+  (reset! poller (hs.timer.doAfter seconds
+                                   #(do
+                                      (reset! poller nil)
+                                      (f)))))
 
 (fn fail [text]
   (stop)
@@ -81,7 +101,7 @@ window shares with a window beside it.
 
 (fn name-of [win]
   (let [title (win:title)]
-    (if (= title "") (or (-?> (win:application) (: :name)) "window") title)))
+    (if (= title "") (or (-?> (win:application) (: :name)) :window) title)))
 
 (fn space-of [win]
   (. (or (hs.spaces.windowSpaces win) []) 1))
@@ -100,8 +120,7 @@ window shares with a window beside it.
                 (win:setFullScreen false)
                 (wait-until #(and (not (win:isFullScreen))
                                   (user-space? (space-of win)))
-                            5
-                            ;; Let the animation end.
+                            5 ;; Let the animation end.
                             #(after 0.5 k)
                             #(fail (.. "Couldn't take " (name-of win)
                                        " out of full screen"))))
@@ -113,16 +132,15 @@ window shares with a window beside it.
 
 (fn emacsclient []
   (find-first #(hs.fs.attributes $1)
-              ["/usr/local/bin/emacsclient"
-               "/opt/homebrew/bin/emacsclient"
-               (.. (os.getenv :HOME) "/.nix-profile/bin/emacsclient")
-               "/run/current-system/sw/bin/emacsclient"]))
+              [:/usr/local/bin/emacsclient
+               :/opt/homebrew/bin/emacsclient
+               (.. (os.getenv :HOME) :/.nix-profile/bin/emacsclient)
+               :/run/current-system/sw/bin/emacsclient]))
 
 (fn elisp-string [text]
   (.. "\"" (-> text
-              (str.replace "\\" "\\\\")
-              (str.replace "\"" "\\\""))
-      "\""))
+               (str.replace "\\" "\\\\")
+               (str.replace "\"" "\\\"")) "\""))
 
 (fn leave-emacs-full-screen [win k]
   "Turn off the Emacs frame WIN's own full screen (`toggle-frame-fullscreen'
@@ -136,12 +154,10 @@ window shares with a window beside it.
                  " (frame-list))))"
                  " (when (and f (frame-parameter f 'fullscreen))"
                  " (set-frame-parameter f 'fullscreen nil) t))")
-        pid (app:pid)
-        ;; Every Space's windows, unlike app:allWindows.
+        pid (app:pid) ;; Every Space's windows, unlike app:allWindows.
         new #(find-first (fn [w]
                            (and (= (: (w:application) :pid) pid)
-                                (= (w:title) title)
-                                (green-button w)))
+                                (= (w:title) title) (green-button w)))
                          (buffers.windows))
         found (atom nil)]
     (if (not client)
@@ -149,20 +165,25 @@ window shares with a window beside it.
         ;; The new window opens in the active Space, so go to the frame's.
         (do
           (win:focus)
-          (wait-until
-           #(= (hs.spaces.focusedSpace) (space-of win)) 3
-           (fn []
-             (: (hs.task.new client
-                             (fn [code]
-                               (if (= code 0)
-                                   (wait-until #(do (reset! found (new)) (deref found)) 3
-                                               #(after 0.3 #(k (deref found)))
-                                               #(fail (.. "Couldn't take " title
-                                                          " out of full screen")))
-                                   (fail "emacsclient failed; is the server running?")))
-                             ["-e" form])
-                :start))
-           #(fail (.. "Couldn't get to " title)))))))
+          (wait-until #(= (hs.spaces.focusedSpace) (space-of win)) 3
+                      (fn []
+                        (: (hs.task.new client
+                                        (fn [code]
+                                          (if (= code 0)
+                                              (wait-until #(do
+                                                             (reset! found
+                                                                     (new))
+                                                             (deref found))
+                                                          3
+                                                          #(after 0.3
+                                                                  #(k (deref found)))
+                                                          #(fail (.. "Couldn't take "
+                                                                     title
+                                                                     " out of full screen")))
+                                              (fail "emacsclient failed; is the server running?")))
+                                        [:-e form])
+                           :start))
+                      #(fail (.. "Couldn't get to " title)))))))
 
 (fn show [win k]
   "Unhide, unminimize and take WIN out of full screen, then call K with it
@@ -177,7 +198,8 @@ window shares with a window beside it.
                     #(if (green-button win) (k win)
                          (= (-?> app (: :bundleID)) :org.gnu.Emacs)
                          (leave-emacs-full-screen win k)
-                         (fail (.. (name-of win) " has no title bar to tile it by")))
+                         (fail (.. (name-of win)
+                                   " has no title bar to tile it by")))
                     #(fail (.. "Couldn't show " (name-of win)))))))
 
 (fn span [from to step]
@@ -194,52 +216,57 @@ window shares with a window beside it.
         limit (- (+ f.x f.w) 20)
         at (fn [dy]
              (loop [x (+ f.x 90)]
-               (when (<= x limit)
-                 (let [e (hs.axuielement.systemElementAtPosition x (+ f.y dy))
-                       role (and e e.AXRole)]
-                   (if (and (or (= role :AXWindow) (= role :AXToolbar)
-                                (= role :AXStaticText))
-                            (same? (-?> (if (= role :AXWindow) e e.AXWindow)
-                                        (: :asHSWindow))
-                                   win))
-                       {: x :y (+ f.y dy)}
-                       (recur (+ x 16)))))))]
-    (or (some at [6 12 18])
-        {:x (+ f.x (/ f.w 2)) :y (+ f.y 6)})))
+                   (when (<= x limit)
+                     (let [e (hs.axuielement.systemElementAtPosition x
+                                                                     (+ f.y dy))
+                           role (and e e.AXRole)]
+                       (if (and (or (= role :AXWindow) (= role :AXToolbar)
+                                    (= role :AXStaticText))
+                                (same? (-?> (if (= role :AXWindow) e e.AXWindow)
+                                            (: :asHSWindow))
+                                       win))
+                           {: x :y (+ f.y dy)}
+                           (recur (+ x 16)))))))]
+    (or (some at [6 12 18]) {:x (+ f.x (/ f.w 2)) :y (+ f.y 6)})))
 
 (fn bring-to-space [win space k]
   "Move WIN to the desktop SPACE: hold it by its title bar, switch to SPACE,
   let go. Then call K."
   (win:focus)
-  (wait-until
-   #(= (hs.spaces.focusedSpace) (space-of win)) 3
-   (fn []
-     (let [types hs.eventtap.event.types
-           mouse (hs.mouse.absolutePosition)
-           at (grip win)
-           dragged {:x (+ at.x 1) :y at.y}]
-       (: (hs.eventtap.event.newMouseEvent types.leftMouseDown at) :post)
-       (hs.timer.usleep 100000)
-       (: (hs.eventtap.event.newMouseEvent types.leftMouseDragged dragged) :post)
-       (hs.timer.usleep 100000)
-       (spaces.goto-space space)
-       (wait-until #(= (hs.spaces.focusedSpace) space) 3
-                   (fn []
-                     (after 0.4
-                            (fn []
-                              (: (hs.eventtap.event.newMouseEvent types.leftMouseUp
-                                                                  dragged)
-                                 :post)
-                              (return-pointer mouse)
-                              (wait-until #(= (space-of win) space) 1.5 k
-                                          #(fail (.. "Couldn't bring " (name-of win)
-                                                     " to this desktop"))))))
-                   (fn []
-                     (: (hs.eventtap.event.newMouseEvent types.leftMouseUp dragged)
-                        :post)
-                     (return-pointer mouse)
-                     (fail "Couldn't switch desktops")))))
-   #(fail (.. "Couldn't get to " (name-of win)))))
+  (wait-until #(= (hs.spaces.focusedSpace) (space-of win)) 3
+              (fn []
+                (let [types hs.eventtap.event.types
+                      mouse (hs.mouse.absolutePosition)
+                      at (grip win)
+                      dragged {:x (+ at.x 1) :y at.y}]
+                  (: (hs.eventtap.event.newMouseEvent types.leftMouseDown at)
+                     :post)
+                  (hs.timer.usleep 100000)
+                  (: (hs.eventtap.event.newMouseEvent types.leftMouseDragged
+                                                      dragged)
+                     :post)
+                  (hs.timer.usleep 100000)
+                  (spaces.goto-space space)
+                  (wait-until #(= (hs.spaces.focusedSpace) space) 3
+                              (fn []
+                                (after 0.4
+                                       (fn []
+                                         (: (hs.eventtap.event.newMouseEvent types.leftMouseUp
+                                                                             dragged)
+                                            :post)
+                                         (return-pointer mouse)
+                                         (wait-until #(= (space-of win) space)
+                                                     1.5 k
+                                                     #(fail (.. "Couldn't bring "
+                                                                (name-of win)
+                                                                " to this desktop"))))))
+                              (fn []
+                                (: (hs.eventtap.event.newMouseEvent types.leftMouseUp
+                                                                    dragged)
+                                   :post)
+                                (return-pointer mouse)
+                                (fail "Couldn't switch desktops")))))
+              #(fail (.. "Couldn't get to " (name-of win)))))
 
 ;; Pairing ==========================================
 ;; ==================================================
@@ -248,12 +275,16 @@ window shares with a window beside it.
   "Where WIN's thumbnail is in the right half of SCREEN while macOS offers
   windows to tile beside another: the hit nearest the middle of its hits."
   (let [f (screen:fullFrame)
-        hits (forv [y (span (+ f.y (/ scan-step 2)) (+ f.y f.h) scan-step)
-                    x (span (+ f.x (/ f.w 2) (/ scan-step 2)) (+ f.x f.w) scan-step)
-                    :when (let [e (hs.axuielement.systemElementAtPosition x y)
-                                w (and e (if (= e.AXRole :AXWindow) e e.AXWindow))]
-                            (same? (and w (w:asHSWindow)) win))]
-               {: x : y})]
+        hits (forv [y
+                    (span (+ f.y (/ scan-step 2)) (+ f.y f.h) scan-step)
+                    x
+                    (span (+ f.x (/ f.w 2) (/ scan-step 2)) (+ f.x f.w)
+                          scan-step)
+                    :when
+                    (let [e (hs.axuielement.systemElementAtPosition x y)
+                          w (and e (if (= e.AXRole :AXWindow) e e.AXWindow))]
+                      (same? (and w (w:asHSWindow)) win))]
+                   {: x : y})]
     (when (seq hits)
       (let [cx (/ (reduce #(+ $1 $2.x) 0 hits) (count hits))
             cy (/ (reduce #(+ $1 $2.y) 0 hits) (count hits))
@@ -267,24 +298,27 @@ window shares with a window beside it.
 
 (fn click-thumbnail [left right attempts]
   (let [spot (atom nil)]
-    (wait-until
-     #(do (reset! spot (thumbnail right (left:screen))) (deref spot)) 4
-     (fn []
-       (let [mouse (hs.mouse.absolutePosition)]
-         (hs.eventtap.leftClick (deref spot))
-         (return-pointer mouse))
-       (wait-until #(paired? left right) 3
-                   (fn []
-                     (left:focus)
-                     (minibuffer.message (.. "Paired " (name-of left) " | "
-                                             (name-of right))))
-                   #(if (< 1 attempts)
-                        (click-thumbnail left right (- attempts 1))
-                        (do (hs.eventtap.keyStroke [] :escape 0)
-                            (fail "Couldn't pair them")))))
-     (fn []
-       (hs.eventtap.keyStroke [] :escape 0)
-       (fail (.. "macOS didn't offer " (name-of right)))))))
+    (wait-until #(do
+                   (reset! spot (thumbnail right (left:screen)))
+                   (deref spot)) 4
+                (fn []
+                  (let [mouse (hs.mouse.absolutePosition)]
+                    (hs.eventtap.leftClick (deref spot))
+                    (return-pointer mouse))
+                  (wait-until #(paired? left right) 3
+                              (fn []
+                                (left:focus)
+                                (minibuffer.message (.. "Paired "
+                                                        (name-of left) " | "
+                                                        (name-of right))))
+                              #(if (< 1 attempts)
+                                   (click-thumbnail left right (- attempts 1))
+                                   (do
+                                     (hs.eventtap.keyStroke [] :escape 0)
+                                     (fail "Couldn't pair them")))))
+                (fn []
+                  (hs.eventtap.keyStroke [] :escape 0)
+                  (fail (.. "macOS didn't offer " (name-of right)))))))
 
 (fn find-item [e title depth]
   (if (and (= e.AXRole :AXMenuItem) (= e.AXTitle title)) e
@@ -295,16 +329,18 @@ window shares with a window beside it.
   always among the button's children."
   (let [p button.AXPosition
         hit (some (fn [dy]
-                    (let [e (and p (hs.axuielement.systemElementAtPosition
-                                    (+ p.x 4) (+ p.y dy)))]
+                    (let [e (and p
+                                 (hs.axuielement.systemElementAtPosition (+ p.x
+                                                                            4)
+                                                                         (+ p.y
+                                                                            dy)))]
                       (when (and e (= e.AXRole :AXMenuItem)) e)))
                   [24 40 56 72])]
     ;; The outermost menu above the item.
-    (loop [e hit
-           menu nil]
-      (if e
-          (recur e.AXParent (if (= e.AXRole :AXMenu) e menu))
-          menu))))
+    (loop [e hit menu nil] (if e
+                               (recur e.AXParent
+                                      (if (= e.AXRole :AXMenu) e menu))
+                               menu))))
 
 (fn tile-left [win k]
   "Tile WIN to the left of a new full-screen Space, through the Window menu
@@ -319,38 +355,40 @@ window shares with a window beside it.
             (do
               ;; It reports failure even as the menu opens.
               (button:performAction :AXShowMenu)
-              (wait-until #(do (reset! item (or (find-item button button-item 6)
-                                                (-?> (menu-below button)
-                                                     (find-item button-item 3))))
-                               (deref item))
-                          1.5
-                          #(do (: (deref item) :performAction :AXPress) (k))
-                          #(do (hs.eventtap.keyStroke [] :escape 0) (cannot))))))))
+              (wait-until #(do
+                             (reset! item
+                                     (or (find-item button button-item 6)
+                                         (-?> (menu-below button)
+                                              (find-item button-item 3))))
+                             (deref item)) 1.5
+                          #(do
+                             (: (deref item) :performAction :AXPress)
+                             (k))
+                          #(do
+                             (hs.eventtap.keyStroke [] :escape 0)
+                             (cannot))))))))
 
 (fn tile [left right]
   "Tile LEFT to the left in full screen and pick RIGHT for the other side."
   ;; Focused last but one, it comes first among the thumbnails.
   (right:focus)
   (left:focus)
-  (wait-until
-   #(same? (hs.window.focusedWindow) left) 2
-   #(tile-left left #(click-thumbnail left right 2))
-   #(fail (.. "Couldn't focus " (name-of left)))))
+  (wait-until #(same? (hs.window.focusedWindow) left) 2
+              #(tile-left left #(click-thumbnail left right 2))
+              #(fail (.. "Couldn't focus " (name-of left)))))
 
 (fn pair-windows [left right]
   "Put LEFT and RIGHT side by side in Split View, a full-screen Space of their
   own."
-  (show
-   left
-   (fn [left]
-     (show
-      right
-      (fn [right]
-        (let [space (space-of left)]
-          (if (= (space-of right) space) (tile left right)
-              (not= (: (left:screen) :id) (: (right:screen) :id))
-              (fail (.. (name-of right) " is on another screen"))
-              (bring-to-space right space #(tile left right)))))))))
+  (show left
+        (fn [left]
+          (show right
+                (fn [right]
+                  (let [space (space-of left)]
+                    (if (= (space-of right) space) (tile left right)
+                        (not= (: (left:screen) :id) (: (right:screen) :id))
+                        (fail (.. (name-of right) " is on another screen"))
+                        (bring-to-space right space #(tile left right)))))))))
 
 (fn candidates [wins]
   (map buffers.candidate wins))
@@ -364,16 +402,19 @@ window shares with a window beside it.
         ordered (if current (concat [current] others) others)]
     (if (< (count ordered) 2)
         (minibuffer.message "Need two windows to pair")
-        (minibuffer.completing-read
-         "Left window: " (candidates ordered)
-         {:on-accept
-          (fn [a]
-            (when a
-              (minibuffer.completing-read
-               (.. "Right of " a.text ": ")
-               (candidates (remove #(same? $1 a.window) ordered))
-               {:on-accept (fn [b]
-                             (when b (pair-windows a.window b.window)))})))}))))
+        (minibuffer.completing-read "Left window: " (candidates ordered)
+                                    {:on-accept (fn [a]
+                                                  (when a
+                                                    (minibuffer.completing-read (.. "Right of "
+                                                                                    a.text
+                                                                                    ": ")
+                                                                                (candidates (remove #(same? $1
+                                                                                                            a.window)
+                                                                                                    ordered))
+                                                                                {:on-accept (fn [b]
+                                                                                              (when b
+                                                                                                (pair-windows a.window
+                                                                                                              b.window)))})))}))))
 
 ;; The separator ====================================
 ;; ==================================================
@@ -396,7 +437,7 @@ window shares with a window beside it.
                    (math.abs (- g.x (+ f.x f.w)))))
         beside (filter #(<= (gap $1) edge-slack) others)]
     (when-let [other (first (sort-by gap beside))]
-      (if (< (. (other:frame) :x) f.x) [other win] [win other]))))
+              (if (< (. (other:frame) :x) f.x) [other win] [win other]))))
 
 (fn move-separator [direction]
   (let [win (hs.window.focusedWindow)
@@ -406,8 +447,9 @@ window shares with a window beside it.
         (let [[left right] pair
               lf (left:frame)
               rf (right:frame)
-              dx (* direction (math.floor (* separator-step
-                                             (. (: (left:screen) :frame) :w))))]
+              dx (* direction
+                    (math.floor (* separator-step
+                                   (. (: (left:screen) :frame) :w))))]
           (if (and (left:isFullScreen) (right:isFullScreen))
               ;; Split View moves the right one along.
               (left:setSize {:w (+ lf.w dx) :h lf.h})
@@ -424,21 +466,24 @@ window shares with a window beside it.
 ;; Swapping ==========================================
 ;; ==================================================
 
-(local title-bar-roles {:AXGroup true :AXToolbar true :AXStaticText true
-                          :AXWindow true})
+(local title-bar-roles {:AXGroup true
+                        :AXToolbar true
+                        :AXStaticText true
+                        :AXWindow true})
 
 (fn title-bar-point [win x]
   "Where WIN's title bar is at X, or nil until it's revealed: in full screen
   it slides down under the menu bar, so look below that."
   (let [top (. (win:frame) :y)
         top-element (hs.axuielement.systemElementAtPosition x (+ top 2))]
-    (when (and top-element (top-element.AXRole:match "^AXMenuBar"))
+    (when (and top-element (top-element.AXRole:match :^AXMenuBar))
       ;; Scan from the bar's bottom: until it has slid in, the window
       ;; itself answers up there.
       (some (fn [y]
               (let [e (hs.axuielement.systemElementAtPosition x y)
                     role (and e e.AXRole)]
-                (when (and role (not (role:match "^AXMenu")) (. title-bar-roles role)
+                (when (and role (not (role:match :^AXMenu))
+                           (. title-bar-roles role)
                            (same? (-?> (if (= role :AXWindow) e e.AXWindow)
                                        (: :asHSWindow))
                                   win))
@@ -455,57 +500,62 @@ window shares with a window beside it.
     ;; Glide down from the top edge, as jumping off it can hide the
     ;; menu bar and the title bar with it.
     (doseq [y (span (math.max 0 (- from.y 30)) from.y 2)]
-      (post types.mouseMoved {:x from.x : y})
-      (hs.timer.usleep 10000))
+           (post types.mouseMoved {:x from.x : y}) (hs.timer.usleep 10000))
     (post types.mouseMoved from)
     (hs.timer.usleep 200000)
     (post types.leftMouseDown from)
     (hs.timer.usleep 300000)
     (doseq [i (span 1 steps 1)]
-      (post types.leftMouseDragged
-            {:x (+ from.x (* (- to.x from.x) (/ i steps)))
-             :y (+ from.y (* (- to.y from.y) (/ i steps)))})
-      (hs.timer.usleep 30000))
+           (post types.leftMouseDragged
+                 {:x (+ from.x (* (- to.x from.x) (/ i steps)))
+                  :y (+ from.y (* (- to.y from.y) (/ i steps)))})
+           (hs.timer.usleep 30000))
     ;; Let Split View make room before dropping.
-    (after 1 #(do (post types.leftMouseUp to) (k)))))
+    (after 1 #(do
+                (post types.leftMouseUp to) (k)))))
 
 (fn swap []
   "Swap the two windows of the focused Split View, the way a user would:
   drag the left one's title bar onto the right one."
   (let [win (hs.window.focusedWindow)
         pair (and win (win:isFullScreen) (neighbour-pair win))]
-    (if (not (and pair (: (. pair 1) :isFullScreen) (: (. pair 2) :isFullScreen)))
+    (if (not (and pair (: (. pair 1) :isFullScreen)
+                  (: (. pair 2) :isFullScreen)))
         (minibuffer.message "Not in Split View")
         (let [[left right] pair
               mouse (hs.mouse.absolutePosition)
               lf (left:frame)
               rf (right:frame)
               x (+ lf.x (/ lf.w 2))
-              done #(do (return-pointer mouse) (win:focus))]
+              done #(do
+                      (return-pointer mouse)
+                      (win:focus))]
           ;; Reveal the menu bar and, under it, the title bar.
           (: (hs.eventtap.event.newMouseEvent hs.eventtap.event.types.mouseMoved
-                                              {: x :y lf.y})
-             :post)
+                                              {: x :y lf.y}) :post)
           (let [at (atom nil)]
-            (wait-until
-             #(do (reset! at (title-bar-point left x)) (deref at)) 3
-             ;; Accessibility has it before it has slid into place.
-             #(after 1
-                     #(drag (deref at)
-                            {:x (+ rf.x (/ rf.w 2)) :y (+ (. (deref at) :y) 200)}
-                            #(wait-until #(> (. (left:frame) :x)
-                                             (. (right:frame) :x))
-                                         3
-                                         (fn []
-                                           (done)
-                                           (minibuffer.message
-                                            (.. "Swapped " (name-of right) " | "
-                                                (name-of left))))
-                                         #(do (done) (fail "Couldn't swap them")))))
-             #(do (done) (fail "Couldn't find the title bar"))))))))
+            (wait-until #(do
+                           (reset! at (title-bar-point left x))
+                           (deref at)) 3
+                        ;; Accessibility has it before it has slid into place.
+                        #(after 1
+                                #(drag (deref at)
+                                       {:x (+ rf.x (/ rf.w 2))
+                                        :y (+ (. (deref at) :y) 200)}
+                                       #(wait-until #(> (. (left:frame) :x)
+                                                        (. (right:frame) :x))
+                                                    3
+                                                    (fn []
+                                                      (done)
+                                                      (minibuffer.message (.. "Swapped "
+                                                                              (name-of right)
+                                                                              " | "
+                                                                              (name-of left))))
+                                                    #(do
+                                                       (done)
+                                                       (fail "Couldn't swap them")))))
+                        #(do
+                           (done)
+                           (fail "Couldn't find the title bar"))))))))
 
-{: pair
- : pair-windows
- : swap
- : move-separator-left
- : move-separator-right}
+{: pair : pair-windows : swap : move-separator-left : move-separator-right}

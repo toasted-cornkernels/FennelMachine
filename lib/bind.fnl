@@ -3,7 +3,7 @@
 (local {: includes? : map : constantly} (require :lib.core))
 (local str (require :lib.string))
 
-(local log (hs.logger.new "bind.fnl" "debug"))
+(local log (hs.logger.new :bind.fnl :debug))
 
 (fn do-action [action args]
   "
@@ -18,11 +18,9 @@
         f (. module fn-name)]
     (if f
         (f (table.unpack (or args [])))
-        (log.wf "Could not dispatch action %s: Function \"%s\" was not found in module \"%s\".\nEnsure the correct action is referenced in config.fnl."
-                action
-                fn-name
-                file))))
-
+        (log.wf "Could not dispatch action %s: Function \"%s\" was not found in module \"%s\".
+Ensure the correct action is referenced in config.fnl." action
+                fn-name file))))
 
 (fn create-action-fn [action]
   "
@@ -37,7 +35,6 @@
   (fn [...]
     (do-action action [...])))
 
-
 (fn action->fn [action]
   "
   Normalize an action like say from config.fnl into a function
@@ -49,11 +46,9 @@
   (match (type action)
     :function action
     :string (create-action-fn action)
-    _         (do
-                (log.wf "Could not create action handler for %s"
-                        (hs.inspect action))
-                (constantly true))))
-
+    _ (do
+        (log.wf "Could not create action handler for %s" (hs.inspect action))
+        (constantly true))))
 
 (fn bind-keys [items]
   "
@@ -64,14 +59,14 @@
   "
   (let [modal (hs.hotkey.modal.new [] nil)]
     (doseq [{: key : mods : action : repeat} items]
-      (let [mods (or mods [])
-            action-fn (action->fn action)]
-        (if repeat
-            (: modal :bind mods key action-fn nil action-fn)
-            (: modal :bind mods key nil action-fn))))
+           (let [mods (or mods [])
+                 action-fn (action->fn action)]
+             (if repeat
+                 (: modal :bind mods key action-fn nil action-fn)
+                 (: modal :bind mods key nil action-fn))))
     (: modal :enter)
-    (fn destroy-bindings
-      []
+
+    (fn destroy-bindings []
       (when modal
         (: modal :exit)
         (: modal :delete)))))
@@ -83,18 +78,15 @@
   Performs side-effect of creating the key binding to a function.
   Returns a function to unbind keys.
   "
-  (map
-   (fn [item]
-     (let [{:key key} item
-           mods (or item.mods [])
-           action-fn (action->fn item.action)]
-       (if (includes? mods :hyper)
-           (hyper.bind key action-fn)
-           (let [binding (hs.hotkey.bind mods key action-fn)]
-             (fn unbind
-               []
-               (: binding :delete))))))
-   items))
+  (map (fn [item]
+         (let [{: key} item
+               mods (or item.mods [])
+               action-fn (action->fn item.action)]
+           (if (includes? mods :hyper)
+               (hyper.bind key action-fn)
+               (let [binding (hs.hotkey.bind mods key action-fn)]
+                 (fn unbind []
+                   (: binding :delete)))))) items))
 
 (fn unbind-global-keys [bindings]
   "
@@ -102,8 +94,7 @@
   Performs a side effect to remove binding.
   Returns nil
   "
-  (doseq [unbind bindings]
-    (unbind)))
+  (doseq [unbind bindings] (unbind)))
 
 (fn init [config]
   "
@@ -113,11 +104,7 @@
   "
   (let [keys (or config.keys [])
         bindings (bind-global-keys keys)]
-    (fn cleanup
-      []
+    (fn cleanup []
       (unbind-global-keys bindings))))
 
-{:init       init
- :action->fn action->fn
- :bind-keys  bind-keys
- :do-action  do-action}
+{: init : action->fn : bind-keys : do-action}

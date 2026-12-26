@@ -24,7 +24,4 @@ Hammerspoon, clear its console"
   (hs.console.clearConsole)
   (minibuffer.message "Console cleared"))
 
-{: reload
- : relaunch
- : quit
- : clear-console}
+{: reload : relaunch : quit : clear-console}

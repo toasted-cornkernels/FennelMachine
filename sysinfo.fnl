@@ -2,19 +2,21 @@
 System information, a world clock and a process list, like Emacs'
 `emacs-uptime', `world-clock' and `proced'.
 "
-(local {: map : map-indexed : keep : sort-by : reduce : concat : nth} (require :lib.core))
+
+(local {: map : map-indexed : keep : sort-by : reduce : concat : nth}
+       (require :lib.core))
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 (local help (require :lib.help))
 
 ;; Mirrors elispm/world-clock-cities in init.el.
-(local cities [["America/New_York" "New York"]
-                 ["America/Phoenix" "Phoenix"]
-                 ["America/Los_Angeles" "Los Angeles"]
-                 ["Europe/London" "Oxford"]
-                 ["Europe/Zurich" "Zurich"]
-                 ["Asia/Seoul" "Seoul"]
-                 ["Asia/Tokyo" "Tokyo"]])
+(local cities [[:America/New_York "New York"]
+               [:America/Phoenix :Phoenix]
+               [:America/Los_Angeles "Los Angeles"]
+               [:Europe/London :Oxford]
+               [:Europe/Zurich :Zurich]
+               [:Asia/Seoul :Seoul]
+               [:Asia/Tokyo :Tokyo]])
 
 (local clock-format "%a %d %b %I:%M %p %Z")
 
@@ -53,23 +55,26 @@ System information, a world clock and a process list, like Emacs'
 (fn memory-row []
   (let [vm (hs.host.vmStat)
         ;; Activity Monitor's "Memory Used": app memory, wired and compressed.
-        used (* vm.pageSize (+ (- vm.anonymousPages vm.pagesPurgeable)
-                               vm.pagesWiredDown vm.pagesUsedByVMCompressor))]
-    (row "Memory" (.. (memory-size used) " used of " (memory-size vm.memSize)))))
+        used (* vm.pageSize
+                (+ (- vm.anonymousPages vm.pagesPurgeable) vm.pagesWiredDown
+                   vm.pagesUsedByVMCompressor))]
+    (row :Memory (.. (memory-size used) " used of " (memory-size vm.memSize)))))
 
 (fn power-row []
   (let [percentage (hs.battery.percentage)
-        source (or (hs.battery.powerSource) "unknown")]
-    (row "Power"
-         (if percentage
-             (string.format "%s, battery %d%%%s" source (math.floor percentage)
-                            (if (hs.battery.isCharging) " (charging)" ""))
-             source))))
+        source (or (hs.battery.powerSource) :unknown)]
+    (row :Power (if percentage
+                    (string.format "%s, battery %d%%%s" source
+                                   (math.floor percentage)
+                                   (if (hs.battery.isCharging) " (charging)"
+                                       ""))
+                    source))))
 
 (fn disk-rows []
   (->> (or (hs.host.volumeInformation) {})
        (keep (fn [[path v]]
-               (when (and v.NSURLVolumeIsBrowsableKey v.NSURLVolumeTotalCapacityKey)
+               (when (and v.NSURLVolumeIsBrowsableKey
+                          v.NSURLVolumeTotalCapacityKey)
                  {: path
                   :name (or v.NSURLVolumeLocalizedNameKey path)
                   :total v.NSURLVolumeTotalCapacityKey
@@ -77,7 +82,7 @@ System information, a world clock and a process list, like Emacs'
                             v.NSURLVolumeAvailableCapacityKey 0)})))
        (sort-by (fn [v] v.path))
        (map-indexed (fn [i v]
-                      (row (if (= i 0) "Disk" "")
+                      (row (if (= i 0) :Disk "")
                            (.. v.name ": " (disk-size v.free) " free of "
                                (disk-size v.total)))))))
 
@@ -85,21 +90,22 @@ System information, a world clock and a process list, like Emacs'
   (let [interface (hs.network.primaryInterfaces)
         details (and interface (hs.network.interfaceDetails interface))
         addresses (or (?. details :IPv4 :Addresses) [])]
-    (row "Network"
-         (if interface
-             (.. interface " " (str.join ", " addresses))
-             "offline"))))
+    (row :Network (if interface
+                      (.. interface " " (str.join ", " addresses))
+                      :offline))))
 
 (fn info []
   "Show the macOS version, host, hardware, uptime, power, disks and network."
   (let [s (sysctl)
-        summary [(row "macOS" (hs.host.operatingSystemVersionString))
-                 (row "Host" (.. (hs.host.localizedName)
-                                 (if s.model (.. " (" s.model ")") "")))
-                 (row "CPU" (.. (or s.cpu "?") (if s.cores (.. " × " s.cores) "")))
+        summary [(row :macOS (hs.host.operatingSystemVersionString))
+                 (row :Host
+                      (.. (hs.host.localizedName)
+                          (if s.model (.. " (" s.model ")") "")))
+                 (row :CPU
+                      (.. (or s.cpu "?") (if s.cores (.. " × " s.cores) "")))
                  (memory-row)
-                 (row "Uptime" (if s.boot (duration (- (os.time) s.boot)) "?"))
-                 (row "Load" (or s.load "?"))
+                 (row :Uptime (if s.boot (duration (- (os.time) s.boot)) "?"))
+                 (row :Load (or s.load "?"))
                  (power-row)]
         lines (concat summary (disk-rows) [(network-row)])]
     (help.show {:title "System Information" : lines})))
@@ -107,18 +113,19 @@ System information, a world clock and a process list, like Emacs'
 (fn world-clock []
   "Show the time in the cities of `cities'."
   (let [width (reduce (fn [w [_ name]] (math.max w (utf8.len name))) 0 cities)
-        script (str.join "; "
-                         (map (fn [[zone]]
-                                (.. "TZ=" (sh-quote zone) " /bin/date "
-                                    (sh-quote (.. "+" clock-format))))
-                              cities))
+        script (str.join "; " (map (fn [[zone]]
+                                     (.. :TZ= (sh-quote zone) " /bin/date "
+                                         (sh-quote (.. "+" clock-format))))
+                                   cities))
         times (str.re-seq "[^\n]+" (hs.execute script))]
     (help.show {:title "World Clock"
-                :lines (map-indexed
-                        (fn [i [_ name]]
-                          (.. name (string.rep " " (- (+ width 2) (utf8.len name)))
-                              (nth times i "?")))
-                        cities)})))
+                :lines (map-indexed (fn [i [_ name]]
+                                      (.. name
+                                          (string.rep " "
+                                                      (- (+ width 2)
+                                                         (utf8.len name)))
+                                          (nth times i "?")))
+                                    cities)})))
 
 (fn processes []
   (let [out (hs.execute "/bin/ps -xco pid=,pcpu=,rss=,comm= -r")]
@@ -128,27 +135,30 @@ System information, a world clock and a process list, like Emacs'
                 {:text name
                  : pid
                  :annotation (string.format "%6s  %5s%%  %8s" pid cpu
-                                            (string.format "%.0f MB" (/ (tonumber rss) 1024)))
-                 :keywords pid})))
-          (str.re-seq "[^\n]+" out))))
+                                            (string.format "%.0f MB"
+                                                           (/ (tonumber rss)
+                                                              1024)))
+                 :keywords pid}))) (str.re-seq "[^\n]+" out))))
 
 (fn signal [candidate sig verb]
   (when candidate
-    (minibuffer.y-or-n-p
-     (.. verb " " candidate.text " (" candidate.pid ")?")
-     (fn []
-       (let [(_ ok) (hs.execute (.. "/bin/kill -" sig " " candidate.pid))]
-         (minibuffer.message
-          (if ok
-              (.. "Sent " sig " to " candidate.text " (" candidate.pid ")")
-              (.. "Couldn't signal " candidate.text " (" candidate.pid ")"))))))))
+    (minibuffer.y-or-n-p (.. verb " " candidate.text " (" candidate.pid ")?")
+                         (fn []
+                           (let [(_ ok) (hs.execute (.. "/bin/kill -" sig " "
+                                                        candidate.pid))]
+                             (minibuffer.message (if ok
+                                                     (.. "Sent " sig " to "
+                                                         candidate.text " ("
+                                                         candidate.pid ")")
+                                                     (.. "Couldn't signal "
+                                                         candidate.text " ("
+                                                         candidate.pid ")"))))))))
 
 (fn list-processes []
   "Pick one of your processes, sorted by CPU use. RET terminates it and s-k
   force quits it, both after confirmation."
-  (minibuffer.completing-read
-   "Process: " (processes)
-   {:on-accept #(signal $1 :TERM "Terminate")
-    :actions {:s-k #(signal $1 :KILL "Force quit")}}))
+  (minibuffer.completing-read "Process: " (processes)
+                              {:on-accept #(signal $1 :TERM :Terminate)
+                               :actions {:s-k #(signal $1 :KILL "Force quit")}}))
 
 {: info : world-clock :processes list-processes : cities}

@@ -8,23 +8,25 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 (local menu-extras (require :lib.menu-extras))
 (local system-shortcuts (require :system-shortcuts))
 
-(local blueutil
-  (find-first #(hs.fs.attributes $1)
-              [(.. "/etc/profiles/per-user/" (os.getenv :USER) "/bin/blueutil")
-               "/run/current-system/sw/bin/blueutil"
-               "/opt/homebrew/bin/blueutil"
-               "/usr/local/bin/blueutil"]))
+(local blueutil (find-first #(hs.fs.attributes $1)
+                            [(.. :/etc/profiles/per-user/ (os.getenv :USER)
+                                 :/bin/blueutil)
+                             :/run/current-system/sw/bin/blueutil
+                             :/opt/homebrew/bin/blueutil
+                             :/usr/local/bin/blueutil]))
+
 (local bluetooth-settings
-  "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
+       "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
+
 ;; "Turn Do Not Disturb On/Off" in Keyboard Shortcuts › Mission Control.
 (local do-not-disturb-hotkey 175)
 
-(fn on-off [on?] (if on? "on" "off"))
+(fn on-off [on?] (if on? :on :off))
 
 (fn system-events [script]
   "Run SCRIPT in System Events and return its result, or nil on failure."
-  (let [(ok result) (hs.osascript.applescript
-                     (.. "tell application \"System Events\"\n" script "\nend tell"))]
+  (let [(ok result) (hs.osascript.applescript (.. "tell application \"System Events\"
+" script "\nend tell"))]
     (when ok result)))
 
 (fn sh [command]
@@ -36,8 +38,7 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 ;; ==================================================
 
 (fn toggle-dark-mode []
-  (let [dark? (system-events
-               "tell appearance preferences
+  (let [dark? (system-events "tell appearance preferences
                   set dark mode to not dark mode
                   return dark mode
                 end tell")]
@@ -48,18 +49,19 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
   Run inside Hammerspoon, apps (Hammerspoon itself, sometimes Emacs) can be
   left with the screen's usable area from before the change, so that windows
   stop short of the space the menu bar freed."
-  (: (hs.task.new "/usr/bin/osascript"
+  (: (hs.task.new :/usr/bin/osascript
                   (fn [_ out]
-                    (minibuffer.message
-                     (.. label " " (on-off (= (out:match "%S+") "true")))))
-                  ["-e" (.. "tell application \"System Events\" to tell dock preferences
-                               set " property " to not " property "
-                               return " property "
-                             end tell")])
+                    (minibuffer.message (.. label " "
+                                            (on-off (= (out:match "%S+") :true)))))
+                  [:-e
+                   (.. "tell application \"System Events\" to tell dock preferences
+                               set " property " to not "
+                       property "\n                               return "
+                       property "\n                             end tell")])
      :start))
 
 (fn toggle-dock-autohide []
-  (toggle-dock-preference "autohide" "Dock hiding"))
+  (toggle-dock-preference :autohide "Dock hiding"))
 
 (fn toggle-menu-bar-autohide []
   (toggle-dock-preference "autohide menu bar" "Menu bar hiding"))
@@ -68,13 +70,14 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
   "Show or hide dotfiles in Finder, which has to relaunch to notice."
   (let [(current) (sh "defaults read com.apple.finder AppleShowAllFiles 2>/dev/null")
         show? (not (current:match "^%s*[1Yy]"))]
-    (minibuffer.y-or-n-p
-     (.. (if show? "Show" "Hide") " hidden files? Finder relaunches.")
-     (fn []
-       (sh (.. "defaults write com.apple.finder AppleShowAllFiles -bool "
-               (tostring show?)))
-       (sh "/usr/bin/killall Finder")
-       (minibuffer.message (.. "Hidden files " (if show? "shown" "hidden")))))))
+    (minibuffer.y-or-n-p (.. (if show? :Show :Hide)
+                             " hidden files? Finder relaunches.")
+                         (fn []
+                           (sh (.. "defaults write com.apple.finder AppleShowAllFiles -bool "
+                                   (tostring show?)))
+                           (sh "/usr/bin/killall Finder")
+                           (minibuffer.message (.. "Hidden files "
+                                                   (if show? :shown :hidden)))))))
 
 (fn do-not-disturb? []
   "Whether a Focus such as Do Not Disturb is on, going by its menu extra, which
@@ -97,10 +100,11 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 (fn toggle-mute []
   (if-let [device (hs.audiodevice.defaultOutputDevice)]
-    (let [muted? (not (device:muted))]
-      (device:setMuted muted?)
-      (minibuffer.message (.. (device:name) (if muted? " muted" " unmuted"))))
-    (minibuffer.message "No output device")))
+          (let [muted? (not (device:muted))]
+            (device:setMuted muted?)
+            (minibuffer.message (.. (device:name)
+                                    (if muted? " muted" " unmuted"))))
+          (minibuffer.message "No output device")))
 
 (fn wifi-device []
   (let [(ports) (sh "/usr/sbin/networksetup -listallhardwareports")]
@@ -108,16 +112,17 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 (fn toggle-wifi []
   (if-let [device (wifi-device)]
-    (let [(power) (sh (.. "/usr/sbin/networksetup -getairportpower " device))
-          on? (power:match ": On")
-          set-power (fn [state]
-                      (sh (.. "/usr/sbin/networksetup -setairportpower "
-                              device " " state))
-                      (minibuffer.message (.. "Wi-Fi " state)))]
-      (if on?
-          (minibuffer.y-or-n-p "Turn Wi-Fi off?" #(set-power :off))
-          (set-power :on)))
-    (minibuffer.message "No Wi-Fi device")))
+          (let [(power) (sh (.. "/usr/sbin/networksetup -getairportpower "
+                                device))
+                on? (power:match ": On")
+                set-power (fn [state]
+                            (sh (.. "/usr/sbin/networksetup -setairportpower "
+                                    device " " state))
+                            (minibuffer.message (.. "Wi-Fi " state)))]
+            (if on?
+                (minibuffer.y-or-n-p "Turn Wi-Fi off?" #(set-power :off))
+                (set-power :on)))
+          (minibuffer.message "No Wi-Fi device")))
 
 (fn toggle-bluetooth []
   (let [(power ok) (if blueutil (sh (.. blueutil " -p 2>&1")) (values "" false))
@@ -125,16 +130,12 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
                     (sh (.. blueutil " -p " state))
                     (minibuffer.message (.. "Bluetooth " state)))]
     (if (not blueutil) (minibuffer.message "blueutil is not installed")
-        (not ok)
-        (do
-          (minibuffer.message
-           "Hammerspoon needs Bluetooth access: Privacy & Security › Bluetooth")
-          (hs.urlevent.openURL bluetooth-settings))
+        (not ok) (do
+                  (minibuffer.message "Hammerspoon needs Bluetooth access: Privacy & Security › Bluetooth")
+                  (hs.urlevent.openURL bluetooth-settings))
         (power:match "^%s*1")
-        (minibuffer.y-or-n-p
-         "Turn Bluetooth off? Bluetooth keyboards and mice disconnect."
-         #(set-power :off))
-        (set-power :on))))
+        (minibuffer.y-or-n-p "Turn Bluetooth off? Bluetooth keyboards and mice disconnect."
+                             #(set-power :off)) (set-power :on))))
 
 {: do-not-disturb?
  : toggle-dark-mode

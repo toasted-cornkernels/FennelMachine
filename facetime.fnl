@@ -10,11 +10,11 @@ that composer rather than pressing contact tiles.
 (local {: menu-item : press-button} (require :lib.modes))
 
 (local commands
-  {:facetime.new-call {:title "New FaceTime (recipient field)"
-                       :fn (press-button "New")}
-   :facetime.mute {:title "Mute/unmute (during a call)"
-                   :fn (menu-item ["Video" "Mute"])}
-   :facetime.toggle-on-top {:title "Toggle Always on Top"
-                            :fn (menu-item ["Video" "Always on Top"])}})
+       {:facetime.new-call {:title "New FaceTime (recipient field)"
+                            :fn (press-button :New)}
+        :facetime.mute {:title "Mute/unmute (during a call)"
+                        :fn (menu-item [:Video :Mute])}
+        :facetime.toggle-on-top {:title "Toggle Always on Top"
+                                 :fn (menu-item [:Video "Always on Top"])}})
 
 {: commands}

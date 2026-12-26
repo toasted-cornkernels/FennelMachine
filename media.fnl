@@ -7,8 +7,8 @@
 (local menu-extras (require :lib.menu-extras))
 
 (fn system-key [key]
-  (doseq [down? [true false]]
-    (: (hs.eventtap.event.newSystemKeyEvent key down?) :post)))
+  (doseq [down? [true false]] (: (hs.eventtap.event.newSystemKeyEvent key down?)
+                                 :post)))
 
 (fn play-or-pause []
   "Play or pause what is playing (the play/pause media key)."
@@ -37,10 +37,11 @@
 (fn now-playing []
   "Show or hide macOS's Now Playing (art, title, controls, position), or
   Control Center when Now Playing isn't in the menu bar."
-  (if-let [item (or (menu-extras.find :com.apple.menuextra.now-playing)
-                    (menu-extras.find :com.apple.menuextra.controlcenter))]
-    (: item :performAction :AXPress)
-    (minibuffer.message "Can't find Now Playing in the menu bar")))
+  (if-let [item
+           (or (menu-extras.find :com.apple.menuextra.now-playing)
+               (menu-extras.find :com.apple.menuextra.controlcenter))]
+          (: item :performAction :AXPress)
+          (minibuffer.message "Can't find Now Playing in the menu bar")))
 
 {: play-or-pause
  : next-track

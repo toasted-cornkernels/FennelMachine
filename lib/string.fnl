@@ -37,7 +37,8 @@ Required as `str`, the module is also callable as `clojure.core/str`.
 (fn join [sep ?coll]
   "(join coll) or (join sep coll), as strings."
   (let [[sep coll] (if (= ?coll nil) ["" sep] [sep ?coll])]
-    (table.concat (icollect [_ x (ipairs (or coll []))] (tostring x)) sep)))
+    (table.concat (icollect [_ x (ipairs (or coll []))]
+                    (tostring x)) sep)))
 
 (fn escape-pattern [s]
   (pick-values 1 (string.gsub s "[%^%$%(%)%%%.%[%]%*%+%-%?]" "%%%0")))
@@ -51,10 +52,12 @@ Required as `str`, the module is also callable as `clojure.core/str`.
     (while (not done)
       (let [(i j) (string.find s pattern start)]
         (if (and i (>= j i))
-            (do (table.insert out (string.sub s start (- i 1)))
-                (set start (+ j 1)))
-            (do (table.insert out (string.sub s start))
-                (set done true)))))
+            (do
+              (table.insert out (string.sub s start (- i 1)))
+              (set start (+ j 1)))
+            (do
+              (table.insert out (string.sub s start))
+              (set done true)))))
     out))
 
 (fn split-lines [s]
@@ -73,7 +76,8 @@ Required as `str`, the module is also callable as `clojure.core/str`.
 
 (fn replace-first [s target replacement ?opts]
   (let [pattern (if (and ?opts ?opts.pattern) target (escape-pattern target))
-        repl (if (and (= (type replacement) :string) (not (and ?opts ?opts.pattern)))
+        repl (if (and (= (type replacement) :string)
+                      (not (and ?opts ?opts.pattern)))
                  (pick-values 1 (string.gsub replacement "%%" "%%%%"))
                  replacement)]
     (pick-values 1 (string.gsub s pattern repl 1))))
@@ -92,9 +96,24 @@ Required as `str`, the module is also callable as `clojure.core/str`.
 (fn re-seq [pattern s]
   (icollect [m (string.gmatch s pattern)] m))
 
-(setmetatable
- {: blank? : trim : triml : trimr : trim-newline : lower-case : upper-case
-  : capitalize : starts-with? : ends-with? : includes? : index-of : join
-  : escape-pattern : split : split-lines : replace : replace-first : reverse
-  : re-find : re-seq}
- {:__call (fn [_ ...] (core-str ...))})
+(setmetatable {: blank?
+               : trim
+               : triml
+               : trimr
+               : trim-newline
+               : lower-case
+               : upper-case
+               : capitalize
+               : starts-with?
+               : ends-with?
+               : includes?
+               : index-of
+               : join
+               : escape-pattern
+               : split
+               : split-lines
+               : replace
+               : replace-first
+               : reverse
+               : re-find
+               : re-seq} {:__call (fn [_ ...] (core-str ...))})

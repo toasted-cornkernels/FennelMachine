@@ -7,8 +7,16 @@
 ;; an app failing the probe is left out for a while, twice as long each time
 ;; it fails again, so a hung app costs a probe only now and then.
 
-(local {: atom : deref : swap! : assoc : distinct : keep : filter : mapcat
-        : reduce : assoc!} (require :lib.core))
+(local {: atom
+        : deref
+        : swap!
+        : assoc
+        : distinct
+        : keep
+        : filter
+        : mapcat
+        : reduce
+        : assoc!} (require :lib.core))
 
 (local probe-timeout 0.1)
 (local first-retry 30)
@@ -57,9 +65,9 @@
   canvases; it has no Dock icon, so it is otherwise left out."
   (let [pids (distinct (keep #$1.kCGWindowOwnerPID
                              (or (hs.window.list false) [])))
-        by-id (reduce (fn [m win] (assoc! m (or (win:id) -1) win))
-                      {}
-                      (mapcat #(windows-of $1 ?own?) pids))]
+        by-id (reduce (fn [m win]
+                        (assoc! m (or (win:id) -1) win))
+                      {} (mapcat #(windows-of $1 ?own?) pids))]
     (keep #(. by-id $1) (hs.window._orderedwinids))))
 
 {: ordered-windows : responsive?}

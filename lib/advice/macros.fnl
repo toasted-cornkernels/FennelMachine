@@ -2,8 +2,7 @@
 Macros to create advisable functions or register advice for advisable functions
 "
 
-(fn defn
-  [fn-name args docstr body1 ...]
+(fn defn [fn-name args docstr body1 ...]
   "
   Define an advisable function, typically as a module-level function.
   Can be advised with the defadvice macro or add-advice function
@@ -21,8 +20,7 @@ Macros to create advisable functions or register advice for advisable functions
             (let [adv# (require :lib.advice)]
               (adv#.make-advisable ,fn-name-str (fn ,args ,docstr ,body1 ,...))))))
 
-(fn afn
-  [fn-name args body1 ...]
+(fn afn [fn-name args body1 ...]
   "
   Define an advisable function in as a function expression. These should be used
   with caution to support when an API function is created from another parent
@@ -40,10 +38,7 @@ Macros to create advisable functions or register advice for advisable functions
     `(let [adv# (require :lib.advice)]
        (adv#.make-advisable ,fn-name-str (fn ,args ,body1 ,...)))))
 
-
-
-(fn defadvice
-  [fn-name args advice-type f-or-key docstr body1 ...]
+(fn defadvice [fn-name args advice-type f-or-key docstr body1 ...]
   "
   Define advice for an advisable function. Syntax sugar for calling
   (add-advice key-or-advisable-fn (fn [] ...))
@@ -57,17 +52,13 @@ Macros to create advisable functions or register advice for advisable functions
   "
   (assert (= (type docstr) :string) "A docstr is required for defining advice")
   (assert body1 "advisable function expected body")
-  `(local ,fn-name
-          (let [adv# (require :lib.advice)
-                target-fn# (fn ,fn-name ,args ,docstr ,body1 ,...)
-                advice-fn# (setmetatable
-                            {}
-                            {:__name ,(tostring fn-name)
-                             :__call (fn [_tbl# ...]
-                                       (target-fn# (table.unpack [...])))})]
-            (adv#.add-advice ,f-or-key ,advice-type advice-fn#)
-            advice-fn#)))
+  `(local ,fn-name (let [adv# (require :lib.advice)
+                         target-fn# (fn ,fn-name ,args ,docstr ,body1 ,...)
+                         advice-fn# (setmetatable {}
+                                                  {:__name ,(tostring fn-name)
+                                                   :__call (fn [_tbl# ...]
+                                                             (target-fn# (table.unpack [...])))})]
+                     (adv#.add-advice ,f-or-key ,advice-type advice-fn#)
+                     advice-fn#)))
 
-{: afn
- : defn
- : defadvice}
+{: afn : defn : defadvice}

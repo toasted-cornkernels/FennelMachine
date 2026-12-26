@@ -7,14 +7,32 @@ each pass short. Pure: the caller does the audio and the HTTP.
 "
 
 (require-macros :lib.clojure)
-(local {: map : filter : keep : some : every? : take : drop : subvec : reverse
-        : range : reduce : assoc : conj!} (require :lib.core))
+(local {: map
+        : filter
+        : keep
+        : some
+        : every?
+        : take
+        : drop
+        : subvec
+        : reverse
+        : range
+        : reduce
+        : assoc
+        : conj!} (require :lib.core))
+
 (local str (require :lib.string))
 
-(local min-window 4) ; trim at a committed sentence end past this many seconds
-(local max-window 8) ; trim at any committed word past this many seconds
+(local min-window 4)
+
+; trim at a committed sentence end past this many seconds
+(local max-window 8)
+
+; trim at any committed word past this many seconds
 (local quiet-window 3)
-(local min-buffer 2) ; whisper's VAD drops speech in shorter buffers ; with nothing heard, keep only the last second or so
+(local min-buffer 2)
+
+; whisper's VAD drops speech in shorter buffers ; with nothing heard, keep only the last second or so
 
 (fn new []
   "A fresh stream: nothing committed, the buffer starting at 0 s."
@@ -31,10 +49,10 @@ each pass short. Pure: the caller does the audio and the HTTP.
 
 (fn same-time [hyp i]
   "How many tokens from the Ith on start at the same instant."
-  (loop [n 1]
-    (if (and (. hyp (+ i n)) (= (. hyp (+ i n) :start) (. hyp i :start)))
-        (recur (+ n 1))
-        n)))
+  (loop [n 1] (if (and (. hyp (+ i n))
+                       (= (. hyp (+ i n) :start) (. hyp i :start)))
+                  (recur (+ n 1))
+                  n)))
 
 (fn repeat-cut [hyp i k]
   "Where to cut HYP if the K tokens from the Ith on are said over and over."
@@ -68,9 +86,9 @@ time (whisper's times are rough, so the anchor comes first)."
              (some (fn [i]
                      (let [tok (. tokens i)]
                        (when (and (= (norm tok.text) word)
-                                  (< (math.abs (- tok.end st.committed-end)) 1.5))
-                         i)))
-                   (range (length tokens) 0 -1)))]
+                                  (< (math.abs (- tok.end st.committed-end))
+                                     1.5))
+                         i))) (range (length tokens) 0 -1)))]
     (if at
         (drop at tokens)
         (filter #(> $1.start (- st.committed-end 0.1)) tokens))))
@@ -83,16 +101,16 @@ it differently, by its time (rough, so tokens repeating the committed tail
 go too)."
   (let [tokens (keep (fn [w]
                        (when (not= (norm w.word) "")
-                         {:text w.word :start (+ st.buffer-start w.start)
+                         {:text w.word
+                          :start (+ st.buffer-start w.start)
                           :end (+ st.buffer-start w.end)}))
                      words)
         inside (filter #(> $1.end (+ st.buffer-start 0.05)) st.committed)
-        same (loop [n 0]
-               (if (and (< n (length inside)) (. tokens (+ n 1))
-                        (= (norm (. tokens (+ n 1) :text))
-                           (norm (. inside (+ n 1) :text))))
-                   (recur (+ n 1))
-                   n))
+        same (loop [n 0] (if (and (< n (length inside)) (. tokens (+ n 1))
+                                  (= (norm (. tokens (+ n 1) :text))
+                                     (norm (. inside (+ n 1) :text))))
+                             (recur (+ n 1))
+                             n))
         tail (if (= same (length inside))
                  (drop same tokens)
                  (after-anchor st tokens))
@@ -114,18 +132,21 @@ a token can hold part of a Korean or Japanese character, which the server sends
 as U+FFFD, so tokens with one are merged with their neighbours and given the
 segment text's bytes instead."
   (let [text (or segment.text "")
-        bad "\239\191\189"
+        bad "�"
         close-run (fn [{: out : p : run &as state} upto]
                     (if run
-                        {:out (conj! out {:word (text:sub p (- upto 1))
-                                          :start run.start :end run.end})
+                        {:out (conj! out
+                                     {:word (text:sub p (- upto 1))
+                                      :start run.start
+                                      :end run.end})
                          :p upto}
                         state))
         step (fn [state w]
                (let [word (or w.word "")]
                  (if (word:find bad 1 true)
-                     (assoc state :run {:start (if state.run state.run.start w.start)
-                                        :end w.end})
+                     (assoc state :run
+                            {:start (if state.run state.run.start w.start)
+                             :end w.end})
                      (let [at (text:find word state.p true)
                            {: out : p : run} (if (and state.run at)
                                                  (close-run state at)
@@ -135,8 +156,7 @@ segment text's bytes instead."
                         :p (if (= at p) (+ p (length word)) p)
                         : run}))))]
     (. (close-run (reduce step {:out [] :p 1} (or segment.words []))
-                  (+ (length text) 1))
-       :out)))
+                  (+ (length text) 1)) :out)))
 
 (fn sentence-end [st]
   "The end time of the last committed token that ends a sentence, or nil."
@@ -144,19 +164,18 @@ segment text's bytes instead."
         (reverse st.committed)))
 
 (fn commit! [st tokens]
-  (doseq [tok tokens]
-    (table.insert st.committed tok)
-    (set st.committed-end (math.max st.committed-end tok.end))))
+  (doseq [tok tokens] (table.insert st.committed tok)
+         (set st.committed-end (math.max st.committed-end tok.end))))
 
 (fn agreeing [hyp prev]
   "The leading tokens of HYP that PREV has too, bar punctuation at HYP's end."
-  (let [n (loop [i 1]
-            (let [tok (. hyp i)
-                  p (. prev i)]
-              (if (and tok p (= (norm p.text) (norm tok.text))
-                       (not (and (= i (length hyp)) (punctuation? tok.text))))
-                  (recur (+ i 1))
-                  (- i 1))))]
+  (let [n (loop [i 1] (let [tok (. hyp i)
+                            p (. prev i)]
+                        (if (and tok p (= (norm p.text) (norm tok.text))
+                                 (not (and (= i (length hyp))
+                                           (punctuation? tok.text))))
+                            (recur (+ i 1))
+                            (- i 1))))]
     (take n hyp)))
 
 (fn update [st words now silent?]
@@ -176,9 +195,11 @@ period). Returns the newly committed tokens."
     (let [window (- now st.buffer-start)
           at-sentence (sentence-end st)]
       (if (and silent? (= 0 (length st.previous)) (> window quiet-window))
-          (do (set st.buffer-start (math.max st.committed-end (- now 1)))
-              (set st.previous []))
-          (and at-sentence (> window min-window) (> at-sentence st.buffer-start))
+          (do
+            (set st.buffer-start (math.max st.committed-end (- now 1)))
+            (set st.previous []))
+          (and at-sentence (> window min-window)
+               (> at-sentence st.buffer-start))
           (set st.buffer-start (math.min at-sentence (- now min-buffer)))
           (and (> window max-window) (> st.committed-end st.buffer-start))
           (set st.buffer-start (math.min st.committed-end (- now min-buffer))))
@@ -197,7 +218,8 @@ whole buffer), or the previous pass's if this one heard nothing."
   "Nothing was heard since the last pass, and nothing is pending: the buffer
 can start later, up to NOW less the shortest buffer worth transcribing."
   (when (= 0 (length st.previous))
-    (set st.buffer-start (math.max st.buffer-start st.committed-end (- now min-buffer)))))
+    (set st.buffer-start (math.max st.buffer-start st.committed-end
+                                   (- now min-buffer)))))
 
 (fn restart [st at]
   "Drop what's pending and go on from AT (seconds): after a pause, whatever was
@@ -213,7 +235,8 @@ said up to it is left out."
   "The tail of the committed text before the buffer, to keep whisper in
 context across trims. (What's committed inside the buffer stays out: whisper
 would take it as already said and skip it.)"
-  (let [t (table.concat (keep #(when (<= $1.end (+ st.buffer-start 0.05)) $1.text)
+  (let [t (table.concat (keep #(when (<= $1.end (+ st.buffer-start 0.05))
+                                 $1.text)
                               st.committed))]
     (if (> (length t) 200)
         (: (t:sub -200) :gsub "^[\128-\191]+" "")
@@ -225,9 +248,17 @@ characters (code points) off OLD's end, then INSERT."
   (let [a (icollect [_ c (utf8.codes old)] c)
         b (icollect [_ c (utf8.codes new)] c)]
     (let [i (loop [i 1]
-              (if (and (. a i) (= (. a i) (. b i))) (recur (+ i 1)) i))]
+                  (if (and (. a i) (= (. a i) (. b i))) (recur (+ i 1)) i))]
       {:delete (- (length a) (- i 1))
        :insert (str.join (map utf8.char (drop (- i 1) b)))})))
 
-{: new : segment-words : update : finish : idle : restart
- : committed-text : tentative-text : prompt : edit}
+{: new
+ : segment-words
+ : update
+ : finish
+ : idle
+ : restart
+ : committed-text
+ : tentative-text
+ : prompt
+ : edit}

@@ -27,10 +27,9 @@
   (hs.eventtap.keyStroke [] :space))
 
 (fn quick-switcher []
-  (windows.activate-app "/Applications/Slack.app")
+  (windows.activate-app :/Applications/Slack.app)
   (when-let [app (hs.application.find :Slack)]
-    (hs.eventtap.keyStroke [:cmd] :t)
-    (: app :unhide)))
+            (hs.eventtap.keyStroke [:cmd] :t) (: app :unhide)))
 
 ;; Scroll to prev/next day ==========================
 ;; ==================================================
@@ -72,17 +71,17 @@
 (fn down []
   (hs.eventtap.keyStroke nil :down))
 
-{:add-reaction     add-reaction
- :down             down
- :next-day         next-day
- :next-element     next-element
- :next-history     next-history
- :prev-day         prev-day
- :prev-element     prev-element
- :prev-history     prev-history
- :quick-switcher   quick-switcher
- :scroll-down      scroll-down
- :scroll-to-bottom scroll-to-bottom
- :scroll-up        scroll-up
- :thread           thread
- :up               up}
+{: add-reaction
+ : down
+ : next-day
+ : next-element
+ : next-history
+ : prev-day
+ : prev-element
+ : prev-history
+ : quick-switcher
+ : scroll-down
+ : scroll-to-bottom
+ : scroll-up
+ : thread
+ : up}

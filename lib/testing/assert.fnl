@@ -1,12 +1,12 @@
-
-
 (fn eq? [actual expected message]
   (assert (= actual expected) (.. message " instead got " (hs.inspect actual))))
 
 (fn not-eq? [first second message]
-  (assert (not= first second) (.. message " instead both were " (hs.inspect first))))
+  (assert (not= first second)
+          (.. message " instead both were " (hs.inspect first))))
 
 (fn ok? [actual message]
-  (assert (= (not (not actual)) true) (.. message " instead got " (hs.inspect actual))))
+  (assert (= (not (not actual)) true)
+          (.. message " instead got " (hs.inspect actual))))
 
 {: eq? : not-eq? : ok?}

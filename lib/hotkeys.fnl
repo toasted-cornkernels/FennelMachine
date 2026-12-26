@@ -4,10 +4,22 @@ A registry of hotkeys for the describe commands. `install` wraps hs.hotkey.new
 each hotkey's chord, callback and the code that bound it, and the helpers here
 render chords in Emacs notation and find where a function was defined.
 "
+
 (require-macros :lib.clojure)
 (local which-key (require :lib.which-key))
-(local {: assoc! : get : keep : filter : map : map-indexed : some : find-first
-        : drop : seq : apply : fn?} (require :lib.core))
+(local {: assoc!
+        : get
+        : keep
+        : filter
+        : map
+        : map-indexed
+        : some
+        : find-first
+        : drop
+        : seq
+        : apply
+        : fn?} (require :lib.core))
+
 (local str (require :lib.string))
 
 ;; Weak-keyed by hotkey, so records go with their hotkeys. Filled in place
@@ -16,18 +28,24 @@ render chords in Emacs notation and find where a function was defined.
 
 (local compiler (let [(ok c) (pcall require :fennel.compiler)] (when ok c)))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Chords
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(local mod-names [[:ctrl ["ctrl" "control" "⌃"]]
-                  [:alt ["alt" "option" "⌥"]]
-                  [:shift ["shift" "⇧"]]
-                  [:cmd ["cmd" "command" "⌘"]]])
+(local mod-names [[:ctrl [:ctrl :control "⌃"]]
+                  [:alt [:alt :option "⌥"]]
+                  [:shift [:shift "⇧"]]
+                  [:cmd [:cmd :command "⌘"]]])
 
-(local plain-keys {:space true :tab true :return true :escape true :delete true
-                   :left true :right true :up true :down true})
+(local plain-keys {:space true
+                   :tab true
+                   :return true
+                   :escape true
+                   :delete true
+                   :left true
+                   :right true
+                   :up true
+                   :down true})
 
 (fn normalize-mods [mods]
   "MODS in any form hs.hotkey accepts, as an ordered subset of
@@ -36,8 +54,8 @@ render chords in Emacs notation and find where a function was defined.
                             (table.concat mods " ")
                             (tostring (or mods ""))))]
     (keep (fn [[mod names]]
-            (when (some #(s:find $1 1 true) names) mod))
-          mod-names)))
+            (when (some #(s:find $1 1 true) names)
+              mod)) mod-names)))
 
 (fn key-name [key]
   (if (= (type key) :number)
@@ -60,7 +78,6 @@ render chords in Emacs notation and find where a function was defined.
     (chord (filter #(. flags $1) [:ctrl :alt :shift :cmd])
            (: event :getKeyCode))))
 
-
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Source locations and docstrings
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -68,15 +85,14 @@ render chords in Emacs notation and find where a function was defined.
 (fn lua-location [source line]
   "Map a Lua chunk SOURCE and LINE back to the Fennel file and line, if any."
   (when-let [file (and source (source:match "^@(.+)$"))]
-    (if-let [entry (?. compiler :sourcemap source line)]
-      {:file (. entry 1) :line (. entry 2)}
-      {: file : line})))
+            (if-let [entry (?. compiler :sourcemap source line)]
+                    {:file (. entry 1) :line (. entry 2)} {: file : line})))
 
 (fn fn-location [f]
   "Where function F was defined, as {:file :line}; nil for C functions."
   (when (= (type f) :function)
-    (let [info (debug.getinfo f "S")]
-      (when (not= info.what "C")
+    (let [info (debug.getinfo f :S)]
+      (when (not= info.what :C)
         (lua-location info.source info.linedefined)))))
 
 (fn dedent [s]
@@ -94,23 +110,20 @@ render chords in Emacs notation and find where a function was defined.
 (fn docstring [f]
   "The docstring of Fennel function F, dedented, or nil."
   (let [fennel (require :fennel)
-        doc (and (= (type f) :function)
-                 (fennel.metadata:get f "fnl/docstring"))]
+        doc (and (= (type f) :function) (fennel.metadata:get f :fnl/docstring))]
     (when (and doc (doc:match "%S"))
       (dedent doc))))
 
 (fn caller-location []
   "The first stack frame outside hs.hotkey and this module."
   ;; The loop is a tail call, so stack levels count as from this function.
-  (loop [level 3]
-    (when (< level 30)
-      (when-let [info (debug.getinfo level "Sl")]
-        (if (and (info.source:match "^@")
-                 (not (info.source:match "/hotkey%.lua$"))
-                 (not (info.source:match "/lib/hotkeys%.fnl$")))
-            (lua-location info.source info.currentline)
-            (recur (+ level 1)))))))
-
+  (loop [level 3] (when (< level 30)
+                    (when-let [info (debug.getinfo level :Sl)]
+                              (if (and (info.source:match "^@")
+                                       (not (info.source:match "/hotkey%.lua$"))
+                                       (not (info.source:match "/lib/hotkeys%.fnl$")))
+                                  (lua-location info.source info.currentline)
+                                  (recur (+ level 1)))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Registry
@@ -121,24 +134,25 @@ render chords in Emacs notation and find where a function was defined.
   (when (not (rawget hs.hotkey :_recorded))
     (let [original hs.hotkey.new]
       (set hs.hotkey._recorded true)
-      (set hs.hotkey.new
-           (fn [mods key message pressed released repeat]
-             (let [hk (original mods key message pressed released repeat)
-                   ;; hs.hotkey.new shifts the callbacks left when the message
-                   ;; is omitted, nil included.
-                   [p r rp] (if (or (= message nil) (fn? message))
-                                [message pressed released]
-                                [pressed released repeat])
-                   f (or p r rp)]
-               (assoc! records hk
-                       {:chord (chord mods key)
-                        :mods (normalize-mods mods)
-                        :key (key-name key)
-                        :message (when (= (type message) :string) message)
-                        :fn f
-                        :location (fn-location f)
-                        :caller (caller-location)})
-               hk))))))
+      (set hs.hotkey.new (fn [mods key message pressed released repeat]
+                           (let [hk (original mods key message pressed released
+                                              repeat)
+                                 ;; hs.hotkey.new shifts the callbacks left when the message
+                                 ;; is omitted, nil included.
+                                 [p r rp] (if (or (= message nil) (fn? message))
+                                              [message pressed released]
+                                              [pressed released repeat])
+                                 f (or p r rp)]
+                             (assoc! records hk
+                                     {:chord (chord mods key)
+                                      :mods (normalize-mods mods)
+                                      :key (key-name key)
+                                      :message (when (= (type message) :string)
+                                                 message)
+                                      :fn f
+                                      :location (fn-location f)
+                                      :caller (caller-location)})
+                             hk))))))
 
 (fn active []
   "The hotkeys currently enabled (the topmost one per chord) as records."

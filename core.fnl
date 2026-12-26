@@ -77,6 +77,7 @@ Returns nil. This function causes side-effects.
 
 (fn source-filename? [file]
   (not (string.match file ".#")))
+
 ; if starts with \".#\" then it's an emacs backup file
 
 (fn source-extension? [file]
@@ -133,9 +134,18 @@ Returns nil. This function causes side-effects.
 (local config (require :config))
 
 ;; Initialize our modules that depend on config
-(local modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
-                  :lib.modes :clipboard :buffers :spaces :launcher
-                  :pin])
+(local modules [:lib.hyper
+                :vim
+                :windows
+                :lib.bind
+                :lib.modal
+                :lib.apps
+                :lib.modes
+                :clipboard
+                :buffers
+                :spaces
+                :launcher
+                :pin])
 
 (defadvice get-config-impl
   []
@@ -146,9 +156,7 @@ Returns nil. This function causes side-effects.
 
 ;; Create a global reference so services like hs.application.watcher
 ;; do not get garbage collected.
-(global resources (into {}
-                       (map (fn [path]
-                              (let [module (require path)]
-                                [path (module.init config)]))
-                            modules)))
-
+(global resources (into {} (map (fn [path]
+                                  (let [module (require path)]
+                                    [path (module.init config)]))
+                                modules)))

@@ -1,8 +1,33 @@
 (require-macros :lib.clojure)
-(local {: map : map-indexed : filter : remove : keep : find-first : every?
-        : reduce-kv : sort-by : some : compare : concat : conj : pop
-        : take-last : last : nth : count : seq : get : get-in : merge : assoc!
-        : update : atom : deref : swap! : reset!} (require :lib.core))
+(local {: map
+        : map-indexed
+        : filter
+        : remove
+        : keep
+        : find-first
+        : every?
+        : reduce-kv
+        : sort-by
+        : some
+        : compare
+        : concat
+        : conj
+        : pop
+        : take-last
+        : last
+        : nth
+        : count
+        : seq
+        : get
+        : get-in
+        : merge
+        : assoc!
+        : update
+        : atom
+        : deref
+        : swap!
+        : reset!} (require :lib.core))
+
 (local str (require :lib.string))
 (local {: global-filter} (require :lib.utils))
 (local minibuffer (require :lib.minibuffer))
@@ -19,51 +44,50 @@
 
 (fn snapshot [wins]
   (keep (fn [w]
-          (when (w:id) {:id (w:id) :frame (w:frame)}))
-        wins))
+          (when (w:id) {:id (w:id) :frame (w:frame)})) wins))
 
 (fn same-step? [a b]
   (and a b (= (count a) (count b))
-       (every? (fn [same?] same?)
-               (map (fn [x y] (and (= x.id y.id) (= x.frame y.frame))) a b))))
+       (every? (fn [same?] same?) (map (fn [x y]
+                                         (and (= x.id y.id) (= x.frame y.frame)))
+                                       a b))))
 
 (fn push-history! [?wins]
   "Record the frames of ?WINS (the focused window by default) before a change."
   (let [step (snapshot (or ?wins [(hs.window.focusedWindow)]))]
-    (swap! history
-           (fn [{: undo}]
-             {:undo (if (and (seq step) (not (same-step? step (last undo))))
-                        (take-last history-limit (conj undo step))
-                        undo)
-              :redo []}))))
+    (swap! history (fn [{: undo}]
+                     {:undo (if (and (seq step)
+                                     (not (same-step? step (last undo))))
+                                (take-last history-limit (conj undo step))
+                                undo)
+                      :redo []}))))
 
 (fn restore-step! [from to]
   "Move the last step of the FROM history back into place, recording the frames
   it replaces in the TO history. Returns false when FROM is empty."
   (if-let [step (last (get (deref history) from))]
-    (do
-      (swap! history update from pop)
-      (let [back (keep (fn [e]
-                         (when-let [w (hs.window.get e.id)]
-                           (let [frame (w:frame)]
-                             (w:setFrame e.frame)
-                             {:id e.id : frame})))
-                       step)]
-        (swap! history update to conj back)
-        true))
-    false))
+          (do
+            (swap! history update from pop)
+            (let [back (keep (fn [e]
+                               (when-let [w (hs.window.get e.id)]
+                                         (let [frame (w:frame)]
+                                           (w:setFrame e.frame)
+                                           {:id e.id : frame})))
+                             step)]
+              (swap! history update to conj back)
+              true)) false))
 
 (fn pop-history! []
   "Undo the last window change."
   (if (restore-step! :undo :redo)
       (let [n (count (get (deref history) :undo))]
-        (minibuffer.message (.. "Undo" (if (< 0 n) (.. " (" n " more)") ""))))
+        (minibuffer.message (.. :Undo (if (< 0 n) (.. " (" n " more)") ""))))
       (minibuffer.message "Nothing to undo")))
 
 (fn unpop-history! []
   "Redo the last undone window change."
   (if (restore-step! :redo :undo)
-      (minibuffer.message "Redo")
+      (minibuffer.message :Redo)
       (minibuffer.message "Nothing to redo")))
 
 (fn remember-frames [wins]
@@ -85,13 +109,12 @@
 (fn bar-settings []
   "Whether the menu bar and the Dock hide, and the Dock's side. Asked of
   cfprefsd through defaults: the plist files lag behind."
-  (let [(out) (hs.execute
-               (.. "/usr/bin/defaults read -g _HIHideMenuBar 2>/dev/null; echo ';'; "
-                   "/usr/bin/defaults read com.apple.dock autohide 2>/dev/null; echo ';'; "
-                   "/usr/bin/defaults read com.apple.dock orientation 2>/dev/null"))
+  (let [(out) (hs.execute (.. "/usr/bin/defaults read -g _HIHideMenuBar 2>/dev/null; echo ';'; "
+                              "/usr/bin/defaults read com.apple.dock autohide 2>/dev/null; echo ';'; "
+                              "/usr/bin/defaults read com.apple.dock orientation 2>/dev/null"))
         [menu dock side] (map str.trim (str.re-seq "([^;]*);" (.. out ";")))]
-    {:menu-hidden? (= menu "1")
-     :dock-hidden? (= dock "1")
+    {:menu-hidden? (= menu :1)
+     :dock-hidden? (= dock :1)
      :dock-side (if (or (= side nil) (= side "")) :bottom side)}))
 
 (fn menu-bar-height []
@@ -99,8 +122,7 @@
            (hs.axuielement.applicationElement)
            (. :AXMenuBar)
            (. :AXFrame)
-           (. :h))
-      30))
+           (. :h)) 30))
 
 (fn usable-frame [screen]
   "SCREEN's frame minus the menu bar and the Dock where they aren't hidden.
@@ -169,9 +191,8 @@
 
 (fn apply-once [window-adjustment]
   "Apply `window-adjustment` to the focused window a single time."
-  (when-let [window (hs.window.focusedWindow)]
-    (push-history!)
-    (window:setFrame (target-frame window window-adjustment))))
+  (when-let [window (hs.window.focusedWindow)] (push-history!)
+            (window:setFrame (target-frame window window-adjustment))))
 
 ;; Do it repeatedly =================================
 ;; ==================================================
@@ -180,10 +201,7 @@
   (<= (math.abs (- a b)) 1))
 
 (fn same-frame? [a b]
-  (and (near? a.x b.x)
-       (near? a.y b.y)
-       (near? a.w b.w)
-       (near? a.h b.h)))
+  (and (near? a.x b.x) (near? a.y b.y) (near? a.w b.w) (near? a.h b.h)))
 
 (fn keep-anchors [window before target]
   "Where TARGET moves one edge of the window and leaves the opposite one
@@ -208,28 +226,26 @@
   window is neither at the target nor stuck where the previous attempt left
   it. Some apps clamp position against their old size, so one setFrame can
   land short; apps that snap to a grid stop changing and end the loop."
-  (when-let [window (hs.window.focusedWindow)]
-    (push-history!)
-    (let [before (window:frame)
-          target (target-frame window window-adjustment)]
-      (loop [previous nil
-             tries 0]
-        (when (and (< tries 5)
-                   (not (same-frame? (window:frame) target))
-                   (not (and previous (same-frame? (window:frame) previous))))
-          (let [current (window:frame)]
-            (window:setFrame target 0)
-            (recur current (+ tries 1)))))
-      (keep-anchors window before target))))
+  (when-let [window (hs.window.focusedWindow)] (push-history!)
+            (let [before (window:frame)
+                  target (target-frame window window-adjustment)]
+              (loop [previous nil tries 0]
+                    (when (and (< tries 5)
+                               (not (same-frame? (window:frame) target))
+                               (not (and previous
+                                         (same-frame? (window:frame) previous))))
+                      (let [current (window:frame)]
+                        (window:setFrame target 0)
+                        (recur current (+ tries 1)))))
+              (keep-anchors window before target))))
 
 (local window-adjusters
-  (reduce-kv (fn [adjusters name window-adjustment]
-               (-> adjusters
-                   (assoc! name #(apply-once window-adjustment))
-                   (assoc! (.. name :-repeatedly)
-                           #(repeat-apply window-adjustment))))
-             {}
-             window-adjustments))
+       (reduce-kv (fn [adjusters name window-adjustment]
+                    (-> adjusters
+                        (assoc! name #(apply-once window-adjustment))
+                        (assoc! (.. name :-repeatedly)
+                                #(repeat-apply window-adjustment))))
+                  {} window-adjustments))
 
 ;; Shared Functions =================================
 ;; ==================================================
@@ -269,9 +285,8 @@
 
 (fn activate-app [app-name]
   (hs.application.launchOrFocus app-name)
-  (when-let [app (hs.application.find app-name)]
-    (: app :activate)
-    (: app :unhide)))
+  (when-let [app (hs.application.find app-name)] (: app :activate)
+            (: app :unhide)))
 
 (fn set-mouse-cursor-at [app-title]
   (let [sf (: (: (hs.application.find app-title) :focusedWindow) :frame)
@@ -296,7 +311,7 @@
   "Focus the nearest window in the direction of ARROW (:h :j :k :l), like
   Emacs' windmove. Prefers the frontmost of the candidates."
   (let [dir {:h :West :j :South :k :North :l :East}
-        names {:h "left" :j "below" :k "above" :l "right"}
+        names {:h :left :j :below :k :above :l :right}
         win (hs.window.focusedWindow)]
     (when (not (and win (: win (.. :focusWindow (. dir arrow)) nil true true)))
       (minibuffer.message (.. "No window " (. names arrow))))))
@@ -327,8 +342,8 @@
        (filter (fn [w]
                  (and (w:isStandard) (w:isVisible)
                       (= (: (w:screen) :id) (screen:id)))))
-       (sort-by (fn [w] (let [f (w:frame)] [f.x f.y]))
-                compare-each)))
+       (sort-by (fn [w]
+                  (let [f (w:frame)] [f.x f.y])) compare-each)))
 
 (fn current-screen []
   (let [win (hs.window.focusedWindow)]
@@ -364,8 +379,10 @@
                   ;; The last row spreads its windows over the whole width.
                   in-row (if (= row (- rows 1)) (- n (* row cols)) cols)
                   width (/ sf.w in-row)]
-              (w:setFrame {:x (+ sf.x (* col width)) :y (+ sf.y (* row h))
-                           :w width :h h})))))))
+              (w:setFrame {:x (+ sf.x (* col width))
+                           :y (+ sf.y (* row h))
+                           :w width
+                           : h})))))))
 
 (fn split-with-last [side-by-side?]
   "Put the focused window and the one focused before it on the focused
@@ -374,17 +391,26 @@
                 hs.window.filter.sortByFocusedLast)
         a (hs.window.focusedWindow)
         b (when a
-            (find-first (fn [w] (and (not= (w:id) (a:id)) (w:isStandard)))
+            (find-first (fn [w]
+                          (and (not= (w:id) (a:id)) (w:isStandard)))
                         wins))]
     (if (not (and a b))
         (minibuffer.message "Need two windows to split")
         (let [sf (usable-frame (a:screen))]
           (push-history! [a b])
           (if side-by-side?
-              (do (a:setFrame {:x sf.x :y sf.y :w (/ sf.w 2) :h sf.h})
-                  (b:setFrame {:x (+ sf.x (/ sf.w 2)) :y sf.y :w (/ sf.w 2) :h sf.h}))
-              (do (a:setFrame {:x sf.x :y sf.y :w sf.w :h (/ sf.h 2)})
-                  (b:setFrame {:x sf.x :y (+ sf.y (/ sf.h 2)) :w sf.w :h (/ sf.h 2)})))
+              (do
+                (a:setFrame {:x sf.x :y sf.y :w (/ sf.w 2) :h sf.h})
+                (b:setFrame {:x (+ sf.x (/ sf.w 2))
+                             :y sf.y
+                             :w (/ sf.w 2)
+                             :h sf.h}))
+              (do
+                (a:setFrame {:x sf.x :y sf.y :w sf.w :h (/ sf.h 2)})
+                (b:setFrame {:x sf.x
+                             :y (+ sf.y (/ sf.h 2))
+                             :w sf.w
+                             :h (/ sf.h 2)})))
           (a:focus)))))
 
 (fn split-side-by-side [] (split-with-last true))
@@ -415,8 +441,7 @@
   height Takes a rectangle table Performs side-effects to move or
   resize the active window and update history.  Returns nil"
   (push-history!)
-  (when-let [win (hs.window.focusedWindow)]
-    (: win :move rct)))
+  (when-let [win (hs.window.focusedWindow)] (: win :move rct)))
 
 ;; Move to screen ==================================
 ;; ==================================================
@@ -459,15 +484,14 @@
    each screen."
   (let [ss (hs.screen.allScreens)]
     (when (< 1 (count ss))
-      (doseq [[idx display] (map-indexed (fn [i d] [(+ i 1) d])
-                                         (hs.screen.allScreens))]
-        (show-display-number idx display)))))
+      (doseq [[idx display]
+              (map-indexed (fn [i d] [(+ i 1) d]) (hs.screen.allScreens))]
+             (show-display-number idx display)))))
 
 (fn hide-display-numbers []
   "Hides big numbers at the corner of each screen that are used for
    guidance in multi-monitor setups."
-  (doseq [c (deref screen-number-canvases)]
-    (: c :delete 0.4))
+  (doseq [c (deref screen-number-canvases)] (: c :delete 0.4))
   (reset! screen-number-canvases []))
 
 (fn monitor-item [screen i]
@@ -564,5 +588,4 @@
         : show-display-numbers
         : show-grid
         : usable-frame
-        : undo}
-       window-adjusters)
+        : undo} window-adjusters)

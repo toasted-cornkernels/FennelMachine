@@ -37,10 +37,9 @@ the keys and returns an unbind function. The unbind function will be called on
 the next transition.
 "
 
-
 (require-macros :lib.clojure)
-(local {: atom : deref : reset! : swap! : assoc : dissoc : assoc! : fn? : get} (require :lib.core))
-
+(local {: atom : deref : reset! : swap! : assoc : dissoc : assoc! : fn? : get}
+       (require :lib.core))
 
 (fn update-state [fsm state]
   (reset! fsm.state state))
@@ -59,21 +58,24 @@ the next transition.
   (let [state (get-state fsm)
         {: current-state : context} state]
     (if-let [tx-fn (get-transition-function fsm current-state action)]
-      (let [transition (tx-fn state action extra)
-            new-state (if transition transition.state state)
-            effect (if transition transition.effect nil)]
-
-        (update-state fsm new-state)
-        ; Call all subscribers, skipping any an earlier one unsubscribed
-        (doseq [[sub-key sub] (deref fsm.subscribers)
-                :when (get (deref fsm.subscribers) sub-key)]
-          (sub {:prev-state state :next-state new-state : action : effect : extra}))
-        true)
-      (do
-        (when fsm.log
-          (fsm.log.df "Action :%s does not have a transition function in state :%s"
-                      action current-state))
-        false))))
+            (let [transition (tx-fn state action extra)
+                  new-state (if transition transition.state state)
+                  effect (if transition transition.effect nil)]
+              (update-state fsm new-state) ; Call all subscribers, skipping any an earlier one unsubscribed
+              (doseq [[sub-key sub]
+                      (deref fsm.subscribers)
+                      :when
+                      (get (deref fsm.subscribers) sub-key)]
+                     (sub {:prev-state state
+                           :next-state new-state
+                           : action
+                           : effect
+                           : extra}))
+              true) (do
+                                 (when fsm.log
+                                   (fsm.log.df "Action :%s does not have a transition function in state :%s"
+                                               action current-state))
+                                 false))))
 
 (fn subscribe [fsm sub]
   "
@@ -82,8 +84,7 @@ the next transition.
   the same function to subscribe more than once.
   "
   (let [sub-key (tostring sub)]
-    (swap! fsm.subscribers assoc sub-key sub)
-    ; Return the unsub func
+    (swap! fsm.subscribers assoc sub-key sub) ; Return the unsub func
     (fn []
       (swap! fsm.subscribers dissoc sub-key))))
 
@@ -108,11 +109,11 @@ the next transition.
                 (when (fn? f) (f next-state extra)))))))
 
 (fn create-machine [template]
-  (let [fsm {:state (atom {:current-state template.state.current-state :context template.state.context})
+  (let [fsm {:state (atom {:current-state template.state.current-state
+                           :context template.state.context})
              :states template.states
              :subscribers (atom {})
-             :log (if template.log (hs.logger.new template.log "info"))}]
-    ; Add methods
+             :log (if template.log (hs.logger.new template.log :info))}] ; Add methods
     (doto fsm
       (assoc! :get-state (partial get-state fsm))
       (assoc! :send (partial send fsm))
@@ -122,7 +123,4 @@ the next transition.
 ;; Exports
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-{: effect-handler
- : send
- : subscribe
- :new create-machine}
+{: effect-handler : send : subscribe :new create-machine}

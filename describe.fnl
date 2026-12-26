@@ -21,6 +21,7 @@ Emacs-style help commands, under `Cmd-SPC h`:
 
 Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 "
+
 (require-macros :lib.clojure)
 (local hotkeys (require :lib.hotkeys))
 (local help (require :lib.help))
@@ -28,10 +29,35 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (local apps (require :lib.apps))
 (local modes (require :lib.modes))
 (local {: palette} (require :lib.theme))
-(local {: map : filter : remove : keep : mapcat : map-indexed : reduce
-        : concat : conj : assoc : vec : take : drop : take-last : nth
-        : find-first : includes? : sort : sort-by : group-by : index-by
-        : distinct : seq : empty? : every? : atom : deref : reset!} (require :lib.core))
+(local {: map
+        : filter
+        : remove
+        : keep
+        : mapcat
+        : map-indexed
+        : reduce
+        : concat
+        : conj
+        : assoc
+        : vec
+        : take
+        : drop
+        : take-last
+        : nth
+        : find-first
+        : includes?
+        : sort
+        : sort-by
+        : group-by
+        : index-by
+        : distinct
+        : seq
+        : empty?
+        : every?
+        : atom
+        : deref
+        : reset!} (require :lib.core))
+
 (local str (require :lib.string))
 
 (local leader-action "lib.modal:activate-modal")
@@ -43,7 +69,6 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                     :leader "Leader menu"
                     :hotkey "Hammerspoon hotkey"
                     :system "macOS Keyboard Shortcuts"})
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Helpers
@@ -57,7 +82,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn width [s] (or (utf8.len s) (length s)))
 
-(fn pad [s w] (.. s (string.rep " " (math.max 0 (- w (width s))))))
+(fn pad [s w]
+  (.. s (string.rep " " (math.max 0 (- w (width s))))))
 
 (fn short-path [file]
   (if (str.starts-with? file home)
@@ -77,9 +103,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (str.trim (str.replace (tostring (or title "")) "^%+" "" {:pattern true})))
 
 (fn front-name []
-  (or (-?> (hs.application.frontmostApplication) (: :name))
-      "the frontmost app"))
-
+  (or (-?> (hs.application.frontmostApplication) (: :name)) "the frontmost app"))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Bindings
@@ -89,8 +113,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn resolve-action [action]
   "The function ACTION (a function or a \"module:function\" string) runs."
-  (if (= (type action) :function) action
-      (= (type action) :string)
+  (if (= (type action) :function) action (= (type action) :string)
       (let [(module-name fn-name) (action:match "^(.-):(.+)$")]
         (when module-name
           (let [(ok module) (pcall require module-name)]
@@ -101,27 +124,30 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "A name for F found by looking it up in the loaded modules, e.g.
   hs.toggleConsole or launcher:show."
   (when (= (type f) :function)
-    (or (some-kv (fn [k v] (when (= v f) (.. "hs." k))) hs)
+    (or (some-kv (fn [k v] (when (= v f) (.. :hs. k))) hs)
         (some-kv (fn [module-name module]
                    ;; Skip internal modules such as hs.libcaffeinate in favour of the public
                    ;; one (hs.caffeinate) that exports the same function.
                    (when (and (= (type module) :table)
                               (not (module-name:match "^hs%.lib"))
                               (not (module-name:match "%._")))
-                     (let [(ok found)
-                           (pcall some-kv
-                                  (fn [k v]
-                                    (when (and (= v f) (= (type k) :string))
-                                      (if (= module-name :_G) k
-                                          (module-name:match "^hs") (.. module-name "." k)
-                                          (.. module-name ":" k))))
-                                  module)]
-                       (when ok found))))
-                 package.loaded))))
+                     (let [(ok found) (pcall some-kv
+                                             (fn [k v]
+                                               (when (and (= v f)
+                                                          (= (type k) :string))
+                                                 (if (= module-name :_G) k
+                                                     (module-name:match :^hs)
+                                                     (.. module-name "." k)
+                                                     (.. module-name ":" k))))
+                                             module)]
+                       (when ok found)))) package.loaded))))
 
 (fn fn-entry [keys layer title name f ?source]
   (let [source (or (hotkeys.fn-location f) ?source)]
-    {: keys : layer : title :fn f
+    {: keys
+     : layer
+     : title
+     :fn f
      :name (or name (function-name f) (location-string source)
                "anonymous function")
      :doc (hotkeys.docstring f)
@@ -147,16 +173,15 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (fn global-entries []
   (map (fn [item]
          (action-entry (chord-of item) :global
-                       (or item.title (when (= item.action leader-action) "Leader menu"))
-                       item.action))
-       (or (. (get-config) :keys) [])))
+                       (or item.title
+                           (when (= item.action leader-action) "Leader menu"))
+                       item.action)) (or (. (get-config) :keys) [])))
 
 (fn app-entries []
   (let [app (apps.get-app)]
     (map (fn [item]
            (assoc (action-entry (chord-of item) :app item.title item.action)
-                  :app app.key))
-         (or (and app app.keys) []))))
+                  :app app.key)) (or (and app app.keys) []))))
 
 (fn leader-root []
   (let [app (apps.get-app)]
@@ -178,7 +203,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (if item.command
       (let [command (mode-command item.command)]
         (fn-entry keys :leader
-                  (str.join " › " (conj path (or (?. command :title) item.command)))
+                  (str.join " › "
+                            (conj path (or (?. command :title) item.command)))
                   item.command (?. command :fn)))
       (let [title (clean-title item.title)
             title (if (and (= title "") (= (type item.action) :string))
@@ -193,17 +219,18 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
               (let [keys (.. prefix " " (chord-of item))]
                 (if (or item.items item.menu-fn)
                     (when-let [sub (submenu-of item)]
-                      (walk sub keys (conj path (clean-title item.title))))
+                              (walk sub keys
+                                    (conj path (clean-title item.title))))
                     [(leaf-entry keys path item)])))
             (filter #(and (bound? $1) (not= $1.action :previous))
                     (or menu.items []))))
-  (concat (when-let [chord (leader-chord)]
-            (walk (leader-root) chord []))
+
+  (concat (when-let [chord (leader-chord)] (walk (leader-root) chord []))
           ;; The local leader opens the frontmost app's mode keymap.
           (let [local-chord (leader-chord local-leader-action)
                 menu (and local-chord (modes.local-leader true))]
             (when menu
-              (walk menu local-chord ["Mode"])))))
+              (walk menu local-chord [:Mode])))))
 
 (fn hotkey-entry [record]
   (fn-entry record.chord :hotkey record.message nil record.fn
@@ -217,24 +244,68 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 ;; Menu key equivalents arrive as a character, a Carbon menu glyph code or a
 ;; private-use function-key character.
-(local glyph-keys {2 :tab 4 :padenter 9 :space 10 :forwarddelete 11 :return
-                   23 :delete 27 :escape 98 :pageup 100 :left 101 :right
-                   102 :home 104 :up 105 :end 106 :down 107 :pagedown})
-(local function-chars {0xF700 :up 0xF701 :down 0xF702 :left 0xF703 :right
-                       0xF728 :forwarddelete 0xF729 :home 0xF72B :end
-                       0xF72C :pageup 0xF72D :pagedown})
-(local control-chars {"\t" :tab "\r" :return "\3" :padenter " " :space
-                      "\127" :delete "\8" :delete "\27" :escape})
-(local shifted-chars {"!" "1" "@" "2" "#" "3" "$" "4" "%" "5" "^" "6" "&" "7"
-                      "*" "8" "(" "9" ")" "0" "_" "-" "+" "=" "{" "[" "}" "]"
-                      "|" "\\" ":" ";" "\"" "'" "<" "," ">" "." "?" "/" "~" "`"})
+(local glyph-keys {2 :tab
+                   4 :padenter
+                   9 :space
+                   10 :forwarddelete
+                   11 :return
+                   23 :delete
+                   27 :escape
+                   98 :pageup
+                   100 :left
+                   101 :right
+                   102 :home
+                   104 :up
+                   105 :end
+                   106 :down
+                   107 :pagedown})
+
+(local function-chars {0xF700 :up
+                       0xF701 :down
+                       0xF702 :left
+                       0xF703 :right
+                       0xF728 :forwarddelete
+                       0xF729 :home
+                       0xF72B :end
+                       0xF72C :pageup
+                       0xF72D :pagedown})
+
+(local control-chars {"\t" :tab
+                      "\r" :return
+                      "\003" :padenter
+                      " " :space
+                      "\127" :delete
+                      "\b" :delete
+                      "\027" :escape})
+
+(local shifted-chars {:! :1
+                      "@" :2
+                      "#" :3
+                      :$ :4
+                      "%" :5
+                      :^ :6
+                      :& :7
+                      :* :8
+                      "(" :9
+                      ")" :0
+                      :_ "-"
+                      :+ "="
+                      "{" "["
+                      "}" "]"
+                      :| "\\"
+                      ":" ";"
+                      "\"" "'"
+                      :< ","
+                      :> "."
+                      :? "/"
+                      "~" "`"})
 
 (fn glyph-key [glyph]
   (when (= (type glyph) :number)
     (or (. glyph-keys glyph)
-        (if (<= 111 glyph 122) (.. "f" (- glyph 110))
-            (<= 135 glyph 137) (.. "f" (- glyph 122))
-            (<= 159 glyph 162) (.. "f" (- glyph 143))))))
+        (if (<= 111 glyph 122) (.. :f (- glyph 110))
+            (<= 135 glyph 137) (.. :f (- glyph 122))
+            (<= 159 glyph 162) (.. :f (- glyph 143))))))
 
 (fn menu-chord [item]
   "The key equivalent of menu ITEM (from getMenuItems) in Emacs notation."
@@ -244,13 +315,12 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         named (or (glyph-key item.AXMenuItemCmdGlyph)
                   (when code
                     (or (. function-chars code)
-                        (when (<= 0xF704 code 0xF71B) (.. "f" (- code 0xF703)))
+                        (when (<= 0xF704 code 0xF71B) (.. :f (- code 0xF703)))
                         (. control-chars char))))
         ;; A shifted character is its base key with shift.
         base (when (and code (not named)) (. shifted-chars char))
         key (or named base (when code (char:lower)))
-        mods (cond-> (vec item.AXMenuItemCmdModifiers)
-               base (conj :shift))]
+        mods (cond-> (vec item.AXMenuItemCmdModifiers) base (conj :shift))]
     (when key (hotkeys.chord mods key))))
 
 (fn menu-items->entries [app-name items]
@@ -264,12 +334,15 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                 (if submenu
                     (walk submenu label)
                     (when-let [keys (and label (menu-chord item))]
-                      [{: keys :layer :menu :app app-name
-                        :title (if item.AXEnabled label
-                                   (.. label " (disabled)"))
-                        :name label
-                        :enabled item.AXEnabled}]))))
+                              [{: keys
+                                :layer :menu
+                                :app app-name
+                                :title (if item.AXEnabled label
+                                           (.. label " (disabled)"))
+                                :name label
+                                :enabled item.AXEnabled}]))))
             (or items [])))
+
   (walk items nil))
 
 (fn with-menu-entries [k]
@@ -278,21 +351,23 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   echo area show what is going on first. (getMenuItems' callback form does the
   same work on the main thread and does not always call back.)"
   (if-let [app (hs.application.frontmostApplication)]
-    (hs.timer.doAfter
-     0.05
-     #(let [(ok entries) (pcall #(menu-items->entries (: app :name)
-                                                      (: app :getMenuItems)))]
-        (when (not ok)
-          (print (.. "describe: reading menus failed: " (tostring entries))))
-        (k (if ok entries []))))
-    (k [])))
+          (hs.timer.doAfter 0.05
+                            #(let [(ok entries) (pcall #(menu-items->entries (: app
+                                                                                :name)
+                                                                             (: app
+                                                                                :getMenuItems)))]
+                               (when (not ok)
+                                 (print (.. "describe: reading menus failed: "
+                                            (tostring entries))))
+                               (k (if ok entries [])))) (k [])))
 
 (fn system-entries []
   (let [system-shortcuts (require :system-shortcuts)]
     (->> (system-shortcuts.shortcuts)
          (filter #(and $1.binding $1.enabled))
          (map (fn [s]
-                (let [title (if s.category (.. s.category " › " s.name) s.name)]
+                (let [title (if s.category (.. s.category " › " s.name)
+                                s.name)]
                   {:keys s.binding :layer :system : title :name title}))))))
 
 (fn hammerspoon-entries []
@@ -300,8 +375,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (let [globals (global-entries)
         app-keys (app-entries)
         known (into {} (map #[$1.keys true] (concat globals app-keys)))]
-    {:globals globals
-     :app-keys app-keys
+    {: globals
+     : app-keys
      :hotkeys (other-hotkey-entries known)
      :leader (leader-entries)}))
 
@@ -313,14 +388,15 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn summary [entry]
   "A one-line description such as `s-SPC SPC runs launcher:show (Run)`."
-  (.. entry.keys " runs "
-      (case entry.layer
-        :menu (.. "the menu item " entry.title " in " entry.app)
-        :system (.. "the macOS shortcut " entry.title)
-        _ (.. entry.name (if (and entry.title (not= entry.title entry.name))
-                             (.. " (" entry.title ")")
-                             "")))))
-
+  (.. entry.keys " runs " (case entry.layer
+                            :menu (.. "the menu item " entry.title " in "
+                                      entry.app)
+                            :system (.. "the macOS shortcut " entry.title)
+                            _ (.. entry.name
+                                  (if (and entry.title
+                                           (not= entry.title entry.name))
+                                      (.. " (" entry.title ")")
+                                      "")))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-key
@@ -329,29 +405,29 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (local reader (atom nil))
 
 (fn stop-reading []
-  (when-let [{: tap : timer} (deref reader)]
-    (: tap :stop)
-    (: timer :stop)
-    (reset! reader nil)))
+  (when-let [{: tap : timer} (deref reader)] (: tap :stop) (: timer :stop)
+            (reset! reader nil)))
 
 (fn read-chord [prompt k]
   "Echo PROMPT and call K with the next chord typed. The chord never reaches
   Hammerspoon's hotkeys, the app or macOS. C-g or a timeout quits."
   (stop-reading)
   (minibuffer.message prompt read-seconds)
-  (let [tap (hs.eventtap.new
-             [hs.eventtap.event.types.keyDown]
-             (fn [event]
-               (let [chord (hotkeys.event-chord event)]
-                 (stop-reading)
-                 (hs.timer.doAfter 0 #(if (= chord "C-g")
-                                          (minibuffer.message "Quit")
-                                          (k chord)))
-                 true)))]
-    (reset! reader {: tap
-                    :timer (hs.timer.doAfter read-seconds
-                                             #(do (stop-reading)
-                                                  (minibuffer.message "Quit")))})
+  (let [tap (hs.eventtap.new [hs.eventtap.event.types.keyDown]
+                             (fn [event]
+                               (let [chord (hotkeys.event-chord event)]
+                                 (stop-reading)
+                                 (hs.timer.doAfter 0
+                                                   #(if (= chord :C-g)
+                                                        (minibuffer.message :Quit)
+                                                        (k chord)))
+                                 true)))]
+    (reset! reader
+            {: tap
+             :timer (hs.timer.doAfter read-seconds
+                                      #(do
+                                         (stop-reading)
+                                         (minibuffer.message :Quit)))})
     (: tap :start)))
 
 (fn field [label value]
@@ -361,22 +437,27 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "Describe ENTRY in the help viewer, or in the echo area if a line will do."
   (let [shadowed? (and ?shadowed (> (length ?shadowed) 0))]
     (if (or entry.doc entry.source shadowed?)
-        (let [lines (concat
-                     [[[entry.keys :key] [" runs " :fg] [entry.name :heading]]
-                      ""
-                      (field "Layer" (layer-name entry))]
-                     (when (and entry.title (not= entry.title entry.name))
-                       [(field "Title" entry.title)])
-                     (when entry.source
-                       [(field "Source" (location-string entry.source))])
-                     (when entry.doc
-                       (into [""] (indented-lines entry.doc)))
-                     (when shadowed?
-                       (into ["" [["Also bound to (shadowed by the above)" :heading]]]
-                             (map (fn [e]
-                                    [[(.. "  " (layer-name e) ": ") :dim]
-                                     [e.title :fg]])
-                                  ?shadowed))))]
+        (let [lines (concat [[[entry.keys :key]
+                              [" runs " :fg]
+                              [entry.name :heading]]
+                             ""
+                             (field :Layer (layer-name entry))]
+                            (when (and entry.title
+                                       (not= entry.title entry.name))
+                              [(field :Title entry.title)])
+                            (when entry.source
+                              [(field :Source (location-string entry.source))])
+                            (when entry.doc
+                              (into [""] (indented-lines entry.doc)))
+                            (when shadowed?
+                              (into [""
+                                     [["Also bound to (shadowed by the above)"
+                                       :heading]]]
+                                    (map (fn [e]
+                                           [[(.. "  " (layer-name e) ": ")
+                                             :dim]
+                                            [e.title :fg]])
+                                         ?shadowed))))]
           (minibuffer.clear)
           (help.show {:title (.. "describe-key: " entry.keys)
                       : lines
@@ -389,63 +470,64 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
       (find-first #(= $1.keys chord) entries)))
 
 (fn describe-leader [menu keys path]
-  (read-chord
-   (.. "Describe key: " keys " -")
-   (fn [chord]
-     (let [item (find-first #(and (bound? $1) (= (chord-of $1) chord))
-                            (or menu.items []))
-           keys (.. keys " " chord)]
-       (if (not item)
-           (minibuffer.message (.. keys " is undefined"))
-
-           (= item.action :previous)
-           (minibuffer.message (.. keys " goes back to the previous menu"))
-
-           (or item.items item.menu-fn)
-           (if-let [sub (submenu-of item)]
-             (describe-leader sub keys (conj path (clean-title item.title)))
-             (minibuffer.message (.. keys " (" (clean-title item.title)
-                                     ") has no keymap in " (front-name))))
-
-           (show-entry (leaf-entry keys path item)))))))
+  (read-chord (.. "Describe key: " keys " -")
+              (fn [chord]
+                (let [item (find-first #(and (bound? $1)
+                                             (= (chord-of $1) chord))
+                                       (or menu.items []))
+                      keys (.. keys " " chord)]
+                  (if (not item)
+                      (minibuffer.message (.. keys " is undefined"))
+                      (= item.action :previous)
+                      (minibuffer.message (.. keys
+                                              " goes back to the previous menu"))
+                      (or item.items item.menu-fn)
+                      (if-let [sub (submenu-of item)]
+                              (describe-leader sub keys
+                                               (conj path
+                                                     (clean-title item.title)))
+                              (minibuffer.message (.. keys " ("
+                                                      (clean-title item.title)
+                                                      ") has no keymap in "
+                                                      (front-name))))
+                      (show-entry (leaf-entry keys path item)))))))
 
 (fn describe-chord [chord]
   "Describe CHORD: Hammerspoon first, then macOS shortcuts, then the frontmost
   app's menus, which is the order they get to handle a key in."
   (if (and (hotkeys.lookup chord) (= chord (leader-chord)))
       (describe-leader (leader-root) chord [])
-
       (and (hotkeys.lookup chord) (= chord (leader-chord local-leader-action)))
       (if-let [menu (modes.local-leader true)]
-        (describe-leader menu chord ["Mode"])
-        (minibuffer.message (.. chord " opens the local leader; "
-                                (front-name) " has no mode")))
-
+              (describe-leader menu chord [:Mode])
+              (minibuffer.message (.. chord " opens the local leader; "
+                                      (front-name) " has no mode")))
       (do
         (minibuffer.message (.. "Looking up " chord "…") read-seconds)
-        (with-menu-entries
-         (fn [menus]
-           (let [record (hotkeys.lookup chord)
-                 hammerspoon (when record
-                               (or (find-keys (concat (app-entries) (global-entries))
-                                              chord)
-                                   (hotkey-entry record)))
-                 layers [hammerspoon
-                         (find-keys (system-entries) chord)
-                         (find-keys menus chord)]
-                 ;; The layers that bind CHORD; LAYERS has holes where one doesn't.
-                 [primary & shadowed] (keep #(. layers $1) [1 2 3])]
-             (if primary
-                 (show-entry primary shadowed)
-                 (minibuffer.message
-                  (.. chord " is not bound by Hammerspoon, macOS shortcuts or "
-                      (front-name) "'s menus")))))))))
+        (with-menu-entries (fn [menus]
+                             (let [record (hotkeys.lookup chord)
+                                   hammerspoon (when record
+                                                 (or (find-keys (concat (app-entries)
+                                                                        (global-entries))
+                                                                chord)
+                                                     (hotkey-entry record)))
+                                   layers [hammerspoon
+                                           (find-keys (system-entries) chord)
+                                           (find-keys menus chord)]
+                                   ;; The layers that bind CHORD; LAYERS has holes where one doesn't.
+                                   [primary & shadowed] (keep #(. layers $1)
+                                                              [1 2 3])]
+                               (if primary
+                                   (show-entry primary shadowed)
+                                   (minibuffer.message (.. chord
+                                                           " is not bound by Hammerspoon, macOS shortcuts or "
+                                                           (front-name)
+                                                           "'s menus")))))))))
 
 (fn describe-key []
   "Read a key (or a leader key sequence) and describe what it runs."
   (help.close)
   (read-chord "Describe key (C-g to quit): " describe-chord))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-bindings
@@ -455,13 +537,15 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "LINES with a section TITLE listing ENTRIES, if there are any."
   (if (empty? entries)
       lines
-      (let [key-width (math.min 26 (reduce #(math.max $1 (width $2.keys)) 0 entries))]
-        (concat lines
-                (when (seq lines) [""])
-                [[[title :heading]]]
+      (let [key-width (math.min 26
+                                (reduce #(math.max $1 (width $2.keys)) 0
+                                        entries))]
+        (concat lines (when (seq lines) [""]) [[[title :heading]]]
                 (map (fn [e]
                        (let [desc (or e.title e.name)
-                             extra (if (and e.title e.name (not= e.title e.name)) e.name nil)]
+                             extra (if (and e.title e.name
+                                            (not= e.title e.name))
+                                       e.name nil)]
                          [[(.. "  " (pad e.keys key-width) "  ") :key]
                           [desc :fg]
                           [(if extra (.. "  " extra) "") :dim]]))
@@ -479,12 +563,13 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                   (section "Leader menu" leader)
                   (section "macOS Keyboard Shortcuts" (system-entries)))]
     (minibuffer.message (.. "Reading " app-name "'s menus…") read-seconds)
-    (with-menu-entries
-     (fn [menus]
-       (let [lines (section lines (.. app-name " menu bar") menus)]
-         (minibuffer.clear)
-         (help.show {:title (.. "describe-bindings: " app-name) : lines}))))))
-
+    (with-menu-entries (fn [menus]
+                         (let [lines (section lines (.. app-name " menu bar")
+                                              menus)]
+                           (minibuffer.clear)
+                           (help.show {:title (.. "describe-bindings: "
+                                                  app-name)
+                                       : lines}))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; where-is
@@ -501,11 +586,11 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                   (if node.items
                       (walk mode node.items keys)
                       (let [command (mode-command node.command)]
-                        [(assoc (fn-entry keys :leader
-                                          (?. command :title)
+                        [(assoc (fn-entry keys :leader (?. command :title)
                                           node.command (?. command :fn))
                                 :context (.. "in " mode.title))]))))
               nodes))
+
     (->> (modes.all-modes)
          (remove #(includes? $1.bundle-ids bundle-id))
          (mapcat #(walk $1 (or $1.keymap []) chord)))))
@@ -513,8 +598,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (fn entry-id [e]
   "What tells ENTRY's command from others: menu items and macOS shortcuts
   have their own namespaces."
-  (.. (if (= e.layer :menu) "menu:" (= e.layer :system) "macos:" "")
-      e.name))
+  (.. (if (= e.layer :menu) "menu:"
+          (= e.layer :system) "macos:"
+          "") e.name))
 
 (fn where-is-candidates [menus]
   (let [{: globals : app-keys :hotkeys others : leader} (hammerspoon-entries)
@@ -524,41 +610,43 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
     (map (fn [id]
            (let [group (. groups id)
                  entry (. group 1)
-                 keys (map #(if $1.context (.. $1.keys " (" $1.context ")") $1.keys)
-                           group)]
+                 keys (map #(if $1.context (.. $1.keys " (" $1.context ")")
+                                $1.keys) group)]
              {:text entry.name
               :keywords (or entry.title "")
-              :annotation (.. (if (and entry.title (not= entry.title entry.name))
+              :annotation (.. (if (and entry.title
+                                       (not= entry.title entry.name))
                                   (.. entry.title "  ")
                                   "")
                               (case entry.layer
-                                :menu "menu  " :system "macOS  " _ "")
+                                :menu "menu  "
+                                :system "macOS  "
+                                _ "")
                               (str.join ", " keys))
               : entry
-              : keys}))
-         (distinct (map entry-id entries)))))
+              : keys})) (distinct (map entry-id entries)))))
 
 (fn where-is []
   "Read a command in the minibuffer and show the keys that run it."
   (help.close)
-  (minibuffer.completing-read
-   "Where is command: " nil
-   {:on-accept (fn [candidate input]
-                 (if candidate
-                     (minibuffer.message (.. candidate.entry.name " is on "
-                                             (str.join ", " candidate.keys))
-                                         6)
-                     (when (and input (not= input ""))
-                       (minibuffer.message (.. input " is not on any key")))))})
-  (hs.timer.doAfter
-   0.01
-   #(when (minibuffer.active?)
-      (minibuffer.set-collection (where-is-candidates []))
-      (with-menu-entries
-       (fn [menus]
-         (when (minibuffer.active?)
-           (minibuffer.set-collection (where-is-candidates menus))))))))
-
+  (minibuffer.completing-read "Where is command: " nil
+                              {:on-accept (fn [candidate input]
+                                            (if candidate
+                                                (minibuffer.message (.. candidate.entry.name
+                                                                        " is on "
+                                                                        (str.join ", "
+                                                                                  candidate.keys))
+                                                                    6)
+                                                (when (and input
+                                                           (not= input ""))
+                                                  (minibuffer.message (.. input
+                                                                          " is not on any key")))))})
+  (hs.timer.doAfter 0.01
+                    #(when (minibuffer.active?)
+                       (minibuffer.set-collection (where-is-candidates []))
+                       (with-menu-entries (fn [menus]
+                                            (when (minibuffer.active?)
+                                              (minibuffer.set-collection (where-is-candidates menus))))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-element
@@ -583,10 +671,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn format-value [value]
   (if (= (type value) :userdata)
-      (if (= (getmetatable value) (hs.getObjectMetatable "hs.axuielement"))
+      (if (= (getmetatable value) (hs.getObjectMetatable :hs.axuielement))
           (element-label value)
           (tostring value))
-
       (= (type value) :table)
       (if (and value.x value.y value.w value.h)
           (string.format "x=%d y=%d w=%d h=%d" value.x value.y value.w value.h)
@@ -595,24 +682,23 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
           (and value.w value.h)
           (string.format "w=%d h=%d" value.w value.h)
           (= (length value) 0)
-          (if (next value) (one-line (hs.inspect value {:newline " " :indent ""}) 120)
-              "[]")
+          (if (next value) (one-line (hs.inspect value
+                                                 {:newline " " :indent ""})
+                                     120) "[]")
           (.. "[" (length value) "] "
               (str.join ", " (map format-value (take 3 value)))
               (if (> (length value) 3) ", …" "")))
-
-      (= (type value) :string) (one-line (.. "\"" value "\"") 160)
+      (= (type value) :string)
+      (one-line (.. "\"" value "\"") 160)
       (tostring value)))
 
 (fn ancestor-labels [element]
   "The labels of ELEMENT's ancestors, up to 30 of them."
-  (loop [parent (attr element :AXParent)
-         depth 0
-         labels []]
-    (if (and parent (< depth 30))
-        (let [label (.. "  " (element-label parent))]
-          (recur (attr parent :AXParent) (+ depth 1) (conj labels label)))
-        labels)))
+  (loop [parent (attr element :AXParent) depth 0 labels []]
+        (if (and parent (< depth 30))
+            (let [label (.. "  " (element-label parent))]
+              (recur (attr parent :AXParent) (+ depth 1) (conj labels label)))
+            labels)))
 
 (fn element-lines [element]
   (let [ok-value (fn [ok value] (when ok value))
@@ -623,38 +709,39 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         attribute-lines (map (fn [name]
                                (let [value (attr element name)]
                                  [[(.. "  " (pad name name-width) "  ") :key]
-                                  [(if (= value nil) "nil" (format-value value))
+                                  [(if (= value nil) :nil
+                                       (format-value value))
                                    (if (= value nil) :dim :fg)]]))
                              attr-names)
         action-lines (when (and actions (> (length actions) 0))
-                       (into ["" [["Actions" :heading]]]
+                       (into ["" [[:Actions :heading]]]
                              (map (fn [action]
-                                    (let [(_ desc) (pcall #(: element :actionDescription action))]
-                                      [[(.. "  " (pad action name-width) "  ") :key]
+                                    (let [(_ desc) (pcall #(: element
+                                                              :actionDescription
+                                                              action))]
+                                      [[(.. "  " (pad action name-width) "  ")
+                                        :key]
                                        [(or desc "") :fg]]))
                                   actions)))
         param-lines (when (and params (> (length params) 0))
-                      ["" [["Parameterized attributes" :heading]]
+                      [""
+                       [["Parameterized attributes" :heading]]
                        (.. "  " (str.join ", " params))])
         ancestors (ancestor-labels element)
         app-lines (let [(ok pid) (pcall #(: element :pid))
                         app (and ok pid (hs.application.applicationForPID pid))]
                     (when app
                       [""
-                       (field "App" (.. (: app :name) " ("
-                                        (tostring (: app :bundleID)) ", pid "
-                                        pid ")"))]))]
-    (concat [[["Attributes" :heading]]]
-            attribute-lines
-            action-lines
-            param-lines
-            ["" [["Ancestors" :heading]]]
-            ancestors
-            app-lines)))
+                       (field :App (.. (: app :name) " ("
+                                       (tostring (: app :bundleID)) ", pid " pid
+                                       ")"))]))]
+    (concat [[[:Attributes :heading]]] attribute-lines action-lines param-lines
+            ["" [[:Ancestors :heading]]] ancestors app-lines)))
 
 (fn show-element [element what]
   (if element
-      (help.show {:title (.. "describe-element: " (element-label element) " (" what ")")
+      (help.show {:title (.. "describe-element: " (element-label element) " ("
+                             what ")")
                   :lines (element-lines element)})
       (minibuffer.message (.. "No accessibility element " what))))
 
@@ -669,13 +756,12 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn describe-element []
   "Describe the accessibility element that has keyboard focus."
-  (show-element (focused-element) "focused"))
+  (show-element (focused-element) :focused))
 
 (fn describe-element-at-pointer []
   "Describe the accessibility element under the mouse pointer."
   (show-element (hs.axuielement.systemElementAtPosition (hs.mouse.absolutePosition))
                 "at pointer"))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-mode
@@ -688,7 +774,6 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         (minibuffer.message (.. "No mode for " (front-name)))
         (help.show {:title (.. "describe-mode: " (front-name))
                     :lines [description]}))))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-function and apropos-command
@@ -703,7 +788,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
 (fn module-functions []
   "Functions exported by the config's own modules, named like actions."
-  (let [;; Collected in place, so a module that fails halfway keeps what it read.
+  (let [
+        ;; Collected in place, so a module that fails halfway keeps what it read.
         acc []]
     (each [module-name module (pairs package.loaded)]
       (when (and (= (type module) :table) (= (type module-name) :string)
@@ -712,17 +798,23 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                   (when (and (= (type k) :string) (= (type v) :function))
                     (let [loc (hotkeys.fn-location v)]
                       (when (and loc (own-file? loc.file))
-                        (table.insert acc {:name (.. module-name ":" k) :kind :function
-                                           :fn v :source loc
-                                           :doc (hotkeys.docstring v)}))))))))
+                        (table.insert acc
+                                      {:name (.. module-name ":" k)
+                                       :kind :function
+                                       :fn v
+                                       :source loc
+                                       :doc (hotkeys.docstring v)}))))))))
     (sort-by #(. $1 :name) acc)))
 
 (fn launcher-commands []
   (let [(ok items) (pcall #((. (require :launcher) :system-commands)))]
     (map (fn [c]
-           {:name c.text :kind :launcher :fn c.run :keywords c.keywords
-            :doc (hotkeys.docstring c.run) :source (hotkeys.fn-location c.run)})
-         (if ok items []))))
+           {:name c.text
+            :kind :launcher
+            :fn c.run
+            :keywords c.keywords
+            :doc (hotkeys.docstring c.run)
+            :source (hotkeys.fn-location c.run)}) (if ok items []))))
 
 (fn commands []
   "Bound commands, launcher commands and the config's functions, merged by name
@@ -730,29 +822,38 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (let [candidates (concat (->> (where-is-candidates [])
                                 (remove #(= $1.entry.layer :system))
                                 (map (fn [{: entry : keys}]
-                                       {:name entry.name :kind :command :fn entry.fn
-                                        :doc entry.doc :source entry.source
-                                        :title (when (not= entry.title entry.name) entry.title)
+                                       {:name entry.name
+                                        :kind :command
+                                        :fn entry.fn
+                                        :doc entry.doc
+                                        :source entry.source
+                                        :title (when (not= entry.title
+                                                           entry.name)
+                                                 entry.title)
                                         :keys (vec keys)})))
-                           (launcher-commands)
-                           (module-functions))
+                           (launcher-commands) (module-functions))
         ;; Built in place: a command merged into KNOWN updates the one entry
         ;; that BY-NAME, BY-FN and ORDER all hold.
         by-name {}
         by-fn {}
         order []]
     (doseq [c candidates]
-      (if-let [known (or (. by-name c.name) (and c.fn (. by-fn c.fn)))]
-        (do (doseq [k (or c.keys [])
-                    :when (not (includes? known.keys k))]
-              (table.insert known.keys k))
-            (doseq [prop [:fn :doc :source :title :keywords]
-                    :when (= nil (. known prop))]
-              (tset known prop (. c prop))))
-        (let [c (assoc c :keys (or c.keys []))]
-          (tset by-name c.name c)
-          (when c.fn (tset by-fn c.fn c))
-          (table.insert order c))))
+           (if-let [known (or (. by-name c.name) (and c.fn (. by-fn c.fn)))]
+                   (do
+                     (doseq [k
+                             (or c.keys [])
+                             :when
+                             (not (includes? known.keys k))]
+                            (table.insert known.keys k))
+                     (doseq [prop
+                             [:fn :doc :source :title :keywords]
+                             :when
+                             (= nil (. known prop))]
+                            (tset known prop (. c prop))))
+                   (let [c (assoc c :keys (or c.keys []))]
+                     (tset by-name c.name c)
+                     (when c.fn (tset by-fn c.fn c))
+                     (table.insert order c))))
     order))
 
 (local api-cache (atom nil))
@@ -765,7 +866,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         api-type (if module? :Module (or api-type :Item))
         name (if (= api-type :Method) (path:gsub "%.([^%.]+)$" ":%1") path)
         body (if module? text (or (text:match "^[^\n]*\n%s*\n(.*)$") ""))]
-    {: name :kind :api : api-type
+    {: name
+     :kind :api
+     : api-type
      :module (or (path:match "^(.+)%.[^%.]+$") path)
      :signature (when (not module?) signature)
      :desc (first-line (body:match "^%s*(.-)%s*$"))
@@ -779,18 +882,26 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
           ;; Collected in place, so a walk that fails halfway keeps what it read.
           items []]
       (fn walk [path node]
-        (doseq [name (or (tree._children path) [])
-                :let [full (.. path "." name)
-                      child (. node name)
-                      kids (tree._children full)]
-                :when child]
-          (if (and kids (> (length kids) 0))
-              (do (table.insert items (api-item full child true))
-                  (walk full child))
-              (table.insert items (api-item full child false)))))
+        (doseq [name
+                (or (tree._children path) [])
+                :let
+                [full
+                 (.. path "." name)
+                 child
+                 (. node name)
+                 kids
+                 (tree._children full)]
+                :when
+                child]
+               (if (and kids (> (length kids) 0))
+                   (do
+                     (table.insert items (api-item full child true))
+                     (walk full child))
+                   (table.insert items (api-item full child false)))))
+
       (doseq [root [:hs :spoon]]
-        (let [(ok node) (pcall #(. hs.doc root))]
-          (when (and ok node) (pcall walk root node))))
+             (let [(ok node) (pcall #(. hs.doc root))]
+               (when (and ok node) (pcall walk root node))))
       (reset! api-cache (sort-by #(. $1 :name) items))))
   (deref api-cache))
 
@@ -799,9 +910,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (when (not= item.api-type :Method)
     (let [value (reduce (fn [value part]
                           (if (= (type value) :table)
-                              (let [(ok v) (pcall #(. value part))] (when ok v))
-                              value))
-                        _G
+                              (let [(ok v) (pcall #(. value part))]
+                                (when ok v))
+                              value)) _G
                         (str.re-seq "[^%.]+" item.name))]
       (when (= (type value) :function) value))))
 
@@ -821,37 +932,38 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
     (concat [[[c.name :heading] [(.. " is " (kind-phrase c) ".") :fg]] ""]
             (when c.signature
               [[[(.. "  " c.signature) :key]] ""])
-            (when c.title [(field "Title" c.title)])
-            [(field "Keys" (if (and keys (> (length keys) 0))
-                               (str.join ", " keys)
-                               "not on any key"))]
+            (when c.title [(field :Title c.title)])
+            [(field :Keys (if (and keys (> (length keys) 0))
+                              (str.join ", " keys)
+                              "not on any key"))]
             (when c.source
-              [(field "Source" (location-string c.source))])
-            [""]
+              [(field :Source (location-string c.source))]) [""]
             (if doc
                 (indented-lines doc)
                 [[["  Not documented." :dim]]]))))
 
 (fn show-function [c all]
   (let [bound (when (= c.kind :api)
-                (when-let [f (api-function c)]
-                  (find-first #(= $1.fn f) all)))
+                (when-let [f (api-function c)] (find-first #(= $1.fn f) all)))
         ;; A command that is a named function, e.g. Lock Screen runs
         ;; hs.caffeinate.lockScreen: describe that too.
         runs (when (and c.fn (not= c.kind :api))
                (let [name (function-name c.fn)]
                  (when (and name (not= name c.name)) name)))
-        api (when runs (find-first #(= $1.name runs) (hs-api)))
-        lines (describe-function-lines
-               (if api
-                   (setmetatable {:signature (or c.signature api.signature)
-                                  :doc (or c.doc api.doc)}
-                                 {:__index c})
-                   c)
-               bound)]
+        api (when runs
+              (find-first #(= $1.name runs) (hs-api)))
+        lines (describe-function-lines (if api
+                                           (setmetatable {:signature (or c.signature
+                                                                         api.signature)
+                                                          :doc (or c.doc
+                                                                   api.doc)}
+                                                         {:__index c})
+                                           c)
+                                       bound)]
     (help.show {:title (.. "describe-function: " c.name)
                 :lines (if runs
-                           (concat (take 2 lines) [(field "Runs" runs)] (drop 2 lines))
+                           (concat (take 2 lines) [(field :Runs runs)]
+                                   (drop 2 lines))
                            lines)
                 :source c.source})))
 
@@ -859,55 +971,66 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (if (> (length (or c.keys [])) 0)
       (str.join ", " c.keys)
       (one-line (or (first-line c.doc) c.desc c.title
-                    (case c.kind :launcher "launcher command" _ c.kind))
-                70)))
+                    (case c.kind
+                      :launcher "launcher command"
+                      _ c.kind)) 70)))
 
 (fn describe-function []
   "Read a command, function or Hammerspoon API name and describe it."
   (help.close)
   (let [all (commands)]
-    (minibuffer.completing-read
-     "Describe function: " nil
-     {:on-accept (fn [candidate input]
-                   (if candidate
-                       (show-function candidate.command all)
-                       (when (and input (not= input ""))
-                         (minibuffer.message (.. "No function named " input)))))})
-    (hs.timer.doAfter
-     0.01
-     #(when (minibuffer.active?)
-        (let [own (map (fn [c]
-                         {:text c.name
-                          :keywords (.. (or c.title "") " " (or c.keywords ""))
-                          :annotation (function-annotation c)
-                          :command c})
-                       all)
-              by-name (index-by #(. $1 :name) all)
-              api (hs-api)]
-          ;; A bound API function, e.g. hs.toggleConsole: one entry with both
-          ;; its keys and its reference documentation, so the command itself
-          ;; (which show-function gets) takes the API's signature and doc.
-          (doseq [c api
-                  :let [command (. by-name c.name)]
-                  :when command]
-            (set command.signature c.signature)
-            (when (not command.doc) (set command.doc c.doc)))
-          (minibuffer.set-collection
-           (concat own
-                   (keep (fn [c]
-                           (when (not (. by-name c.name))
-                             {:text c.name
-                              :annotation (.. c.api-type "  "
-                                              (one-line (or c.desc "") 60))
-                              :command c}))
-                         api))))))))
+    (minibuffer.completing-read "Describe function: " nil
+                                {:on-accept (fn [candidate input]
+                                              (if candidate
+                                                  (show-function candidate.command
+                                                                 all)
+                                                  (when (and input
+                                                             (not= input ""))
+                                                    (minibuffer.message (.. "No function named "
+                                                                            input)))))})
+    (hs.timer.doAfter 0.01
+                      #(when (minibuffer.active?)
+                         (let [own (map (fn [c]
+                                          {:text c.name
+                                           :keywords (.. (or c.title "") " "
+                                                         (or c.keywords ""))
+                                           :annotation (function-annotation c)
+                                           :command c})
+                                        all)
+                               by-name (index-by #(. $1 :name) all)
+                               api (hs-api)]
+                           ;; A bound API function, e.g. hs.toggleConsole: one entry with both
+                           ;; its keys and its reference documentation, so the command itself
+                           ;; (which show-function gets) takes the API's signature and doc.
+                           (doseq [c
+                                   api
+                                   :let
+                                   [command (. by-name c.name)]
+                                   :when
+                                   command]
+                                  (set command.signature c.signature)
+                                  (when (not command.doc)
+                                    (set command.doc c.doc)))
+                           (minibuffer.set-collection (concat own
+                                                              (keep (fn [c]
+                                                                      (when (not (. by-name
+                                                                                    c.name))
+                                                                        {:text c.name
+                                                                         :annotation (.. c.api-type
+                                                                                         "  "
+                                                                                         (one-line (or c.desc
+                                                                                                       "")
+                                                                                                   60))
+                                                                         :command c}))
+                                                                    api))))))))
 
 (fn apropos-matches [words]
   (filter (fn [c]
-            (let [haystack (str.lower-case
-                            (table.concat [c.name (or c.title "") (or c.doc "")
-                                           (or c.keywords "")]
-                                          " "))]
+            (let [haystack (str.lower-case (table.concat [c.name
+                                                          (or c.title "")
+                                                          (or c.doc "")
+                                                          (or c.keywords "")]
+                                                         " "))]
               (every? #(not= nil (haystack:find $1 1 true)) words)))
           (commands)))
 
@@ -916,15 +1039,18 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         matches (sort-by #(. $1 :name) (apropos-matches words))]
     (if (empty? matches)
         (minibuffer.message (.. "No command matches “" input "”"))
-        (help.show {:title (.. "apropos-command: " input " (" (length matches) ")")
+        (help.show {:title (.. "apropos-command: " input " (" (length matches)
+                               ")")
                     :lines (mapcat (fn [c]
                                      [[[c.name :heading]
                                        [(if (> (length c.keys) 0)
                                             (.. "  " (str.join ", " c.keys))
                                             "")
                                         :key]]
-                                      [[(.. "  " (or (first-line c.doc) c.title
-                                                     (.. (kind-phrase c) ", not documented")))
+                                      [[(.. "  "
+                                            (or (first-line c.doc) c.title
+                                                (.. (kind-phrase c)
+                                                    ", not documented")))
                                         (if (or c.doc c.title) :fg :dim)]]])
                                    matches)}))))
 
@@ -932,13 +1058,11 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "Read words and list the commands whose name, title or documentation
   contains all of them."
   (help.close)
-  (minibuffer.completing-read
-   "Apropos command (words): " []
-   {:on-accept (fn [_ input]
-                 (if (and input (input:find "%S"))
-                     (apropos input)
-                     (minibuffer.message "Quit")))}))
-
+  (minibuffer.completing-read "Apropos command (words): " []
+                              {:on-accept (fn [_ input]
+                                            (if (and input (input:find "%S"))
+                                                (apropos input)
+                                                (minibuffer.message :Quit)))}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; view-echo-area-messages
@@ -951,35 +1075,36 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 (local max-messages 500)
 
 (fn error-line? [text]
-  (or (text:find "ERROR") (text:find "[Ee]rror:") (text:find "stack traceback")))
+  (or (text:find :ERROR) (text:find "[Ee]rror:") (text:find "stack traceback")))
 
 (fn console-message [time rest]
   "The echo area message or error that a console line logged at TIME with
   text REST starts, without its timestamp; nil for other lines."
-  (if-let [message (rest:match "^message: (.*)$")]
-    {: time :text message}
-    (when (error-line? rest)
-      {: time
-       :text (-> rest
-                 (: :gsub "^%s*%d+:%d+:%d+%s+" "")
-                 (: :match "^%s*(.-)$"))
-       :error? true})))
+  (if-let [message (rest:match "^message: (.*)$")] {: time :text message}
+          (when (error-line? rest)
+            {: time
+             :text (-> rest
+                       (: :gsub "^%s*%d+:%d+:%d+%s+" "")
+                       (: :match "^%s*(.-)$"))
+             :error? true})))
 
 (fn messages []
   "{:time :text :error?} for the messages and errors in the console."
-  (let [{: acc}
-        (reduce (fn [{: acc : last &as state} line]
-                  (let [(time rest) (line:match "^%d+%-%d+%-%d+ (%d+:%d+:%d+): (.*)$")]
-                    (if time
-                        (let [message (console-message time rest)]
-                          (when message (table.insert acc message))
-                          {: acc :last message})
-                        ;; A line that continues the last message.
-                        (do (when (and last (line:find "%S"))
-                              (table.insert acc {:time "" :text line :error? last.error?}))
-                            state))))
-                {:acc []}
-                (str.split (or (hs.console.getConsole) "") "\n"))]
+  (let [{: acc} (reduce (fn [{: acc : last &as state} line]
+                          (let [(time rest) (line:match "^%d+%-%d+%-%d+ (%d+:%d+:%d+): (.*)$")]
+                            (if time
+                                (let [message (console-message time rest)]
+                                  (when message (table.insert acc message))
+                                  {: acc :last message})
+                                ;; A line that continues the last message.
+                                (do
+                                  (when (and last (line:find "%S"))
+                                    (table.insert acc
+                                                  {:time ""
+                                                   :text line
+                                                   :error? last.error?}))
+                                  state)))) {:acc []}
+                        (str.split (or (hs.console.getConsole) "") "\n"))]
     (take-last max-messages acc)))
 
 (fn view-echo-area-messages []
@@ -992,10 +1117,10 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
           (help.show {:title (.. "*Messages* (" (length all) ")")
                       :at-end true
                       :lines (map (fn [m]
-                                    [[(pad m.time 8) :dim] ["  " :fg]
+                                    [[(pad m.time 8) :dim]
+                                     ["  " :fg]
                                      [m.text (if m.error? palette.error :fg)]])
                                   all)})))))
-
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-char
@@ -1007,8 +1132,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "The byte index in S of the character UNITS UTF-16 code units in."
   ;; utf8.codes fails at the first invalid byte, so this stops as soon as it
   ;; gets there rather than reading the whole string.
-  (let [(ok _ index) (pcall #(accumulate [(seen index) (values 0 nil)
-                                          i c (utf8.codes s)
+  (let [(ok _ index) (pcall #(accumulate [(seen index) (values 0 nil) i c (utf8.codes s)
                                           &until index]
                                (if (>= seen units)
                                    (values seen i)
@@ -1024,12 +1148,14 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         (values selected :selection)
         (let [range (and element (attr element :AXSelectedTextRange))
               value (and element (attr element :AXValue))
-              location (and (= (type range) :table) (or range.location range.loc))
+              location (and (= (type range) :table)
+                            (or range.location range.loc))
               i (and location (= (type value) :string)
                      (utf16-offset->index value location))]
           (when i
-            (values (value:sub i (- (or (utf8.offset value 2 i) (+ (length value) 1)) 1))
-                    :point))))))
+            (values (value:sub i (- (or (utf8.offset value 2 i)
+                                        (+ (length value) 1))
+                                    1)) :point))))))
 
 (fn unicode-names [codepoints]
   "Unicode names of CODEPOINTS, from ICU's Any-Name transform."
@@ -1054,8 +1180,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   {:char (shown-char cp)
    :code (string.format "U+%04X" cp)
    :name (or name "?")
-   :utf8 (str.join " " (map #(string.format "%02X" $1)
-                            [(string.byte (utf8.char cp) 1 -1)]))
+   :utf8 (str.join " "
+                   (map #(string.format "%02X" $1)
+                        [(string.byte (utf8.char cp) 1 -1)]))
    :decimal cp})
 
 (fn describe-char []
@@ -1064,43 +1191,43 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   (let [(text where) (text-at-point)]
     (if (not text)
         (minibuffer.message (.. "No text at point in " (front-name)))
-        (let [codepoints (let [(ok cps) (pcall #(icollect [_ c (utf8.codes text)] c))]
+        (let [codepoints (let [(ok cps) (pcall #(icollect [_ c (utf8.codes text)]
+                                                  c))]
                            (if ok cps []))
               shown (take max-chars codepoints)
               names (unicode-names shown)
               infos (map-indexed (fn [i cp] (char-info cp (nth names i))) shown)]
           (if (empty? infos)
               (minibuffer.message "Not valid UTF-8")
-
               (and (= (length infos) 1) (= where :point))
               (let [c (. infos 1)]
-                (minibuffer.message
-                 (.. "Char: " c.char "  " c.code "  " c.name "  (" c.decimal
-                     ", UTF-8 " c.utf8 ")")
-                 8))
-
+                (minibuffer.message (.. "Char: " c.char "  " c.code "  " c.name
+                                        "  (" c.decimal ", UTF-8 " c.utf8 ")")
+                                    8))
               (help.show {:title (.. "describe-char: "
-                                     (if (= where :selection) "selection" "point"))
-                          :lines (concat
-                                  [(.. (length codepoints) " characters, " (length text)
-                                       " bytes in UTF-8"
-                                       (if (> (length codepoints) max-chars)
-                                           (.. "; the first " max-chars " are shown")
-                                           ""))
-                                   ""]
-                                  (map (fn [c]
-                                         [[(pad (.. "  " c.char) 6) :fg]
-                                          [(pad c.code 10) :key]
-                                          [(pad c.name 44) :fg]
-                                          [c.utf8 :dim]])
-                                       infos))}))))))
-
+                                     (if (= where :selection) :selection
+                                         :point))
+                          :lines (concat [(.. (length codepoints)
+                                              " characters, " (length text)
+                                              " bytes in UTF-8"
+                                              (if (> (length codepoints)
+                                                     max-chars)
+                                                  (.. "; the first " max-chars
+                                                      " are shown")
+                                                  ""))
+                                          ""]
+                                         (map (fn [c]
+                                                [[(pad (.. "  " c.char) 6) :fg]
+                                                 [(pad c.code 10) :key]
+                                                 [(pad c.name 44) :fg]
+                                                 [c.utf8 :dim]])
+                                              infos))}))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; describe-app and describe-window
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn yes-no [x] (if x "yes" "no"))
+(fn yes-no [x] (if x :yes :no))
 
 (fn window-flags [win]
   (let [flags (keep (fn [[f label]]
@@ -1108,7 +1235,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                         (if (= f :isStandard)
                             (when (and ok (not v)) "not standard")
                             (when (and ok v) label))))
-                    [[:isMinimized "minimized"]
+                    [[:isMinimized :minimized]
                      [:isFullScreen "full screen"]
                      [:isStandard nil]])]
     (if (seq flags) (.. "  (" (str.join ", " flags) ")") "")))
@@ -1122,46 +1249,54 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
               path (: app :path)
               bundle-id (: app :bundleID)
               info (or (and path (hs.application.infoForBundlePath path)) {})
-              mode (find-first #(includes? $1.bundle-ids bundle-id) (modes.all-modes))
+              mode (find-first #(includes? $1.bundle-ids bundle-id)
+                               (modes.all-modes))
               windows (or (: app :allWindows) [])
               focused (: app :focusedWindow)
-              lines (concat
-                     [[[name :heading]
-                       [(.. "  " (or info.CFBundleShortVersionString "")
-                            (if info.CFBundleVersion (.. " (" info.CFBundleVersion ")") ""))
-                        :dim]]
-                      ""
-                      (field "Bundle ID" (tostring bundle-id))
-                      (field "Path" (if path (short-path path) "?"))
-                      (field "PID" (: app :pid))
-                      (field "Kind" (case (: app :kind)
+              lines (concat [[[name :heading]
+                              [(.. "  " (or info.CFBundleShortVersionString "")
+                                   (if info.CFBundleVersion
+                                       (.. " (" info.CFBundleVersion ")") ""))
+                               :dim]]
+                             ""
+                             (field "Bundle ID" (tostring bundle-id))
+                             (field :Path (if path (short-path path) "?"))
+                             (field :PID (: app :pid))
+                             (field :Kind
+                                    (case (: app :kind)
                                       1 "regular (in the Dock)"
                                       0 "accessory (no Dock icon)"
-                                      _ "background"))
-                      (field "Hidden" (yes-no (: app :isHidden)))
-                      (field "Mode" (if mode
-                                        (.. mode.title "  (" (leader-chord) " m)")
-                                        "none"))
-                      (field "App keys" (.. (length (app-entries)) " Hammerspoon keys"))
-                      ""
-                      [[(.. "Windows (" (length windows) ")") :heading]]]
-                     (map (fn [win]
-                            [[(if (= win focused) "* " "  ") :key]
-                             [(let [t (: win :title)]
-                                (if (and t (not= t "")) t "(untitled)"))
-                              :fg]
-                             [(window-flags win) :dim]])
-                          windows))]
+                                      _ :background))
+                             (field :Hidden (yes-no (: app :isHidden)))
+                             (field :Mode
+                                    (if mode
+                                        (.. mode.title "  (" (leader-chord)
+                                            " m)")
+                                        :none))
+                             (field "App keys"
+                                    (.. (length (app-entries))
+                                        " Hammerspoon keys"))
+                             ""
+                             [[(.. "Windows (" (length windows) ")") :heading]]]
+                            (map (fn [win]
+                                   [[(if (= win focused) "* " "  ") :key]
+                                    [(let [t (: win :title)]
+                                       (if (and t (not= t "")) t "(untitled)"))
+                                     :fg]
+                                    [(window-flags win) :dim]])
+                                 windows))]
           (minibuffer.message (.. "Reading " name "'s menus…") read-seconds)
-          (with-menu-entries
-           (fn [menus]
-             (let [lines (concat lines
-                                 [""
-                                  (field "Menu keys"
-                                         (.. (length menus) " (" (leader-chord)
-                                             " h b lists them)"))])]
-               (minibuffer.clear)
-               (help.show {:title (.. "describe-app: " name) : lines}))))))))
+          (with-menu-entries (fn [menus]
+                               (let [lines (concat lines
+                                                   [""
+                                                    (field "Menu keys"
+                                                           (.. (length menus)
+                                                               " ("
+                                                               (leader-chord)
+                                                               " h b lists them)"))])]
+                                 (minibuffer.clear)
+                                 (help.show {:title (.. "describe-app: " name)
+                                             : lines}))))))))
 
 (fn describe-window []
   "Describe the focused window: its frame, screen, Space and state."
@@ -1174,45 +1309,61 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
               (spaces-ok spaces) (pcall #(hs.spaces.windowSpaces win))
               (screen-spaces-ok screen-spaces) (pcall #(hs.spaces.spacesForScreen screen))
               space-text (if (and spaces-ok spaces (> (length spaces) 0))
-                             (str.join
-                              ", "
-                              (map (fn [id]
-                                     (let [index (and screen-spaces-ok screen-spaces
-                                                      (hs.fnutils.indexOf screen-spaces id))]
-                                       (if index
-                                           (.. "Desktop " index " of " (length screen-spaces)
-                                               " (id " id ")")
-                                           (.. "id " id))))
-                                   spaces))
+                             (str.join ", "
+                                       (map (fn [id]
+                                              (let [index (and screen-spaces-ok
+                                                               screen-spaces
+                                                               (hs.fnutils.indexOf screen-spaces
+                                                                                   id))]
+                                                (if index
+                                                    (.. "Desktop " index " of "
+                                                        (length screen-spaces)
+                                                        " (id " id ")")
+                                                    (.. "id " id))))
+                                            spaces))
                              "?")
               title (: win :title)
               element (hs.axuielement.windowElement win)
               (tabs-ok tabs) (pcall #(: win :tabCount))
               document (when element (attr element :AXDocument))]
-          (help.show {:title (.. "describe-window: " (one-line (or title "") 60))
-                      :lines (concat
-                              [[[(if (and title (not= title "")) title "(untitled)") :heading]]
-                               ""
-                               (field "App" (if app (.. (: app :name) " ("
-                                                       (tostring (: app :bundleID)) ")")
-                                                "?"))
-                               (field "ID" (tostring (: win :id)))
-                               (field "Role" (.. (tostring (: win :role)) " / "
+          (help.show {:title (.. "describe-window: "
+                                 (one-line (or title "") 60))
+                      :lines (concat [[[(if (and title (not= title "")) title
+                                            "(untitled)")
+                                        :heading]]
+                                      ""
+                                      (field :App
+                                             (if app
+                                                 (.. (: app :name) " ("
+                                                     (tostring (: app :bundleID))
+                                                     ")")
+                                                 "?"))
+                                      (field :ID (tostring (: win :id)))
+                                      (field :Role
+                                             (.. (tostring (: win :role)) " / "
                                                  (tostring (: win :subrole))))
-                               (field "Frame" (format-value frame))
-                               (field "Screen" (if screen
-                                                   (.. (: screen :name) " ("
-                                                       (format-value (: screen :frame)) ")")
-                                                   "?"))
-                               (field "Space" space-text)
-                               (field "Standard" (yes-no (: win :isStandard)))
-                               (field "Visible" (yes-no (: win :isVisible)))
-                               (field "Minimized" (yes-no (: win :isMinimized)))
-                               (field "Full screen" (yes-no (: win :isFullScreen)))]
-                              (when (and tabs-ok tabs (> tabs 0))
-                                [(field "Tabs" tabs)])
-                              (when (and (= (type document) :string) (not= document ""))
-                                [(field "Document" (one-line document 90))]))})))))
+                                      (field :Frame (format-value frame))
+                                      (field :Screen
+                                             (if screen
+                                                 (.. (: screen :name) " ("
+                                                     (format-value (: screen
+                                                                      :frame))
+                                                     ")")
+                                                 "?"))
+                                      (field :Space space-text)
+                                      (field :Standard
+                                             (yes-no (: win :isStandard)))
+                                      (field :Visible
+                                             (yes-no (: win :isVisible)))
+                                      (field :Minimized
+                                             (yes-no (: win :isMinimized)))
+                                      (field "Full screen"
+                                             (yes-no (: win :isFullScreen)))]
+                                     (when (and tabs-ok tabs (> tabs 0))
+                                       [(field :Tabs tabs)])
+                                     (when (and (= (type document) :string)
+                                                (not= document ""))
+                                       [(field :Document (one-line document 90))]))})))))
 
 {: describe-key
  : describe-bindings

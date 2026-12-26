@@ -1,9 +1,10 @@
 "ChatGPT desktop app helpers for keyboard-only use"
 
-(local {: some : reverse : atom : deref : reset! : swap! : inc} (require :lib.core))
+(local {: some : reverse : atom : deref : reset! : swap! : inc}
+       (require :lib.core))
 (local {: menu-item} (require :lib.modes))
 
-(local log (hs.logger.new "chatgpt.fnl" "info"))
+(local log (hs.logger.new :chatgpt.fnl :info))
 
 (local composer-description "Ask ChatGPT")
 (local max-visited 5000)
@@ -44,11 +45,11 @@
       (if (> (deref visited) max-visited) nil
           (composer? element window-frame) element
           (some search (reverse (or (attr element :AXChildren) [])))))
+
     (search (hs.axuielement.windowElement window))))
 
 (fn focused? [app element]
-  (= (attr (hs.axuielement.applicationElement app) :AXFocusedUIElement)
-     element))
+  (= (attr (hs.axuielement.applicationElement app) :AXFocusedUIElement) element))
 
 ;; Focus composer ===================================
 ;; ==================================================
@@ -73,8 +74,9 @@
       (reset! limit (if wake-seconds
                         (math.ceil (/ wake-seconds retry-interval))
                         wake-attempts))
-      (pcall #(: (hs.axuielement.applicationElement app)
-                 :setAttributeValue :AXEnhancedUserInterface true)))
+      (pcall #(: (hs.axuielement.applicationElement app) :setAttributeValue
+                 :AXEnhancedUserInterface true)))
+
     (fn attempt [n]
       (when (: app :isFrontmost)
         (let [window (: app :focusedWindow)
@@ -91,18 +93,19 @@
                     (= (deref limit) max-attempts)
                     (wake-tree))
                 (hs.timer.doAfter retry-interval #(attempt (+ n 1))))))))
+
     (when (and app (= (: app :name) :ChatGPT))
       (attempt 1))))
 
 (local commands
-  {:chatgpt.focus-input {:title "Focus message input"
-                         :fn #(focus-composer)}
-   :chatgpt.new-chat {:title "New chat"
-                      :fn (menu-item ["File" "New Chat"])}
-   :chatgpt.new-temporary-chat {:title "New temporary chat"
-                                :fn (menu-item ["File" "New Temporary Chat"])}
-   :chatgpt.toggle-sidebar {:title "Toggle sidebar"
-                            :fn (menu-item ["View" "Toggle Sidebar"])}})
+       {:chatgpt.focus-input {:title "Focus message input"
+                              :fn #(focus-composer)}
+        :chatgpt.new-chat {:title "New chat"
+                           :fn (menu-item [:File "New Chat"])}
+        :chatgpt.new-temporary-chat {:title "New temporary chat"
+                                     :fn (menu-item [:File
+                                                     "New Temporary Chat"])}
+        :chatgpt.toggle-sidebar {:title "Toggle sidebar"
+                                 :fn (menu-item [:View "Toggle Sidebar"])}})
 
-{: focus-composer
- : commands}
+{: focus-composer : commands}
