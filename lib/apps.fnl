@@ -8,39 +8,37 @@ for, versus switching between apps, versus exiting apps, versus activating apps.
 This module works mechanically similar to lib/modal.fnl.
 "
 (require-macros :lib.clojure)
-(ns lib.apps
-  (:require [lib.core :refer [atom deref reset! add-watch remove-watch
-                              find-first merge repeatedly fn?]]
-            [lib.statemachine :as statemachine]
-            [lib.bind :refer [bind-keys]]
-            [lib.lifecycle :as lifecycle]
-            [lib.string :as str]))
+(local {: atom : deref : reset! : add-watch : remove-watch : find-first
+        : merge : repeatedly : fn?} (require :lib.core))
+(local statemachine (require :lib.statemachine))
+(local {: bind-keys} (require :lib.bind))
+(local lifecycle (require :lib.lifecycle))
+(local str (require :lib.string))
 
 
-(def log (hs.logger.new "apps.fnl" "debug"))
+(local log (hs.logger.new "apps.fnl" "debug"))
 
-(def actions (atom nil))
+(local actions (atom nil))
 ;; An atom to hold an accessible instance of our finite state machine for
 ;; apps.
-(def fsm (atom nil))
+(local fsm (atom nil))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Utils
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn gen-key
+(fn gen-key []
   "
   Generate a unique, random, base64 encoded string 7 chars long.
   Takes no arguments.
   Side effectful.
   Returns unique 7 char, randomized string.
   "
-  []
   (let [nums (str.join (repeatedly 7 #(math.random 0 9)))]
     (string.sub (hs.base64.encode nums) 1 7)))
 
-(defn emit
+(fn emit [action data]
   "
   When an action occurs in our state machine we want to broadcast it for systems
   like modals to transition.
@@ -48,20 +46,18 @@ This module works mechanically similar to lib/modal.fnl.
   Side-effect: Updates the actions atom.
   Returns nil.
   "
-  [action data]
   (reset! actions [action data]))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Action dispatch functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn send
+(fn send [action app-name]
   "Sends ACTION with APP-NAME to the apps state machine."
-  [action app-name]
   (let [machine (deref fsm)]
     (machine.send action app-name)))
 
-(defn enter
+(fn enter [app-name]
   "
   Action to focus or activate an app. App must have either menu options
   or key bindings defined in config.fnl.
@@ -70,37 +66,33 @@ This module works mechanically similar to lib/modal.fnl.
   Transitions to the entered finite-state-machine state.
   Returns nil.
   "
-  [app-name]
   (send :enter-app app-name))
 
-(defn leave
+(fn leave [app-name]
   "
   The user has deactivated\blurred an app we have config defined.
   Takes the name of the app the user deactivated.
   Transition the state machine to idle from active app state.
   Returns nil.
   "
-  [app-name]
   (send :leave-app app-name))
 
-(defn launch
+(fn launch [app-name]
   "
   The user launched an app we have config defined for.
   Takes name of the app launched.
   Calls the launch lifecycle method defined for an app in config.fnl
   Returns nil.
   "
-  [app-name]
   (send :launch-app app-name))
 
-(defn close
+(fn close [app-name]
   "
   The user closed an app we have config defined for.
   Takes name of the app closed.
   Calls the exit lifecycle method defined for an app in config.fnl
   Returns nil.
   "
-  [app-name]
   (send :close-app app-name))
 
 
@@ -108,13 +100,12 @@ This module works mechanically similar to lib/modal.fnl.
 ;; Set Key Bindings
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn bind-app-keys
+(fn bind-app-keys [items]
   "
   Bind config.fnl app keys  to actions
   Takes a list of local app bindings
   Returns a function to call without arguments to remove bindings.
   "
-  [items]
   (bind-keys items))
 
 
@@ -122,7 +113,7 @@ This module works mechanically similar to lib/modal.fnl.
 ;; Apps Navigation
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn by-key
+(fn by-key [target]
   "
   Checker to search for app definitions to find the app with a key property
   that matches the target.
@@ -130,7 +121,6 @@ This module works mechanically similar to lib/modal.fnl.
   Returns a predicate that takes an app menu table and returns true if
   app.key == target
   "
-  [target]
   (fn [app]
     (= app.key target)))
 
@@ -139,7 +129,7 @@ This module works mechanically similar to lib/modal.fnl.
 ;; State Transitions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn ->enter
+(fn ->enter [state action app-name]
   "
   Transition the app state machine from the general, shared key bindings to an
   app we have local keybindings for.
@@ -147,7 +137,6 @@ This module works mechanically similar to lib/modal.fnl.
   Takes the current app state machine state table
   Returns update modal state machine state table.
   "
-  [state action app-name]
   (let [{: apps
          : app} state.context
         next-app (find-first (by-key app-name) apps)]
@@ -158,7 +147,7 @@ This module works mechanically similar to lib/modal.fnl.
      :effect :enter-app-effect}))
 
 
-(defn in-app->leave
+(fn in-app->leave [state action app-name]
   "
   Transition the app state machine from an app the user was using with local
   keybindings to another app that may or may not have local keybindings.
@@ -169,11 +158,10 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to run leave-app effects and unbind the old app's keys
   Returns the old state.
   "
-  [state action app-name]
   {:state state
    :effect :leave-app-effect})
 
-(defn launch-app
+(fn launch-app [state action app-name]
   "
   Using the state machine we also react to launching apps by calling the :launch
   lifecycle method on apps defined in a user's config.fnl. This way they can run
@@ -182,7 +170,6 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to bind app-specific keys & fire launch app lifecycle
   Returns a new state.
   "
-  [state action app-name]
   (let [{: apps
          : app} state.context
         next-app (find-first (by-key app-name) apps)]
@@ -192,7 +179,7 @@ This module works mechanically similar to lib/modal.fnl.
                        :prev-app app}}
      :effect :launch-app-effect}))
 
-(defn ->close
+(fn ->close [state action app-name]
   "
   Using the state machine we also react to launching apps by calling the :close
   lifecycle method on apps defined in a user's config.fnl. This way they can run
@@ -202,7 +189,6 @@ This module works mechanically similar to lib/modal.fnl.
   Kicks off an effect to bind app-specific keys
   Returns the old state
   "
-  [state action app-name]
   {:state state
    :effect :close-app-effect})
 
@@ -221,7 +207,7 @@ Maps each state to a table of actions mapped to handlers responsible for
 returning the next state the statemachine is in.
 "
 
-(def states
+(local states
        {:general-app {:enter-app ->enter
                       :leave-app (fn [])
                       :launch-app launch-app
@@ -239,7 +225,7 @@ returning the next state the statemachine is in.
 "
 Assign some simple keywords for each hs.application.watcher event type.
 "
-(def app-events
+(local app-events
        {hs.application.watcher.activated   :activated
         hs.application.watcher.deactivated :deactivated
         hs.application.watcher.hidden      :hidden
@@ -249,7 +235,7 @@ Assign some simple keywords for each hs.application.watcher event type.
         hs.application.watcher.unhidden    :unhidden})
 
 
-(defn watch-apps
+(fn watch-apps [app-name event app]
   "
   Hammerspoon application watcher callback
   Looks up the event type based on our keyword mappings and dispatches the
@@ -260,7 +246,6 @@ Assign some simple keywords for each hs.application.watcher event type.
   hs.application.instance that triggered the event.
   Returns nil. Relies on side-effects.
   "
-  [app-name event app]
   (let [event-type (. app-events event)]
     (condp = event-type
       :activated  (enter app-name)
@@ -268,28 +253,26 @@ Assign some simple keywords for each hs.application.watcher event type.
       :launched   (launch app-name)
       :terminated (close app-name))))
 
-(defn active-app-name
+(fn active-app-name []
   "
   Internal API function to return the name of the frontmost app
   Returns the name of the app if there is a frontmost app or nil.
   "
-  []
-  (some-> (hs.application.frontmostApplication)
-          (: :name)))
+  (-?> (hs.application.frontmostApplication)
+       (: :name)))
 
-(defn start-logger
+(fn start-logger [fsm]
   "
   Debugging handler to add a watcher to the apps finite-state-machine
   state atom to log changes over time.
   "
-  [fsm]
   (add-watch
    fsm.state :log-state
    (fn log-state
      [state]
      (log.df "app is now: %s" (and state.context.app state.context.app.key)))))
 
-(defn watch-actions
+(fn watch-actions [{: prev-state : next-state : action : effect : extra}]
   "
   Internal API function to emit app-specific state machine events and transitions to
   other state machines. Like telling our modal state machine the user has
@@ -298,7 +281,6 @@ Assign some simple keywords for each hs.application.watcher event type.
   Takes a transition record from the FSM.
   Returns nil.
   "
-  [{: prev-state : next-state : action : effect : extra}]
   (emit action next-state.context.app))
 
 
@@ -306,7 +288,7 @@ Assign some simple keywords for each hs.application.watcher event type.
 ;; API Methods
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn get-app
+(fn get-app []
   "
   Public API method to get the user's config table for the current app defined
   in their config.fnl.
@@ -314,12 +296,11 @@ Assign some simple keywords for each hs.application.watcher event type.
   Returns the current app config table or nil if no config was defined for the
   current app.
   "
-  []
   (when-let [machine (deref fsm)]
     (let [state (deref machine.state)]
       state.context.app)))
 
-(defn subscribe
+(fn subscribe [f]
   "
   Public API to subscribe to the stream atom of app specific actions.
   Allows the menu modal FSM to subscribe to app actions to know when to switch
@@ -327,38 +308,35 @@ Assign some simple keywords for each hs.application.watcher event type.
   Takes a function to call on each action update.
   Returns a function to remove the subscription to actions stream.
   "
-  [f]
   (let [key (gen-key)]
     (add-watch actions key f)
     (fn unsubscribe
       []
       (remove-watch actions key))))
 
-(defn enter-app-effect
+(fn enter-app-effect [context]
   "
   Bind keys and lifecycle for the new current app.
   Return a cleanup function to cleanup these bindings.
   "
-  [context]
   (when context.app
     (lifecycle.activate-app context.app)
     (let [unbind-keys (bind-app-keys context.app.keys)]
       (fn []
         (unbind-keys)))))
 
-(defn launch-app-effect
+(fn launch-app-effect [context]
   "
   Bind keys and lifecycle for the next current app.
   Return a cleanup function to cleanup these bindings.
   "
-  [context]
   (when context.app
     (lifecycle.launch-app context.app)
     (let [unbind-keys (bind-app-keys context.app.keys)]
       (fn []
         (unbind-keys)))))
 
-(defn app-effect-handler
+(fn app-effect-handler [effect-map]
   "
   Takes a map of effect->function and returns a function that handles these
   effects by calling the mapped-to function, and then calls that function's
@@ -369,7 +347,6 @@ Assign some simple keywords for each hs.application.watcher event type.
 
   These functions must return their own cleanup function or nil.
   "
-  [effect-map]
   ;; Create a one-time atom used to store the cleanup function map
   (let [cleanup-ref (atom {})]
     ;; Return a subscriber function
@@ -385,7 +362,7 @@ Assign some simple keywords for each hs.application.watcher event type.
                        {extra (when (fn? effect-func)
                                 (effect-func next-state extra))}))))))
 
-(def apps-effect
+(local apps-effect
        (app-effect-handler
          {:enter-app-effect (fn [state extra]
                               (enter-app-effect state.context))
@@ -405,14 +382,13 @@ Assign some simple keywords for each hs.application.watcher event type.
 ;; Initialization
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn init
+(fn init [config]
   "
   Initialize apps finite-state-machine and create hs.application.watcher
   instance to listen for app specific events.
   Takes the current config.fnl table
   Returns a function to cleanup the hs.application.watcher.
   "
-  [config]
   (let [active-app (active-app-name)
         initial-context {:apps config.apps
                          :app nil}

@@ -8,74 +8,67 @@ Like a shell with HISTCONTROL=ignorespace, a command typed with a leading
 space isn't kept, nor is one that looks like it holds a secret (see
 clipboard.fnl), e.g. `export API_TOKEN=...`.
 "
-(require-macros :lib.clojure)
-(ns shell
-  (:require [lib.core :refer [map remove concat take count empty? every?
-                              atom swap! assoc dissoc]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]))
+(local {: map : remove : concat : take : count : empty? : every? : atom
+        : swap! : assoc : dissoc} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
 
-(def history-key "shell.history")
-(def history-limit 100)
-(def echo-lines 3)
+(local history-key "shell.history")
+(local history-limit 100)
+(local echo-lines 3)
 
 ;; Running tasks, kept so they aren't garbage collected.
-(def running (atom {}))
+(local running (atom {}))
 
-(defn history [] (or (hs.settings.get history-key) []))
+(fn history [] (or (hs.settings.get history-key) []))
 
-(defn forget [command]
+(fn forget [command]
   (hs.settings.set history-key (remove #(= $1 command) (history))))
 
-(defn remember [command]
+(fn remember [command]
   (hs.settings.set history-key
                    (take history-limit
                          (concat [command] (remove #(= $1 command) (history))))))
 
-(defn history-count [] (count (history)))
+(fn history-count [] (count (history)))
 
-(defn clear-history
+(fn clear-history []
   "Forget every command in the history, and the minibuffer's repeat, which
   may hold them too."
-  []
   (hs.settings.clear history-key)
   (minibuffer.clear-history))
 
-(defn confirm-clear
+(fn confirm-clear []
   "Clear the shell command history after asking."
-  []
   (minibuffer.y-or-n-p "Clear the shell command history?"
                        #(do (clear-history)
                             (minibuffer.message "Shell command history cleared"))))
 
-(defn lines-of [text]
+(fn lines-of [text]
   (let [text (str.trimr text)]
     (if (= text "")
         []
         (str.split text "\n"))))
 
-(defn report [command code stdout stderr private?]
+(fn report [command code stdout stderr private?]
   (let [lines (lines-of (.. (or stdout "") (or stderr "")))
         status (if (= code 0) "" (.. " [exit " code "]"))
         shown (if private? "(private command)" command)]
-    (cond
-      (empty? lines)
-      (minibuffer.message (.. "$ " shown status
-                              (if (= code 0) " (no output)" ""))
-                          nil private?)
-      (and (<= (count lines) echo-lines)
-           (every? #(<= (utf8.len $1) (minibuffer.max-chars)) lines))
-      (minibuffer.message (.. (str.join "\n" lines) status) nil private?)
-      :else
-      ((. (require :lib.help) :show) {:title (.. "$ " shown status)
-                                      : lines}))))
+    (if (empty? lines)
+        (minibuffer.message (.. "$ " shown status
+                                (if (= code 0) " (no output)" ""))
+                            nil private?)
+        (and (<= (count lines) echo-lines)
+             (every? #(<= (utf8.len $1) (minibuffer.max-chars)) lines))
+        (minibuffer.message (.. (str.join "\n" lines) status) nil private?)
+        ((. (require :lib.help) :show) {:title (.. "$ " shown status)
+                                        : lines}))))
 
-(defn run
+(fn run [command private?]
   "Run COMMAND with the login shell in the home folder and report its output.
   Unless PRIVATE? or COMMAND looks like it holds a secret, it is kept in the
   history; otherwise it is also left out of the minibuffer's repeat and the
   console."
-  [command private?]
   (let [private? (or private? ((. (require :clipboard) :secret?) command))
         shell (or (os.getenv :SHELL) "/bin/zsh")
         task (hs.task.new shell
@@ -93,9 +86,8 @@ clipboard.fnl), e.g. `export API_TOKEN=...`.
       (minibuffer.message (.. "Couldn't run " (if private? "the command" command))
                           nil private?))))
 
-(defn shell-command
+(fn shell-command []
   "Read a shell command, with earlier ones to complete from, and run it."
-  []
   (minibuffer.completing-read
    "Shell command: "
    (map (fn [c] {:text c :annotation "history" :command c}) (history))

@@ -5,15 +5,13 @@ spoken controls, and the recorded parts of one that was paused. Plain Lua io.
 "
 
 (require-macros :lib.clojure)
-(ns lib.voice-audio
-  (:require [lib.core :refer [keep reduce]]))
+(local {: keep : reduce} (require :lib.core))
 
-(def bytes-per-second 32000)
+(local bytes-per-second 32000)
 
-(defn data-offset
+(fn data-offset [f]
   "Where the samples start in the open WAV F (ffmpeg puts a LIST chunk before
 them), or nil."
-  [f]
   (f:seek :set 0)
   (let [head (or (f:read 4096) "")]
     (when (and (= (head:sub 1 4) "RIFF") (= (head:sub 9 12) "WAVE"))
@@ -25,16 +23,14 @@ them), or nil."
                 (+ pos 7)
                 (recur (+ pos 8 size (% size 2))))))))))
 
-(defn header
+(fn header [n]
   "A WAV header for N bytes of 16 kHz mono 16-bit PCM."
-  [n]
   (string.pack "<c4I4c4c4I4I2I2I4I4I2I2c4I4"
                "RIFF" (+ 36 n) "WAVE" "fmt " 16 1 1 16000 bytes-per-second 2 16
                "data" n))
 
-(defn data-size
+(fn data-size [path]
   "How many bytes of samples the WAV at PATH has so far, or nil."
-  [path]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)
@@ -42,7 +38,7 @@ them), or nil."
         (f:close)
         (when offset (- size offset (% (- size offset) 2)))))))
 
-(defn write [out parts]
+(fn write [out parts]
   (let [o (io.open out :wb)]
     (when o
       (o:write (header (reduce #(+ $1 (length $2)) 0 parts)))
@@ -50,10 +46,9 @@ them), or nil."
       (o:close)
       out)))
 
-(defn tail
+(fn tail [path seconds out]
   "The last SECONDS of the WAV at PATH, which may still be being written, as a
 WAV at OUT; OUT, or nil."
-  [path seconds out]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)
@@ -67,10 +62,9 @@ WAV at OUT; OUT, or nil."
                 (f:close)
                 (write out [samples]))))))))
 
-(defn splice
+(fn splice [path ranges out]
   "The parts of the WAV at PATH given by RANGES, {from to} byte offsets into
 its samples (to nil: the end), joined as a WAV at OUT; OUT, or nil."
-  [path ranges out]
   (let [f (io.open path :rb)]
     (when f
       (let [offset (data-offset f)

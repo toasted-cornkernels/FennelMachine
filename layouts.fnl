@@ -8,32 +8,30 @@ aren't running are skipped, not launched. Restoring can be undone with the
 window menu's undo.
 "
 (require-macros :lib.clojure)
-(ns layouts
-  (:require [lib.core :refer [map remove keep find-first sort-by compare reverse
-                              first second count get assoc dissoc assoc! conj!
-                              constantly atom deref reset!]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]
-            [buffers :as buffers]
-            [windows :as windows]))
+(local {: map : remove : keep : find-first : sort-by : compare : reverse
+        : first : second : count : get : assoc : dissoc : assoc! : conj!
+        : constantly : atom : deref : reset!} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local buffers (require :buffers))
+(local windows (require :windows))
 
-(def settings-key :layouts)
+(local settings-key :layouts)
 
 ;; The layout last saved or restored, for revert.
-(def current (atom nil))
+(local current (atom nil))
 
-(defn all-layouts []
+(fn all-layouts []
   (or (hs.settings.get settings-key) {}))
 
-(defn store [layouts]
+(fn store [layouts]
   (hs.settings.set settings-key layouts))
 
-(defn rect-table [r]
+(fn rect-table [r]
   {:x r.x :y r.y :w r.w :h r.h})
 
-(defn capture
+(fn capture []
   "The visible standard windows, frontmost first."
-  []
   (keep (fn [w]
           (let [app (w:application)
                 screen (w:screen)]
@@ -47,26 +45,24 @@ window menu's undo.
                :unit (and screen (rect-table (screen:toUnitRect (w:frame))))})))
         (buffers.windows)))
 
-(defn target-frame
+(fn target-frame [entry]
   "ENTRY's frame on its screen, or scaled onto the main screen when that
   screen is gone."
-  [entry]
   (if (or (not entry.screen) (hs.screen.find entry.screen))
       (hs.geometry.rect entry.frame)
       (: (hs.screen.mainScreen) :fromUnitRect (hs.geometry.rect entry.unit))))
 
-(defn windows-by-bundle []
+(fn windows-by-bundle []
   (let [by-app {}]
     (doseq [w (buffers.windows)]
-      (when-let [bundle (some-> (w:application) (: :bundleID))]
+      (when-let [bundle (-?> (w:application) (: :bundleID))]
         (when (not (. by-app bundle)) (assoc! by-app bundle []))
         (conj! (. by-app bundle) w)))
     by-app))
 
-(defn assign
+(fn assign [entries]
   "Pair saved ENTRIES with current windows: exact titles first, then the
   remaining windows of each app in order."
-  [entries]
   (let [by-app (windows-by-bundle)
         taken {}
         matched []
@@ -81,7 +77,7 @@ window menu's undo.
       (claim e (constantly true)))
     matched))
 
-(defn apply-layout [name]
+(fn apply-layout [name]
   (if-let [layout (. (all-layouts) name)]
     (let [matched (assign layout.windows)
           wins (map second matched)]
@@ -104,7 +100,7 @@ window menu's undo.
                  "")))))
     (minibuffer.message (.. "No layout " name))))
 
-(defn candidates []
+(fn candidates []
   (let [layouts (all-layouts)
         names (sort-by #(or (. layouts $1 :saved) 0)
                        #(compare $2 $1)
@@ -116,17 +112,16 @@ window menu's undo.
                               (os.date "%Y-%m-%d %H:%M" l.saved))}))
          names)))
 
-(defn write-layout [name]
+(fn write-layout [name]
   (let [layouts (all-layouts)
         wins (capture)]
     (store (assoc layouts name {:saved (os.time) :windows wins}))
     (reset! current name)
     (minibuffer.message (.. "Saved " name " (" (count wins) " windows)"))))
 
-(defn save
+(fn save []
   "Save the current window layout under a name; existing names are offered,
   and overwriting one asks first."
-  []
   (minibuffer.completing-read
    "Save layout: " (candidates)
    {:on-accept
@@ -134,13 +129,13 @@ window menu's undo.
       (let [name (if (str.blank? input)
                      (and candidate candidate.text)
                      (str.trim input))]
-        (cond (not name) (minibuffer.message "No name given")
-              (. (all-layouts) name)
-              (minibuffer.y-or-n-p (.. "Overwrite layout " name "?")
-                                   #(write-layout name))
-              :else (write-layout name))))}))
+        (if (not name) (minibuffer.message "No name given")
+            (. (all-layouts) name)
+            (minibuffer.y-or-n-p (.. "Overwrite layout " name "?")
+                                 #(write-layout name))
+            (write-layout name))))}))
 
-(defn read-layout [prompt on-name]
+(fn read-layout [prompt on-name]
   (let [cs (candidates)]
     (if (= 0 (count cs))
         (minibuffer.message "No saved layouts")
@@ -148,14 +143,12 @@ window menu's undo.
          prompt cs
          {:on-accept #(when $1 (on-name $1.text))}))))
 
-(defn restore
+(fn restore []
   "Move the open windows to a saved layout."
-  []
   (read-layout "Restore layout: " apply-layout))
 
-(defn delete
+(fn delete []
   "Delete a saved layout, after confirmation."
-  []
   (read-layout "Delete layout: "
                (fn [name]
                  (minibuffer.y-or-n-p
@@ -165,9 +158,8 @@ window menu's undo.
                     (when (= (deref current) name) (reset! current nil))
                     (minibuffer.message (.. "Deleted " name)))))))
 
-(defn revert
+(fn revert []
   "Restore the layout last saved or restored again."
-  []
   (if (deref current)
       (apply-layout (deref current))
       (minibuffer.message "No layout saved or restored yet")))

@@ -4,51 +4,47 @@ bottom of the screen listing `key : command` entries column by column, with an
 echo line such as `SPC w-` underneath.
 "
 (require-macros :lib.clojure)
-(ns lib.which-key
-  (:require ;; The current theme's colours (lib/theme.fnl), shared by every panel and
-            ;; HUD.
-            [lib.theme :refer [palette]]
-            [lib.core :refer [atom deref reset! map filter concat reduce reduce-kv
-                              keep keep-indexed find-first includes? partition-all
-                              range count boolean inc]]
-            [lib.string :as str]))
+(local {: palette} (require :lib.theme))
+(local {: atom : deref : reset! : map : filter : concat : reduce : reduce-kv
+        : keep : keep-indexed : find-first : includes? : partition-all : range
+        : count : boolean : inc} (require :lib.core))
+(local str (require :lib.string))
 
-(def font-size 18)
-(def min-rows 6)
-(def column-gap "  ")
-(def separator " : ")
-(def pad-x 14)
-(def pad-y 8)
+(local font-size 18)
+(local min-rows 6)
+(local column-gap "  ")
+(local separator " : ")
+(local pad-x 14)
+(local pad-y 8)
 
-(def font-name
+(local font-name
        (let [preferred :D2CodingLigatureNF
              names (hs.styledtext.fontNames)]
          (if (hs.fnutils.contains names preferred) preferred :Menlo)))
 
-(def canvas (atom nil))
+(local canvas (atom nil))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Entries
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def named-keys {:space "SPC" :tab "TAB" :return "RET" :escape "ESC"
-                   :delete "DEL" :left "<left>" :right "<right>"
-                   :up "<up>" :down "<down>"})
+(local named-keys {:space "SPC" :tab "TAB" :return "RET" :escape "ESC"
+                     :delete "DEL" :left "<left>" :right "<right>"
+                     :up "<up>" :down "<down>"})
 
-(def mod-prefixes [[:ctrl "C-"] [:alt "M-"] [:shift "S-"] [:cmd "s-"]])
+(local mod-prefixes [[:ctrl "C-"] [:alt "M-"] [:shift "S-"] [:cmd "s-"]])
 
-(defn has? [mods x]
+(fn has? [mods x]
   (includes? mods x))
 
-(def shifted-symbols {";" ":" "/" "?" "'" "\"" "," "<" "." ">" "[" "{" "]" "}"
-                        "=" "+" "-" "_" "`" "~" "\\" "|" :1 "!" :2 "@" :3 "#"
-                        :4 "$" :5 "%" :6 "^" :7 "&" :8 "*" :9 "(" :0 ")"})
+(local shifted-symbols {";" ":" "/" "?" "'" "\"" "," "<" "." ">" "[" "{" "]" "}"
+                          "=" "+" "-" "_" "`" "~" "\\" "|" :1 "!" :2 "@" :3 "#"
+                          :4 "$" :5 "%" :6 "^" :7 "&" :8 "*" :9 "(" :0 ")"})
 
-(defn emacs-key
+(fn emacs-key [mods key]
   "Render a binding the way Emacs does: s-h for Cmd-h, H for Shift-h, : for
   Shift-; (US layout), SPC."
-  [mods key]
   (let [key (tostring key)
         base (or (. named-keys (string.lower key)) key)
         shifted (when (has? mods :shift)
@@ -61,47 +57,44 @@ echo line such as `SPC w-` underneath.
                         mod-prefixes))
         base)))
 
-(defn mod-rank [mods]
+(fn mod-rank [mods]
   (reduce-kv (fn [rank i [mod]]
                (if (and (has? mods mod) (not= mod :shift)) (+ rank (inc i)) rank))
              0
              mod-prefixes))
 
-(defn item->entry
-  [item]
+(fn item->entry [item]
   (let [prefix? (or item.items item.menu-fn)
         title (or item.title "")
-        desc (cond prefix? (if (= (title:sub 1 1) "+") title (.. "+" title))
-                   item.command item.command
-                   (not= title "") title
-                   (= (type item.action) :string) (or (item.action:match ":(.+)$")
-                                                      item.action)
-                   :else "lambda")]
+        desc (if prefix? (if (= (title:sub 1 1) "+") title (.. "+" title))
+                 item.command item.command
+                 (not= title "") title
+                 (= (type item.action) :string) (or (item.action:match ":(.+)$")
+                                                    item.action)
+                 "lambda")]
     {:key (emacs-key item.mods item.key)
      :base (tostring item.key)
      :rank (mod-rank item.mods)
      :prefix? (boolean prefix?)
      : desc}))
 
-(defn bound? [item]
+(fn bound? [item]
   (and item.key (not= item.key "")
        (or item.action item.items item.menu-fn)))
 
-(defn entry<
+(fn entry< [a b]
   "Commands before prefixes, then plain keys before modified ones, then by key
   with lowercase letters ahead of uppercase as which-key orders them."
-  [a b]
   (let [order (fn [e]
                 (let [b e.key]
-                  (cond (> (utf8.len b) 1) (.. "0" b)
-                        (b:match "%u") (.. "3" (b:lower))
-                        :else (.. "2" b))))]
-    (cond (not= a.prefix? b.prefix?) (not a.prefix?)
-          (not= a.rank b.rank) (< a.rank b.rank)
-          :else (< (order a) (order b)))))
+                  (if (> (utf8.len b) 1) (.. "0" b)
+                      (b:match "%u") (.. "3" (b:lower))
+                      (.. "2" b))))]
+    (if (not= a.prefix? b.prefix?) (not a.prefix?)
+        (not= a.rank b.rank) (< a.rank b.rank)
+        (< (order a) (order b)))))
 
-(defn menu-entries
-  [menu]
+(fn menu-entries [menu]
   (doto (map item->entry (filter bound? (or menu.items [])))
     (table.sort entry<)))
 
@@ -110,29 +103,26 @@ echo line such as `SPC w-` underneath.
 ;; Layout
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn width [s] (or (utf8.len s) (length s)))
+(fn width [s] (or (utf8.len s) (length s)))
 
-(defn column-of [entries]
+(fn column-of [entries]
   (let [widest (fn [k] (reduce (fn [w e] (math.max w (width (. e k)))) 0 entries))]
     {: entries
      :key-w (widest :key)
      :desc-w (widest :desc)}))
 
-(defn split-columns
-  [entries rows]
+(fn split-columns [entries rows]
   (map column-of (partition-all rows entries)))
 
-(defn total-width
-  [columns]
+(fn total-width [columns]
   (reduce-kv (fn [w i c]
                (+ w c.key-w (width separator) c.desc-w
                   (if (> i 0) (width column-gap) 0)))
              0
              columns))
 
-(defn layout
+(fn layout [entries max-chars]
   "Fill columns top to bottom, adding rows until everything fits the width."
-  [entries max-chars]
   (let [n (length entries)]
     (loop [rows (math.max 1 (math.min n min-rows))]
       (let [columns (split-columns entries rows)]
@@ -145,31 +135,29 @@ echo line such as `SPC w-` underneath.
 ;; Rendering
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn styled [s color]
+(fn styled [s color]
   (hs.styledtext.new s {:font {:name font-name :size font-size}
                         :color {:hex color}}))
 
-(defn pad-left [s w] (.. (string.rep " " (- w (width s))) s))
-(defn pad-right [s w] (.. s (string.rep " " (- w (width s)))))
+(fn pad-left [s w] (.. (string.rep " " (- w (width s))) s))
+(fn pad-right [s w] (.. s (string.rep " " (- w (width s)))))
 
-(defn char-width []
+(fn char-width []
   (/ (. (hs.drawing.getTextDrawingSize (string.rep "M" 100)
                                        {:font font-name :size font-size})
         :w)
      100))
 
-(defn bottom-frame
+(fn bottom-frame [screen]
   "SCREEN's usable frame stretched over the Dock: from below the menu bar to
   the screen's bottom and sides. Overlays at the bottom, drawn at the overlay
   level, then cover a visible Dock instead of sitting above it."
-  [screen]
   (let [usable (screen:frame)
         full (screen:fullFrame)]
     {:x full.x :y usable.y :w full.w :h (- (+ full.y full.h) usable.y)}))
 
-(defn cell
+(fn cell [entry column last?]
   "Styled text for one entry; trailing padding is omitted in the last column."
-  [entry column last?]
   (if entry
       (.. (styled (pad-left entry.key column.key-w) palette.key)
           (styled separator palette.dim)
@@ -179,8 +167,7 @@ echo line such as `SPC w-` underneath.
                   (string.rep " " (+ column.key-w (width separator) column.desc-w)))
               palette.fg)))
 
-(defn render
-  [{: rows : columns} echo]
+(fn render [{: rows : columns} echo]
   (let [row (fn [text r]
               (.. (reduce-kv (fn [text i column]
                                (.. (if (> i 0)
@@ -198,34 +185,31 @@ echo line such as `SPC w-` underneath.
         (styled (echo.path:gsub utf8.charpattern "%0\u{200C}") palette.fg)
         (styled (.. " " echo.label "  [C-g back, ESC quit]") palette.dim))))
 
-(defn echo-for
+(fn echo-for [menu history]
   "The echo line, e.g. `SPC w-` followed by the current keymap's name."
-  [menu history]
   (let [keys (keep-indexed (fn [i m]
                              (let [key (or m.leader-key m.key)]
                                (when (and (> i 0) key)
                                  (emacs-key (or m.leader-mods m.mods) key))))
                            history)
         header (find-first #(= $1.key "") menu.items)
-        label (cond (<= (count history) 1) (or menu.key "Global")
-                    header header.title
-                    :else (let [t (or menu.title "")]
-                            (if (= (t:sub 1 1) "+") (t:sub 2) t)))]
+        label (if (<= (count history) 1) (or menu.key "Global")
+                  header header.title
+                  (let [t (or menu.title "")]
+                    (if (= (t:sub 1 1) "+") (t:sub 2) t)))]
     {:path (.. (str.join " " (concat (if (?. history 2 :local-leader?) [] ["SPC"])
                                      keys))
                "-")
      : label}))
 
-(defn hide
-  []
+(fn hide []
   (when-let [c (deref canvas)]
     (c:delete)
     (reset! canvas nil)))
 
-(defn show
+(fn show [menu history]
   "Show MENU (a lib.modal menu) at the bottom of the screen with the focused
   window. HISTORY is the modal menu history, used for the `SPC w-` echo line."
-  [menu history]
   (hide)
   (let [screen (or (hs.screen.mainScreen) (hs.screen.primaryScreen))
         frame (bottom-frame screen)

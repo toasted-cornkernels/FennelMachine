@@ -3,11 +3,10 @@
 ; ensure CLI installed
 
 (require-macros :lib.clojure)
-(ns core
-  (:require [fennel]
-            lib.globals
-            [lib.core :refer [includes? map some]]
-            [lib.string :as str]))
+(local fennel (require :fennel))
+(local globals (require :lib.globals))
+(local {: includes? : map : some} (require :lib.core))
+(local str (require :lib.string))
 
 (import-macros {: afn : defadvice} :lib.advice.macros)
 
@@ -18,11 +17,11 @@
 (global spoon (or _G.spoon {}))
 
 ;; Make ~/.hammerspoon folder override repo files
-(def homedir (os.getenv :HOME))
-(def customdir (.. homedir :/.hammerspoon))
+(local homedir (os.getenv :HOME))
+(local customdir (.. homedir :/.hammerspoon))
 (tset fennel :path (.. customdir "/?.fnl;" fennel.path))
 
-(def log (hs.logger.new "\tcore.fnl\t" :debug))
+(local log (hs.logger.new "\tcore.fnl\t" :debug))
 
 ;; Record each hotkey's chord, callback and origin for the describe commands.
 ;; Must run before anything binds a key.
@@ -59,11 +58,10 @@ Returns nil. This function causes side-effects.
              "Returns the global config object, or error if called early"
              (error "get-config can only be called after all modules have initialized")))
 
-(defn file-exists?
+(fn file-exists? [filepath]
   "Determine if a file exists and is readable.
    Takes a file path string
    Returns true if file is readable"
-  [filepath]
   (let [file (io.open filepath :r)]
     (when file
       (io.close file))
@@ -77,37 +75,34 @@ Returns nil. This function causes side-effects.
 ;; auto reload config
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn source-filename? [file]
+(fn source-filename? [file]
   (not (string.match file ".#")))
 ; if starts with \".#\" then it's an emacs backup file
 
-(defn source-extension? [file]
+(fn source-extension? [file]
   (let [ext (str.split file "%p" {:pattern true})]
     (and (or (includes? ext :fnl) (includes? ext :lua))
          (not (string.match file "-test%..*$")))))
 
-(defn source-updated?
+(fn source-updated? [file]
   "Determine if a file is a valid source file that we can load. Takes a
   file string path. Returns true if file is not an emacs backup and is
   a .fnl or .lua type."
-  [file]
   (and (source-filename? file) (source-extension? file)))
 
-(defn config-reloader
+(fn config-reloader [files]
   " If the list of files contains some hammerspoon or spacehammer source
   files: reload hammerspoon Takes a list of files from our config file
   watcher.  Performs side effect of reloading hammerspoon.  Returns
   nil"
-  [files]
   (when (some source-updated? files)
     (hs.console.clearConsole)
     (hs.reload)))
 
-(defn watch-files
+(fn watch-files [dir]
   " Watches hammerspoon or spacehammer source files. When a file updates
   we reload hammerspoon.  Takes a directory to watch.  Returns a
   function to stop the watcher."
-  [dir]
   (let [watcher (hs.pathwatcher.new dir config-reloader)]
     (: watcher :start)
     (fn []
@@ -135,12 +130,12 @@ Returns nil. This function causes side-effects.
 ;;   collection.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def config (require :config))
+(local config (require :config))
 
 ;; Initialize our modules that depend on config
-(def modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
-                :lib.modes :clipboard :buffers :spaces :launcher
-                :pin])
+(local modules [:lib.hyper :vim :windows :lib.bind :lib.modal :lib.apps
+                  :lib.modes :clipboard :buffers :spaces :launcher
+                  :pin])
 
 (defadvice get-config-impl
   []

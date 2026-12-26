@@ -18,51 +18,50 @@ in any order, anywhere in a candidate.
   C-y s-v                         yank the last kill / paste the clipboard
 "
 (require-macros :lib.clojure)
-(ns lib.minibuffer
-  (:require [lib.which-key :as which-key
-             :refer [palette font-name font-size emacs-key]]
-            [lib.core :refer [atom deref reset! swap! assoc map filter concat range
-                              conj! index-of inc some?]]
-            [lib.string :as str]))
+(local which-key (require :lib.which-key))
+(local {: palette : font-name : font-size : emacs-key} (require :lib.which-key))
+(local {: atom : deref : reset! : swap! : assoc : map : filter : concat
+        : range : conj! : index-of : inc : some?} (require :lib.core))
+(local str (require :lib.string))
 
-(def max-rows 10)
-(def pad-x 14)
-(def pad-y 8)
-(def echo-seconds 3)
-(def flash-seconds 1.5)
+(local max-rows 10)
+(local pad-x 14)
+(local pad-y 8)
+(local echo-seconds 3)
+(local flash-seconds 1.5)
 
-(def canvas (atom nil))
-(def echo-timer (atom nil))
-(def session (atom nil))
+(local canvas (atom nil))
+(local echo-timer (atom nil))
+(local session (atom nil))
 ;; The last completing-read, for `repeat`: its prompt, collection, opts, and
 ;; the input and selected text it ended with.
-(def last-read (atom nil))
+(local last-read (atom nil))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Drawing
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn styled [s color bg]
+(fn styled [s color bg]
   (hs.styledtext.new s {:font {:name font-name :size font-size}
                         :color {:hex color}
                         :backgroundColor (when bg {:hex bg})}))
 
-(defn right-aligned [s color]
+(fn right-aligned [s color]
   (hs.styledtext.new s {:font {:name font-name :size font-size}
                         :color {:hex color}
                         :paragraphStyle {:alignment :right}}))
 
-(def line-height
+(local line-height
        (. (hs.drawing.getTextDrawingSize "M" {:font font-name :size font-size}) :h))
 
-(defn screen-frame []
+(fn screen-frame []
   (which-key.bottom-frame (or (hs.screen.mainScreen) (hs.screen.primaryScreen))))
 
-(defn max-chars []
+(fn max-chars []
   (math.floor (/ (- (. (screen-frame) :w) (* 2 pad-x)) (which-key.char-width))))
 
-(defn hide []
+(fn hide []
   (when-let [timer (deref echo-timer)]
     (: timer :stop)
     (reset! echo-timer nil))
@@ -70,10 +69,9 @@ in any order, anywhere in a candidate.
     (: c :delete)
     (reset! canvas nil)))
 
-(defn draw
+(fn draw [lines selected-line]
   "Show LINES, each {:left styled-text :right styled-text? :bg colour?}, in a full-width
   strip at the bottom of the screen, highlighting line SELECTED-LINE."
-  [lines selected-line]
   (let [frame (screen-frame)
         h (+ (* (length lines) line-height) (* 2 pad-y))
         rect {:x frame.x :y (- (+ frame.y frame.h) h) :w frame.w : h}
@@ -96,7 +94,7 @@ in any order, anywhere in a candidate.
         (conj! elements {:type :text :text line.left :frame text-frame})
         (when line.right
           (conj! elements {:type :text :text line.right :frame text-frame}))))
-    (when-not (deref canvas)
+    (when (not (deref canvas))
       (reset! canvas (doto (hs.canvas.new rect)
                        (: :level hs.canvas.windowLevels.overlay)
                        (: :behavior [:canJoinAllSpaces :stationary]))))
@@ -110,16 +108,15 @@ in any order, anywhere in a candidate.
 ;; Text helpers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn width [s] (or (utf8.len s) (length s)))
+(fn width [s] (or (utf8.len s) (length s)))
 
-(defn truncate [s n]
-  (cond (<= (width s) n) s
-        (<= n 1) ""
-        :else (.. (s:sub 1 (- (utf8.offset s n) 1)) "…")))
+(fn truncate [s n]
+  (if (<= (width s) n) s
+      (<= n 1) ""
+      (.. (s:sub 1 (- (utf8.offset s n) 1)) "…")))
 
-(defn highlighted
+(fn highlighted [text terms color]
   "TEXT with the first match of each of TERMS in the match colour."
-  [text terms color]
   (let [lower (text:lower)
         mask {}
         masked? (fn [i] (not (not (. mask i))))]
@@ -127,46 +124,45 @@ in any order, anywhere in a candidate.
       (let [(s e) (lower:find term 1 true)]
         (when s
           (for [k s e] (tset mask k true)))))
-    (letfn [(run-end [m j]
-              (if (and (< j (length text)) (= m (masked? (+ j 1))))
-                  (run-end m (+ j 1))
-                  j))]
-      (loop [i 1 out (styled "" color)]
-        (if (<= i (length text))
-            (let [m (masked? i)
-                  j (run-end m i)]
-              (recur (+ j 1)
-                     (.. out (styled (text:sub i j) (if m palette.key color)))))
-            out)))))
+    (fn run-end [m j]
+      (if (and (< j (length text)) (= m (masked? (+ j 1))))
+          (run-end m (+ j 1))
+          j))
+    (loop [i 1 out (styled "" color)]
+      (if (<= i (length text))
+          (let [m (masked? i)
+                j (run-end m i)]
+            (recur (+ j 1)
+                   (.. out (styled (text:sub i j) (if m palette.key color)))))
+          out))))
 
-(defn prev-char
+(fn prev-char [s i]
   "Byte position of the character before position I (0 = start)."
-  [s i]
   (if (<= i 0) 0
       (let [n (utf8.len s 1 i)]
         (if (and n (> n 1)) (- (utf8.offset s n) 1) 0))))
 
-(defn next-char [s i]
+(fn next-char [s i]
   (if (>= i (length s)) (length s)
       (let [o (utf8.offset s 2 (+ i 1))]
         (if o (- o 1) (length s)))))
 
-(defn word-char? [s i]
+(fn word-char? [s i]
   (let [c (s:sub i i)]
     (or (c:match "[%w_]") (>= (c:byte) 128))))
 
-(defn back-while [pred p]
+(fn back-while [pred p]
   (if (and (> p 0) (pred p)) (back-while pred (- p 1)) p))
 
-(defn forward-while [pred n p]
+(fn forward-while [pred n p]
   (if (and (< p n) (pred (+ p 1))) (forward-while pred n (+ p 1)) p))
 
-(defn backward-word-pos [s i]
+(fn backward-word-pos [s i]
   (->> i
        (back-while #(not (word-char? s $1)))
        (back-while #(word-char? s $1))))
 
-(defn forward-word-pos [s i]
+(fn forward-word-pos [s i]
   (->> i
        (forward-while #(not (word-char? s $1)) (length s))
        (forward-while #(word-char? s $1) (length s))))
@@ -176,13 +172,12 @@ in any order, anywhere in a candidate.
 ;; Completion
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn terms-of [input]
+(fn terms-of [input]
   (icollect [term (string.gmatch (input:lower) "%S+")] term))
 
-(defn score
+(fn score [candidate terms]
   "Lower is better: 0 per term matching at the start, 1 at a word start, 2
   elsewhere. nil when a term does not match at all."
-  [candidate terms]
   (accumulate [total 0 _ term (ipairs terms) &until (not total)]
     (let [pos (candidate.haystack:find term 1 true)]
       (if (not pos) nil
@@ -191,16 +186,15 @@ in any order, anywhere in a candidate.
           (+ total 2)
           (+ total 1)))))
 
-(defn normalize [candidate]
+(fn normalize [candidate]
   (set candidate.text (candidate.text:gsub "%s+" " "))
   (set candidate.haystack
        (: (if candidate.keywords (.. candidate.text " " candidate.keywords)
               candidate.text) :lower))
   candidate)
 
-(defn dynamic-candidates
+(fn dynamic-candidates []
   "The candidates computed from the input by the session's :dynamic function."
-  []
   (let [{: dynamic : input} (deref session)]
     (if dynamic
         (let [(ok result) (pcall dynamic input)]
@@ -215,7 +209,7 @@ in any order, anywhere in a candidate.
                 {})))
         {})))
 
-(defn refilter []
+(fn refilter []
   (let [{: input} (deref session)
         terms (terms-of input)
         exact (: (input:lower) :match "^%s*(.-)%s*$")
@@ -234,30 +228,30 @@ in any order, anywhere in a candidate.
       (each [_ c (ipairs (or dynamic.after []))] (conj! matches c)))
     (swap! session assoc :terms terms :matches matches :selected 1 :offset 0)))
 
-(defn select [index]
+(fn select [index]
   (let [{: matches : offset} (deref session)
         n (length matches)]
     (when (> n 0)
       (let [selected (+ 1 (% (- index 1) n))]
         (swap! session assoc
                :selected selected
-               :offset (cond (< selected (+ offset 1)) (- selected 1)
-                             (> selected (+ offset max-rows)) (- selected max-rows)
-                             :else offset))))))
+               :offset (if (< selected (+ offset 1)) (- selected 1)
+                           (> selected (+ offset max-rows)) (- selected max-rows)
+                           offset))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Rendering the minibuffer
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn prompt-line []
+(fn prompt-line []
   (let [{: input : point : matches : selected : view : collection
          : suffix : prompt} (deref session)
-        count (cond view ""
-                    collection
-                    (string.format "%d/%d " (if (> (length matches) 0) selected 0)
-                                   (length matches))
-                    :else "…/… ")
+        count (if view ""
+                  collection
+                  (string.format "%d/%d " (if (> (length matches) 0) selected 0)
+                                 (length matches))
+                  "…/… ")
         suffix (when suffix
                  (let [(ok text) (pcall suffix input)]
                    (if ok text (do (print (.. "minibuffer suffix: " (tostring text))) nil))))
@@ -276,7 +270,7 @@ in any order, anywhere in a candidate.
         (if flash (styled (.. " [" flash "]") palette.dim)
             (styled "" palette.fg)))))
 
-(defn render-view []
+(fn render-view []
   (let [view (. (deref session) :view)
         (ok lines) (pcall view (prompt-line))]
     (if ok
@@ -284,7 +278,7 @@ in any order, anywhere in a candidate.
         (do (print (.. "minibuffer view: " (tostring lines)))
             (draw [{:left (prompt-line)}] nil)))))
 
-(defn render-candidates []
+(fn render-candidates []
   (let [chars (max-chars)
         input-line {:left (prompt-line)}
         {: matches : offset : selected : terms} (deref session)
@@ -300,14 +294,14 @@ in any order, anywhere in a candidate.
           (when (> (length matches) 0)
             (+ 1 (- selected offset))))))
 
-(defn render []
+(fn render []
   (if (. (deref session) :view) (render-view) (render-candidates))
   (let [{: on-change : matches : selected : input} (deref session)]
     (when on-change
       (let [(ok err) (pcall on-change matches (. matches selected) input)]
         (when (not ok) (print (.. "minibuffer on-change: " (tostring err))))))))
 
-(defn flash [text]
+(fn flash [text]
   (swap! session assoc :flash text)
   (let [{: flash-timer : tap} (deref session)]
     (when flash-timer (: flash-timer :stop))
@@ -323,20 +317,19 @@ in any order, anywhere in a candidate.
 ;; Editing commands
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn set-input [input point]
+(fn set-input [input point]
   (let [changed (not= input (. (deref session) :input))]
     (swap! session assoc :input input :point point)
     (when changed (refilter))))
 
-(defn insert [text]
+(fn insert [text]
   (let [text (text:gsub "[%c]" " ")
         {: input : point} (deref session)]
     (set-input (.. (input:sub 1 point) text (input:sub (+ point 1)))
                (+ point (length text)))))
 
-(defn delete-region
+(fn delete-region [from to kill?]
   "Delete input bytes FROM+1..TO, saving them as the last kill if KILL?."
-  [from to kill?]
   (let [{: input} (deref session)
         from (math.max 0 from)
         to (math.min (length input) to)]
@@ -344,20 +337,20 @@ in any order, anywhere in a candidate.
       (when kill? (swap! session assoc :kill (input:sub (+ from 1) to)))
       (set-input (.. (input:sub 1 from) (input:sub (+ to 1))) from))))
 
-(defn move [point] (swap! session assoc :point point))
+(fn move [point] (swap! session assoc :point point))
 
-(defn next-candidate [{: selected}] (select (+ selected 1)))
-(defn previous-candidate [{: selected}] (select (- selected 1)))
-(defn page-down [{: matches : selected}]
+(fn next-candidate [{: selected}] (select (+ selected 1)))
+(fn previous-candidate [{: selected}] (select (- selected 1)))
+(fn page-down [{: matches : selected}]
   (select (math.min (length matches) (+ selected max-rows))))
-(defn page-up [{: selected}] (select (math.max 1 (- selected max-rows))))
-(defn delete-forward [{: input : point}]
+(fn page-up [{: selected}] (select (math.max 1 (- selected max-rows))))
+(fn delete-forward [{: input : point}]
   (delete-region point (next-char input point)))
-(defn kill-word-back [{: input : point}]
+(fn kill-word-back [{: input : point}]
   (delete-region (backward-word-pos input point) point true))
 
 ;; Each command is called with the session.
-(def commands
+(local commands
   {"C-a" #(move 0)
    :home #(move 0)
    "C-e" #(move (length $1.input))
@@ -393,9 +386,8 @@ in any order, anywhere in a candidate.
 ;; Sessions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn close
+(fn close []
   "End the current minibuffer session, returning it."
-  []
   (let [s (deref session)]
     (when s
       ;; Unless `clear-history` has forgotten it meanwhile.
@@ -411,24 +403,23 @@ in any order, anywhere in a candidate.
       (hide))
     s))
 
-(defn cancel []
+(fn cancel []
   (let [s (close)]
     (when (and s s.on-cancel) (s.on-cancel))))
 
-(defn accept [flags]
+(fn accept [flags]
   (when-let [s (close)]
     (s.on-accept (. s.matches s.selected) s.input flags)))
 
-(defn mods-of [flags]
+(fn mods-of [flags]
   (filter #(. flags $1) [:ctrl :alt :shift :cmd]))
 
-(defn run-action
+(fn run-action [action]
   "Close the session and call ACTION with the selected candidate and the input."
-  [action]
   (when-let [s (close)]
     (action (. s.matches s.selected) s.input)))
 
-(defn on-key [event]
+(fn on-key [event]
   (let [key (. hs.keycodes.map (: event :getKeyCode))
         flags (: event :getFlags)
         chars (: event :getCharacters)
@@ -442,28 +433,28 @@ in any order, anywhere in a candidate.
                     (if (= (type keys) :function)
                         #(keys desc chars)
                         (. keys desc)))]
-    (cond action (do (run-action action) true)
-          ;; A session key that declines (returns false) gets the usual meaning.
-          (and key-fn (key-fn)) (do (render) true)
-          (and flags.cmd (= key :v))
-          (do (insert (or (hs.pasteboard.getContents) "")) (render) true)
-          (or (= key :return) (= key :padenter)) (do (accept flags) true)
-          ;; Other Cmd shortcuts belong to the system, e.g. Cmd-Tab.
-          flags.cmd (do (cancel) false)
-          (or (= key :escape) (= desc "C-g")) (do (cancel) true)
-          command (do (command (deref session)) (render) true)
-          (or flags.ctrl flags.alt)
-          (do
-            ;; Ignore the auto-repeat of a still-held hotkey.
-            (when (not autorepeat?)
-              (flash (.. desc " is undefined"))
-              (render))
-            true)
-          (and chars (not= chars "") (not (chars:match "%c")))
-          (do (insert chars) (render) true)
-          :else true)))
+    (if action (do (run-action action) true)
+        ;; A session key that declines (returns false) gets the usual meaning.
+        (and key-fn (key-fn)) (do (render) true)
+        (and flags.cmd (= key :v))
+        (do (insert (or (hs.pasteboard.getContents) "")) (render) true)
+        (or (= key :return) (= key :padenter)) (do (accept flags) true)
+        ;; Other Cmd shortcuts belong to the system, e.g. Cmd-Tab.
+        flags.cmd (do (cancel) false)
+        (or (= key :escape) (= desc "C-g")) (do (cancel) true)
+        command (do (command (deref session)) (render) true)
+        (or flags.ctrl flags.alt)
+        (do
+          ;; Ignore the auto-repeat of a still-held hotkey.
+          (when (not autorepeat?)
+            (flash (.. desc " is undefined"))
+            (render))
+          true)
+        (and chars (not= chars "") (not (chars:match "%c")))
+        (do (insert chars) (render) true)
+        true)))
 
-(defn completing-read
+(fn completing-read [prompt collection opts]
   "Read a line in the minibuffer, narrowing COLLECTION as you type.
 
   COLLECTION is a list of {:text :annotation :keywords} tables, where the
@@ -490,7 +481,6 @@ in any order, anywhere in a candidate.
     :suffix (fn [input])                      text shown highlighted after the input,
                                               e.g. how it is read
     :no-repeat true                           leave it out of `repeat`"
-  [prompt collection opts]
   (close)
   (hide)
   (let [record (when (not opts.no-repeat) {: prompt : opts})]
@@ -519,20 +509,18 @@ in any order, anywhere in a candidate.
   (render)
   (: (. (deref session) :tap) :start))
 
-(defn set-collection
+(fn set-collection [collection]
   "Supply the collection of the active `completing-read`."
-  [collection]
   (when (deref session)
     (each [_ c (ipairs collection)] (normalize c))
     (swap! session assoc :collection collection)
     (refilter)
     (render)))
 
-(defn refresh
+(fn refresh []
   "Recompute the candidates of the active `completing-read`, e.g. when results
   of its :dynamic function arrive asynchronously. The selection stays on the
   same candidate when it is still there."
-  []
   (when (deref session)
     (let [{: matches : selected} (deref session)
           current (. matches selected)]
@@ -541,11 +529,10 @@ in any order, anywhere in a candidate.
         (when (= c current) (select i))))
     (render)))
 
-(defn message
+(fn message [text seconds unlogged?]
   "Show TEXT in the echo area, like Emacs' `message`. It is also printed to
   the Hammerspoon console, which plays the part of *Messages*, unless
   UNLOGGED?."
-  [text seconds unlogged?]
   (let [text (tostring text)]
     (when (not unlogged?) (print (.. "message: " text)))
     (if (deref session)
@@ -556,10 +543,9 @@ in any order, anywhere in a candidate.
           (when-let [timer (deref echo-timer)] (: timer :stop))
           (reset! echo-timer (hs.timer.doAfter (or seconds echo-seconds) hide))))))
 
-(defn y-or-n-p
+(fn y-or-n-p [prompt on-yes on-no]
   "Ask PROMPT in the minibuffer and call ON-YES after y, or ON-NO (if any)
   after n, C-g or ESC."
-  [prompt on-yes on-no]
   (let [no #(if on-no (on-no) (message "Quit"))]
     (completing-read (.. prompt " (y or n) ") []
                      {:actions {:y #(on-yes) :n no}
@@ -567,10 +553,9 @@ in any order, anywhere in a candidate.
                       :on-accept no
                       :on-cancel no})))
 
-(defn repeat
+(fn repeat []
   "Reopen the last minibuffer session with its input and selection, like
   vertico-repeat."
-  []
   (if-let [{: prompt : collection : opts : input : selected} (deref last-read)]
     (do (completing-read prompt collection opts)
         (when (and input (not= input ""))
@@ -582,9 +567,8 @@ in any order, anywhere in a candidate.
         (render))
     (message "No earlier minibuffer session")))
 
-(defn clear-history
+(fn clear-history []
   "Forget the last session, so `repeat` can't bring back its input."
-  []
   (reset! last-read nil))
 
 {: message

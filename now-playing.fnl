@@ -2,48 +2,46 @@
 ;; mpv.fnl passes the instance to show and its IPC `request` function.
 
 (require-macros :lib.clojure)
-(ns now-playing
-  (:require [lib.which-key :refer [palette font-name]]
-            [lib.core :refer [find-first some some? map-indexed atom deref
-                              assoc dissoc swap!]]))
+(local {: palette : font-name} (require :lib.which-key))
+(local {: find-first : some : some? : map-indexed : atom : deref : assoc
+        : dissoc : swap!} (require :lib.core))
 
-(def width 520)
-(def height 168)
-(def margin 20)
-(def pad 16)
-(def art-size (- height (* 2 pad)))
-(def display-seconds 8)
-(def properties [:path :working-directory :metadata :media-title :pause
-                   :idle-active :time-pos :duration :seekable])
+(local width 520)
+(local height 168)
+(local margin 20)
+(local pad 16)
+(local art-size (- height (* 2 pad)))
+(local display-seconds 8)
+(local properties [:path :working-directory :metadata :media-title :pause
+                     :idle-active :time-pos :duration :seekable])
 
-(def hud (atom {}))
+(local hud (atom {}))
 
-(defn find-executable [name]
+(fn find-executable [name]
   (find-first #(hs.fs.attributes $ :mode)
               [(.. "/etc/profiles/per-user/" (os.getenv "USER") "/bin/" name)
                (.. "/run/current-system/sw/bin/" name)
                (.. "/opt/homebrew/bin/" name)
                (.. "/usr/local/bin/" name)]))
 
-(def ffmpeg (find-executable :ffmpeg))
+(local ffmpeg (find-executable :ffmpeg))
 
-(def cache-dir (.. (hs.fs.temporaryDirectory) "hammerspoon-now-playing/"))
+(local cache-dir (.. (hs.fs.temporaryDirectory) "hammerspoon-now-playing/"))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Album art
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn local-file
+(fn local-file [path cwd]
   "PATH as an absolute file name, or nil if it is a URL."
-  [path cwd]
   (when (and path (not (path:match "^%a[%w+.-]*://")))
     (if (= (path:sub 1 1) "/") path (.. (or cwd "") "/" path))))
 
 ;; Everything that reads the music files runs in this script, outside
 ;; Hammerspoon's main thread: a slow (or asleep) drive or a privacy prompt
 ;; must not freeze Hammerspoon. It writes the art to $3 as a PNG.
-(def art-script "
+(local art-script "
 ffmpeg=$1 file=$2 out=$3
 if [ -n \"$ffmpeg\" ] && \"$ffmpeg\" -v error -nostdin -y -i \"$file\" -map 0:v:0 \\
      -frames:v 1 -vf scale=256:256:force_original_aspect_ratio=decrease \"$out\" \\
@@ -60,13 +58,12 @@ fi
 [ -n \"$image\" ] && /usr/bin/sips -s format png -Z 256 \"$dir/$image\" --out \"$out\" >/dev/null 2>&1
 ")
 
-(def art-timeout 10)
+(local art-timeout 10)
 
-(defn find-art
+(fn find-art [file callback]
   "Call CALLBACK with a PNG of FILE's album art, or nil: its embedded cover
   (extracted with ffmpeg), else an image in its directory. Results are cached
   in the temporary directory."
-  [file callback]
   (let [cached (.. cache-dir (hs.hash.MD5 file) ".png")]
     (if (hs.fs.attributes cached :mode)
         (callback cached)
@@ -74,8 +71,8 @@ fi
           (hs.fs.mkdir cache-dir)
           (let [running (. (deref hud) :task)]
             (when (and running (: running :isRunning)) (: running :terminate)))
-          (declare task)
-          (def task (hs.task.new "/bin/sh"
+          (var task nil)
+          (set task (hs.task.new "/bin/sh"
                                  (fn [code]
                                    (when (= task (. (deref hud) :task))
                                      (swap! hud dissoc :task))
@@ -94,13 +91,12 @@ fi
 ;; Rendering
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn tag
+(fn tag [metadata name]
   "The metadata tag NAME, matched case-insensitively (FLAC tags are upper case)."
-  [metadata name]
   (some (fn [[k v]] (when (= (k:lower) name) v))
         (or metadata {})))
 
-(defn clock [seconds]
+(fn clock [seconds]
   (let [s (math.floor (or seconds 0))
         h (math.floor (/ s 3600))
         m (math.floor (/ (% s 3600) 60))]
@@ -108,24 +104,24 @@ fi
         (string.format "%d:%02d:%02d" h m (% s 60))
         (string.format "%d:%02d" m (% s 60)))))
 
-(defn text [s size color alignment]
+(fn text [s size color alignment]
   (hs.styledtext.new (or s "")
                      {:font {:name font-name : size}
                       :color {:hex color}
                       :paragraphStyle {:lineBreak :truncateTail
                                        :alignment (or alignment :left)}}))
 
-(defn render []
+(fn render []
   (let [{:state s : art-file : canvas} (deref hud)
         x (+ pad art-size pad)
         w (- width x pad)
         title (or (tag s.metadata :title) s.media-title "Nothing playing")
         ;; Live streams report their buffered stretch as the duration.
         duration (when (not= s.seekable false) s.duration)
-        state (cond (not s.responding) "mpv isn't responding"
-                    s.idle-active "Idle"
-                    :else (.. (if s.pause "⏸ " "▶ ") (clock s.time-pos)
-                              (if duration (.. " / " (clock duration)) "")))
+        state (if (not s.responding) "mpv isn't responding"
+                  s.idle-active "Idle"
+                  (.. (if s.pause "⏸ " "▶ ") (clock s.time-pos)
+                      (if duration (.. " / " (clock duration)) "")))
         progress (if (and duration (> duration 0) s.time-pos)
                      (math.min 1 (/ s.time-pos duration))
                      0)
@@ -169,9 +165,8 @@ fi
 ;; Showing and hiding
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn hide
+(fn hide []
   "Hide the Now Playing HUD."
-  []
   (let [{: refresh-timer : hide-timer : canvas} (deref hud)]
     (when refresh-timer (: refresh-timer :stop))
     (when hide-timer (: hide-timer :stop))
@@ -179,16 +174,16 @@ fi
   (swap! hud dissoc :canvas :refresh-timer :hide-timer)
   nil)
 
-(defn visible? [] (some? (. (deref hud) :canvas)))
+(fn visible? [] (some? (. (deref hud) :canvas)))
 
-(defn show-art [file]
+(fn show-art [file]
   (find-art file (fn [art]
                    (let [h (deref hud)]
                      (when (and h.canvas (= file h.file))
                        (swap! hud assoc :art-file art)
                        (render))))))
 
-(defn update-state [responses]
+(fn update-state [responses]
   (when (. (deref hud) :canvas)
     (let [state (into {:responding (not= nil (. responses 1))}
                       (map-indexed (fn [i p]
@@ -203,22 +198,21 @@ fi
         (when file (show-art file)))
       (render))))
 
-(defn refresh []
+(fn refresh []
   (let [{: request : instance} (deref hud)]
     (request instance.socket
              (map-indexed (fn [_ p] ["get_property" p]) properties)
              update-state)))
 
-(defn show
+(fn show [instance request]
   "Show the Now Playing HUD for the mpv INSTANCE, using REQUEST (mpv.fnl's
   IPC function) to read its properties. It updates every second and hides
   after a few seconds. Clicks go through to the windows below."
-  [instance request]
   (let [previous (. (deref hud) :instance)]
     (when (and previous (not= previous.socket instance.socket))
       (swap! hud dissoc :file :art-file)))
   (swap! hud assoc :instance instance :request request)
-  (when-not (. (deref hud) :canvas)
+  (when (not (. (deref hud) :canvas))
     (let [frame (: (hs.screen.mainScreen) :frame)]
       (swap! hud assoc
              :state {:responding true}

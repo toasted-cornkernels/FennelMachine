@@ -27,36 +27,35 @@ Everything runs against whisper-server on 127.0.0.1, and nothing happens unless
 ~/.config/voice/config.json exists, which Nix writes only on the personal Macs.
 "
 (require-macros :lib.clojure)
-(ns voice
-  (:require [lib.core :refer [atom deref reset! swap! inc assoc conj conj! vec
-                              drop map mapcat find-first filter-keys keep-indexed
-                              index-of]]
-            [lib.voice-text :as vt]
-            [lib.voice-audio :as va]
-            [lib.voice-stream :as vs]
-            [lib.minibuffer :as minibuffer]
-            [voice-hud :as hud]))
+(local {: atom : deref : reset! : swap! : inc : assoc : conj : conj! : vec
+        : drop : map : mapcat : find-first : filter-keys : keep-indexed
+        : index-of} (require :lib.core))
+(local vt (require :lib.voice-text))
+(local va (require :lib.voice-audio))
+(local vs (require :lib.voice-stream))
+(local minibuffer (require :lib.minibuffer))
+(local hud (require :voice-hud))
 
-(def log (hs.logger.new "voice.fnl" "warning"))
+(local log (hs.logger.new "voice.fnl" "warning"))
 
-(def home (os.getenv "HOME"))
-(def config-file (.. home "/.config/voice/config.json"))
-(def data-dir (.. home "/.local/share/voice"))
-(def corrections-file (.. data-dir "/corrections.json"))
-(def curl "/usr/bin/curl")
-(def max-seconds 300)
+(local home (os.getenv "HOME"))
+(local config-file (.. home "/.config/voice/config.json"))
+(local data-dir (.. home "/.local/share/voice"))
+(local corrections-file (.. data-dir "/corrections.json"))
+(local curl "/usr/bin/curl")
+(local max-seconds 300)
 ;; Listening for spoken controls: how much to transcribe, and what counts as sound
-(def listen-seconds 3)
-(def loud-db -50)
-(def control-prompts
+(local listen-seconds 3)
+(local loud-db -50)
+(local control-prompts
        {:en "Stop dictation. Pause dictation. Resume dictation."
         :ko "받아쓰기 중지, 받아쓰기 일시 중지, 받아쓰기 계속"
         :ja "音声入力終了、音声入力一時停止、音声入力再開"})
 
-(defn enabled? []
+(fn enabled? []
   (not= nil (hs.fs.attributes config-file)))
 
-(defn find-ffmpeg []
+(fn find-ffmpeg []
   (find-first #(hs.fs.attributes $1)
               [(.. "/etc/profiles/per-user/" (os.getenv "USER") "/bin/ffmpeg")
                "/run/current-system/sw/bin/ffmpeg"
@@ -65,16 +64,15 @@ Everything runs against whisper-server on 127.0.0.1, and nothing happens unless
 
 ;; The running recording: {:task hs.task :path string :ready? boolean}, and
 ;; for dictation, what listening for spoken controls needs: see `start'.
-(def current (atom nil))
+(local current (atom nil))
 
-(defn recording? []
+(fn recording? []
   (let [rec (deref current)]
     (and rec (rec.task:isRunning))))
 
-(defn levels
+(fn levels [rec chunk]
   "Feed the microphone levels in ffmpeg's output CHUNK to the HUD. Chunks
 can end mid-line, so the rest waits for the next one."
-  [rec chunk]
   (let [buffered (.. (or rec.pending "") chunk)
         cut (or (buffered:match ".*()\n") 1)]
     (set rec.pending (buffered:sub cut))
@@ -91,24 +89,21 @@ can end mid-line, so the rest waits for the next one."
 
 ;; Corrections ======================================
 
-(defn read-corrections []
+(fn read-corrections []
   (or (and (hs.fs.attributes corrections-file) (hs.json.read corrections-file))
       {}))
 
-(defn correct
+(fn correct [text language]
   "TEXT with the learned corrections for LANGUAGE (or all, for auto) applied."
-  [text language]
   (vt.correct (or text "") (read-corrections) (or language :auto)))
 
-(defn replace
+(fn replace [text heard meant]
   "TEXT with whole-word HEARD replaced by MEANT."
-  [text heard meant]
   (vt.replace (or text "") (or heard "") (or meant "")))
 
-(defn remember
+(fn remember [language heard meant]
   "From now on, correct HEARD to MEANT in LANGUAGE (guessed from HEARD if auto).
 Returns the language it went under."
-  [language heard meant]
   (let [language (if (or (= language nil) (= language :auto))
                      (vt.language-of heard)
                      language)
@@ -127,19 +122,18 @@ Returns the language it went under."
 
 ;; Language ==========================================
 
-(defn config []
+(fn config []
   (and (enabled?) (hs.json.read config-file)))
 
-(defn language
+(fn language []
   "The language to transcribe as, shared with Emacs."
-  []
   (or (hs.settings.get :voice.language) :en))
 
-(defn set-language [lang]
+(fn set-language [lang]
   (hs.settings.set :voice.language lang)
   lang)
 
-(defn languages []
+(fn languages []
   (let [cfg (or (config) {})]
     (conj (vec (or cfg.languages [])) :auto)))
 
@@ -150,27 +144,26 @@ Returns the language it went under."
 ;; Paused stretches are still recorded, to hear "resume", but left out of the
 ;; audio that `stop' returns.
 
-(defn listener-endpoint
+(fn listener-endpoint [?for-hints]
   "The listener's endpoint; FOR-HINTS, the config's larger model for short
 commands, if it has one."
-  [?for-hints]
   (let [cfg (config)]
     (or (and ?for-hints (?. cfg :hints)) (?. cfg :listener))))
 
-(defn pause-recording [rec]
+(fn pause-recording [rec]
   (when (not rec.paused)
     (when-let [at (va.data-size rec.path)]
       (table.insert rec.ranges [rec.active-from at])
       (set rec.paused true)
       (hud.set-phase :paused))))
 
-(defn resume-recording [rec]
+(fn resume-recording [rec]
   (when rec.paused
     (set rec.active-from (or (va.data-size rec.path) rec.active-from))
     (set rec.paused false)
     (hud.set-phase :listening)))
 
-(defn heard-control [rec control]
+(fn heard-control [rec control]
   (when (= (deref current) rec)
     (case control
       :pause (pause-recording rec)
@@ -179,19 +172,18 @@ commands, if it has one."
               (set rec.stopping true)
               (rec.on-stop)))))
 
-(def curl-configs (atom 0))
+(local curl-configs (atom 0))
 
-(defn curl-quote [s]
+(fn curl-quote [s]
   (.. "\"" (-> s (: :gsub "\\" "\\\\") (: :gsub "\"" "\\\"")
                 (: :gsub "\n" "\\n") (: :gsub "\r" "\\r") (: :gsub "\t" "\\t"))
       "\""))
 
-(defn curl-task
+(fn curl-task [callback args]
   "An hs.task running curl with ARGS, whose --form-string fields go in a config
 file instead: hs.task hands arguments over decomposed (NFD), 설 as ᄉ ᅥ ᆯ and
 バ as ハ and ゙, which whisper takes for other words. The file goes once
 curl's done."
-  [callback args]
   (swap! curl-configs inc)
   (let [path (string.format "%svoice-%s-%d.curl" (hs.fs.temporaryDirectory)
                             (os.date "%Y%m%d-%H%M%S") (deref curl-configs))
@@ -212,10 +204,9 @@ curl's done."
                    (callback ...))
                  argv)))
 
-(defn check-tail
+(fn check-tail [rec]
   "Transcribe the last few seconds of REC with the listener, and act on a
 spoken control at their end."
-  [rec]
   (let [lang (or (hs.settings.get :voice.language) :en)
         out (.. rec.path ".tail.wav")]
     (when (va.tail rec.path listen-seconds out)
@@ -239,10 +230,9 @@ spoken control at their end."
             (set rec.checking task)
             (os.remove out))))))
 
-(defn listen-tick
+(fn listen-tick [rec]
   "Check again if there has been sound since the last check began, in the
 last few seconds."
-  [rec]
   (let [now (hs.timer.secondsSinceEpoch)]
     (when (and (= (deref current) rec) rec.ready? (not rec.checking) (not rec.stopping)
                rec.loud-at (> rec.loud-at (or rec.checked-at 0))
@@ -250,12 +240,12 @@ last few seconds."
       (set rec.checked-at now)
       (check-tail rec))))
 
-(defn stop-listening [rec]
+(fn stop-listening [rec]
   (when rec.listen-timer (rec.listen-timer:stop))
   (when rec.checking (rec.checking:terminate))
   (when rec.live (set rec.live.done true)))
 
-(defn emacs-spoken-stop []
+(fn emacs-spoken-stop []
   ((. (require :emacs) :emacsclient)
    ["-e" "(when (fboundp 'voice-spoken-stop) (voice-spoken-stop))"]
    (fn [] nil)))
@@ -267,14 +257,13 @@ last few seconds."
 ;; are heard in the same passes. The text is the small model's; the full one
 ;; still transcribes the whole recording at the end.
 
-(def live-step 0.5) ; seconds of new audio before the next pass
-(def pause-keep 4) ; seconds kept while paused, to hear "resume dictation"
-(def bytes-per-second 32000)
+(local live-step 0.5) ; seconds of new audio before the next pass
+(local pause-keep 4) ; seconds kept while paused, to hear "resume dictation"
+(local bytes-per-second 32000)
 
-(defn elisp-string
+(fn elisp-string [s]
   "S as an Elisp string of ASCII only: emacsclient's arguments come through
 hs.task decomposed (NFD), Hangul as loose jamo."
-  [s]
   (.. "\""
       (-> s
           (: :gsub "\\" "\\\\")
@@ -286,9 +275,8 @@ hs.task decomposed (NFD), Hangul as loose jamo."
                     (string.format "\\U%08X" c)))))
       "\""))
 
-(defn push-emacs
+(fn push-emacs [live]
   "Send LIVE's latest text to Emacs, one emacsclient at a time."
-  [live]
   (if live.pushing
       (set live.dirty true)
       (do (set live.pushing true)
@@ -302,12 +290,11 @@ hs.task decomposed (NFD), Hangul as loose jamo."
              (when (and live.dirty (not live.done))
                (push-emacs live)))))))
 
-(defn live-render
+(fn live-render [rec]
   "Show what's been heard so far: the committed text with its markers carried
 out, except an unfinished marker at its end (\"question\" might become \"?\"),
 which goes with the words still pending to the preview. A spoken command
 is shown as heard."
-  [rec]
   (let [live rec.live
         st live.stream
         raw (vs.committed-text st)
@@ -327,10 +314,9 @@ is shown as heard."
       (hud.live text preview)
       (when live.emacs (push-emacs live)))))
 
-(defn live-control
+(fn live-control [rec words]
   "Act on a spoken control at the end of what's been said since the last one.
 Only dictation has them."
-  [rec words]
   (let [live rec.live
         st live.stream
         said (if rec.paused
@@ -347,9 +333,8 @@ Only dictation has them."
         (vs.restart st st.buffer-start))
       (heard-control rec control))))
 
-(defn live-pass
+(fn live-pass [rec upto]
   "Transcribe REC's buffer up to UPTO bytes, then take in the words."
-  [rec upto]
   (let [live rec.live
         st live.stream
         from (* 2 (math.floor (* st.buffer-start 16000)))
@@ -389,9 +374,8 @@ Only dictation has them."
             (set rec.checking task)
             (os.remove out))))))
 
-(defn live-tick
+(fn live-tick [rec]
   "Start the next pass once there's enough new audio, and the last is done."
-  [rec]
   (let [live rec.live
         st live.stream
         upto (and (= (deref current) rec) rec.ready? (not rec.checking) (not rec.stopping)
@@ -409,11 +393,10 @@ Only dictation has them."
           (do (set live.passed-at now)
               (live-pass rec upto))))))
 
-(defn sweep
+(fn sweep []
   "Delete recordings left behind by a crash or reload, and curl configs: anything
 of ours in the temporary directory untouched for 15 minutes, past any recording
 (5 at most) and its transcription (5 more)."
-  []
   (let [dir (hs.fs.temporaryDirectory)
         cutoff (- (os.time) (* 15 60))]
     (each [name (hs.fs.dir dir)]
@@ -425,22 +408,21 @@ of ours in the temporary directory untouched for 15 minutes, past any recording
             (os.remove file)))))))
 
 ;; For testing: a WAV to play in real time instead of the microphone, until reload.
-(def test-input (atom nil))
+(local test-input (atom nil))
 
-(defn input-args
+(fn input-args [args]
   "ARGS for ffmpeg, recording from `test-input' if that's set."
-  [args]
   (let [input (deref test-input)]
     (if (not input) args
         (let [at (index-of #(= $1 "avfoundation") args)]
           (keep-indexed (fn [i a]
-                          (cond (= i (- at 1)) "-re"
-                                (= i at) nil
-                                (= i (+ at 2)) input
-                                :else a))
+                          (if (= i (- at 1)) "-re"
+                              (= i at) nil
+                              (= i (+ at 2)) input
+                              a))
                         args)))))
 
-(defn start
+(fn start [hint cancel-hint listen live ?language]
   "Start recording 16 kHz mono from the default input, showing the HUD with
 HINT on how to stop (and CANCEL-HINT on how to cancel while transcribing).
 For dictation, LISTEN says how a spoken \"stop dictation\" stops it: a
@@ -449,7 +431,6 @@ LIVE (\"live\", or \"emacs\" to also send it to voice.el) shows the text
 as it's said; \"commands\" sends a spoken command to voice.el as it's said,
 for its hints. ?LANGUAGE is the one the HUD shows, if not dictation's.
 Returns \"ok\" or an error message."
-  [hint cancel-hint listen live ?language]
   (let [ffmpeg (find-ffmpeg)]
     (if (not (enabled?)) "error: voice isn't set up on this machine"
         (recording?) "error: already recording"
@@ -524,15 +505,13 @@ Returns \"ok\" or an error message."
                   (stop-listening rec)
                   "error: couldn't start ffmpeg"))))))
 
-(defn ready?
+(fn ready? []
   "Whether audio is being captured yet."
-  []
   (if (and (recording?) (. (deref current) :ready?)) "yes" "no"))
 
-(defn stop
+(fn stop [keep-hud]
   "Stop recording; returns the WAV's path, or an error message. The HUD goes,
 unless KEEP-HUD: then it shows that transcription is under way."
-  [keep-hud]
   (if keep-hud (hud.set-phase :transcribing) (hud.hide))
   (if (not (deref current)) "error: not recording"
       (let [rec (deref current)
@@ -553,9 +532,8 @@ unless KEEP-HUD: then it shows that transcription is under way."
               (os.remove path)
               (or out "error: couldn't splice the audio"))))))
 
-(defn cancel
+(fn cancel []
   "Stop recording and discard the audio."
-  []
   (let [result (stop)]
     (when (not (result:match "^error:"))
       (os.remove result))
@@ -566,29 +544,28 @@ unless KEEP-HUD: then it shows that transcription is under way."
 ;; itself once it's over; the config's hints model (or else the listener)
 ;; transcribes it.
 
-(def heard-quiet 0.6) ; seconds of quiet that end an utterance
-(def heard-min 3) ; tenths of a second of sound that make one
-(def hear-timeout 10) ; seconds to wait for it to start
-(def hear-max 6) ; seconds it may last
-(def hearing (atom nil))
+(local heard-quiet 0.6) ; seconds of quiet that end an utterance
+(local heard-min 3) ; tenths of a second of sound that make one
+(local hear-timeout 10) ; seconds to wait for it to start
+(local hear-max 6) ; seconds it may last
+(local hearing (atom nil))
 
-(defn stop-hearing []
+(fn stop-hearing []
   (when-let [h (deref hearing)]
     (h.timer:stop)
     (when h.task (h.task:terminate))
     (reset! hearing nil)))
 
-(def kept (atom nil)) ; the last utterance, while it may be heard again
+(local kept (atom nil)) ; the last utterance, while it may be heard again
 
-(defn drop-kept []
+(fn drop-kept []
   (when-let [path (deref kept)]
     (os.remove path)
     (reset! kept nil)))
 
-(defn transcribe
+(fn transcribe [listener path lang prompt callback]
   "Post PATH to LISTENER in LANG (\"auto\" for whisper to tell), primed with
 PROMPT; CALLBACK gets the text or nil. Returns the task, or nil."
-  [listener path lang prompt callback]
   (let [task (curl-task
               
               (fn [code stdout _]
@@ -605,11 +582,10 @@ PROMPT; CALLBACK gets the text or nil. Returns the task, or nil."
                listener])]
     (when (task:start) task)))
 
-(defn heard
+(fn heard [h path]
   "Transcribe the utterance at PATH for H with the listener. It's kept until
 the next one, or hearing's cancelled, for the callback to hear it again in
 another language."
-  [h path]
   (let [again (fn [lang prompt callback]
                 (if (and (= (deref kept) path) (not (deref hearing)))
                     (when (not (transcribe h.listener path lang prompt callback))
@@ -632,13 +608,12 @@ another language."
       (reset! hearing nil)
       (h.callback nil))))
 
-(defn hear-tick [h]
+(fn hear-tick [h]
   (let [rec (deref current)
         now (hs.timer.secondsSinceEpoch)
         spoke? (and rec rec.loud-at (>= (or rec.loud-count 0) heard-min))]
     (when (and spoke? (not h.heard-from)) (set h.heard-from now))
-    (cond
-      (or (not rec) (not= rec h.rec)) (do (stop-hearing) (h.callback nil :gone))
+    (if (or (not rec) (not= rec h.rec)) (do (stop-hearing) (h.callback nil :gone))
         (and spoke? (or rec.ended? (> (- now rec.loud-at) heard-quiet)
                         (> (- now h.heard-from) hear-max)))
         (let [path (stop true)]
@@ -649,14 +624,13 @@ another language."
         (and (not spoke?) (or rec.ended? (> (- now h.started) hear-timeout)))
         (do (stop-hearing) (cancel) (h.callback nil :timeout)))))
 
-(defn hear
+(fn hear [{: hint : prompt : language} callback]
   "Record one short utterance, showing HINT, and once it's over call CALLBACK
 with what the listener made of it in LANGUAGE (\"auto\" to tell; dictation's
 by default), primed with PROMPT, and a function to hear it again in another
 language, as (again LANG PROMPT CALLBACK). Or nil and why: :timeout if nothing
 was said, :gone if the recording was stopped elsewhere. Returns \"ok\" or an
 error message."
-  [{:keys [hint prompt language]} callback]
   (let [listener (listener-endpoint true)]
     (if (not listener) "error: no listener model configured"
         (let [result (start hint "esc to cancel" nil nil language)]
@@ -670,9 +644,8 @@ error message."
                                                       (hear-tick h))))
                 "ok"))))))
 
-(defn cancel-hearing
+(fn cancel-hearing []
   "Stop listening for a short command, if it is, throwing it away."
-  []
   (drop-kept)
   (when-let [h (deref hearing)]
     (stop-hearing)
@@ -684,26 +657,25 @@ error message."
 
 ;; The dictation in flight: {:phase :starting|:listening|:transcribing
 ;;                           :app :window :language :task :timer}
-(def dictation (atom nil))
-(def escape (atom nil))
-(def paused-emms (atom false))
+(local dictation (atom nil))
+(local escape (atom nil))
+(local paused-emms (atom false))
 
-(defn say [msg]
+(fn say [msg]
   (minibuffer.message msg))
 
-(defn emacs-running? []
+(fn emacs-running? []
   (not= nil (hs.application.find "org.gnu.Emacs" true)))
 
-(defn emacs-media
+(fn emacs-media [form]
   "Pause or resume EMMS via voice.el, if Emacs runs; its music would end up in
 the transcript otherwise."
-  [form]
   (when (emacs-running?)
     ((. (require :emacs) :emacsclient)
      ["-e" (.. "(when (require 'voice nil t) " form ")")]
      (fn [] nil))))
 
-(defn finish []
+(fn finish []
   (when-let [timer (?. (deref dictation) :timer)]
     (timer:stop))
   (when-let [hotkey (deref escape)]
@@ -714,16 +686,15 @@ the transcript otherwise."
   (reset! dictation nil)
   (hud.hide))
 
-(defn same-place? [d]
+(fn same-place? [d]
   (let [app (hs.application.frontmostApplication)
         window (hs.window.focusedWindow)]
     (and app d.app (= (app:pid) (d.app:pid))
          (= (and window (window:id)) (and d.window (d.window:id))))))
 
-(defn paste
+(fn paste [text]
   "Paste TEXT where the cursor is, then put the clipboard back. Both writes
 are marked transient so clipboard histories skip them."
-  [text]
   (let [saved (hs.pasteboard.readAllData)]
     (hs.pasteboard.writeAllData {"public.utf8-plain-text" text
                                  "org.nspasteboard.TransientType" ""})
@@ -736,24 +707,23 @@ are marked transient so clipboard histories skip them."
             (assoc saved "org.nspasteboard.TransientType" ""))
            (hs.pasteboard.clearContents))))))
 
-(def last-dictation (atom nil))
+(local last-dictation (atom nil))
 
-(defn ax
+(fn ax [f]
   "F's result, or nil if the Accessibility call fails, as many apps' do."
-  [f]
   (let [(ok result) (pcall f)]
     (when ok result)))
 
-(defn focused-element []
+(fn focused-element []
   (ax #(: (hs.axuielement.systemWideElement) :attributeValue :AXFocusedUIElement)))
 
-(defn text-at [element location len]
+(fn text-at [element location len]
   (when (and element location (>= location 0))
     (let [s (ax #(element:parameterizedAttributeValue
                   :AXStringForRange {: location :length len}))]
       (when (= (type s) :string) s))))
 
-(defn deliver [d text]
+(fn deliver [d text]
   (if (same-place? d)
       (let [element (focused-element)
             selection (and element (ax #(element:attributeValue :AXSelectedTextRange)))
@@ -770,14 +740,12 @@ are marked transient so clipboard histories skip them."
       (do (hs.pasteboard.setContents text)
           (say (.. "Voice: focus moved, so copied instead: " text)))))
 
-(defn prompt
+(fn prompt [lang]
   "Whisper's prompt for LANG, from the configured vocabulary."
-  [lang]
   (vt.prompt (?. (config) :vocabulary lang) lang))
 
-(defn words
+(fn words [text]
   "TEXT's words from macOS's on-device tokenizer, which knows Japanese, or nil."
-  [text]
   (let [(ok result)
         (hs.osascript.javascript
          (.. "ObjC.import('NaturalLanguage');
@@ -792,16 +760,14 @@ for (let i = 0; i < ranges.count; i++) {
 out;"))]
     (when (and ok (= (type result) :table)) result)))
 
-(defn candidates
+(fn candidates [text]
   "Words of TEXT that might have been misheard, one per line."
-  [text]
   (table.concat (vt.word-candidates text (words text)) "\n"))
 
-(defn transcribe-file
+(fn transcribe-file [path lang callback]
   "Transcribe the WAV at PATH as LANG with the local server, then delete it and
 call CALLBACK with the corrected text, or nil and what went wrong. Returns the
 curl task, or nil if it couldn't start."
-  [path lang callback]
   (let [cfg (config)
         words (?. cfg :vocabulary lang)
         task (curl-task
@@ -829,19 +795,17 @@ curl task, or nil if it couldn't start."
         task
         (do (os.remove path) nil))))
 
-(defn markers
+(fn markers [text]
   "TEXT's spoken dictation markers carried out (\"new line\", \"question
 mark\", \"stop dictation\", \"scratch that\"), as JSON {text, stopped,
 scratch} so that leading and trailing newlines survive the trip to Emacs;
 scratch: take back the previous dictation."
-  [text]
   (let [(text stopped scratch) (vt.markers (or text ""))]
     (hs.json.encode {: text : stopped : scratch})))
 
-(defn take-back
+(fn take-back []
   "Delete the last dictation where it was pasted, for a \"scratch that\" said
 on its own, if it's still there and that app is in front. Whether it was."
-  []
   (let [{: element : location : text : app} (or (deref last-dictation) {})
         front (hs.application.frontmostApplication)
         len (and text (vt.utf16-length text))]
@@ -853,7 +817,7 @@ on its own, if it's still there and that app is in front. Whether it was."
       (reset! last-dictation nil)
       true)))
 
-(defn transcribe [d path]
+(fn transcribe [d path]
   (set d.phase :transcribing)
   (set d.task
        (transcribe-file path d.language
@@ -873,9 +837,8 @@ on its own, if it's still there and that app is in front. Whether it was."
     (finish)
     (say "Voice: couldn't run curl")))
 
-(defn cancel-dictation
+(fn cancel-dictation []
   "Stop the global dictation and throw it away."
-  []
   (when-let [d (deref dictation)]
     (if (= d.phase :transcribing)
         (when d.task (d.task:terminate))
@@ -883,9 +846,9 @@ on its own, if it's still there and that app is in front. Whether it was."
     (finish)
     (say "Voice: cancelled")))
 
-(declare stop-dictation)
+(var stop-dictation nil)
 
-(defn start-dictation []
+(fn start-dictation []
   (let [d {:phase :starting
            :app (hs.application.frontmostApplication)
            :window (hs.window.focusedWindow)
@@ -917,34 +880,32 @@ on its own, if it's still there and that app is in front. Whether it was."
                           (finish)
                           (say "Voice: no audio from the microphone"))))))))))
 
-(defn stop-dictation []
-  (let [d (deref dictation)
-        path (stop true)]
-    (when d.timer (d.timer:stop))
-    (when (deref paused-emms)
-      (reset! paused-emms false)
-      (emacs-media "(voice--resume-media)"))
-    (if (path:match "^error:")
-        (do (finish) (say (.. "Voice: " (path:gsub "^error: " ""))))
-        (transcribe d path))))
+(set stop-dictation
+     (fn []
+       (let [d (deref dictation)
+             path (stop true)]
+         (when d.timer (d.timer:stop))
+         (when (deref paused-emms)
+           (reset! paused-emms false)
+           (emacs-media "(voice--resume-media)"))
+         (if (path:match "^error:")
+             (do (finish) (say (.. "Voice: " (path:gsub "^error: " ""))))
+             (transcribe d path)))))
 
-(defn dictate
+(fn dictate []
   "Start dictating into the app in front, or stop and paste the transcript.
 In Emacs, voice-dictate does it instead, inserting at point."
-  []
   (let [front (hs.application.frontmostApplication)
         d (deref dictation)]
-    (cond
-      (not (enabled?)) (say "Voice isn't set up on this machine")
-      (and (not d) front (= (front:bundleID) "org.gnu.Emacs"))
-      ((. (require :emacs) :run-command) :voice-dictate)
-      (= (?. d :phase) :transcribing) (say "Voice: still transcribing the last one")
-      d (stop-dictation)
-      :else (start-dictation))))
+    (if (not (enabled?)) (say "Voice isn't set up on this machine")
+        (and (not d) front (= (front:bundleID) "org.gnu.Emacs"))
+        ((. (require :emacs) :run-command) :voice-dictate)
+        (= (?. d :phase) :transcribing) (say "Voice: still transcribing the last one")
+        d (stop-dictation)
+        (start-dictation))))
 
-(defn choose-language
+(fn choose-language []
   "Pick the language to transcribe as, for Emacs too."
-  []
   (when (enabled?)
     (let [chooser (hs.chooser.new
                    (fn [choice]
@@ -956,10 +917,9 @@ In Emacs, voice-dictate does it instead, inserting at point."
                             (languages)))
       (chooser:show))))
 
-(defn fix-in-place
+(fn fix-in-place [fixed]
   "Replace the last dictation with FIXED where it was pasted, if it's still
 there and that app is in front; else copy FIXED. Whether it was replaced."
-  [fixed]
   (let [{: element : location : text : app} (deref last-dictation)
         front (hs.application.frontmostApplication)
         len (vt.utf16-length text)]
@@ -973,7 +933,7 @@ there and that app is in front; else copy FIXED. Whether it was replaced."
         (do (hs.pasteboard.setContents fixed)
             false))))
 
-(defn correct-as [heard meant]
+(fn correct-as [heard meant]
   (let [{: text :language spoken} (deref last-dictation)
         fixed (vt.replace text heard meant)
         language (remember spoken heard meant)]
@@ -987,10 +947,9 @@ there and that app is in front; else copy FIXED. Whether it was replaced."
         (say (.. "Voice: " heard " → " meant ", for " language
                  " from now on; couldn't edit it there, so copied the fixed text")))))
 
-(defn correct-dictation
+(fn correct-dictation []
   "Fix a misheard word of the last dictation, there and from now on.
 In Emacs, voice-correct does it instead."
-  []
   (let [front (hs.application.frontmostApplication)]
     (if (not (enabled?)) (say "Voice isn't set up on this machine")
         (and front (= (front:bundleID) "org.gnu.Emacs"))
@@ -1013,7 +972,7 @@ In Emacs, voice-correct does it instead."
                                          (correct-as heard meant)))})
                       (minibuffer.set-input heard)))))}))))
 
-(defn edit-corrections []
+(fn edit-corrections []
   ((. (require :emacs) :run-command) :voice-edit-corrections))
 
 {: start : stop : cancel :ready ready? :recording recording? :enabled enabled?

@@ -7,21 +7,18 @@
 ;; an app failing the probe is left out for a while, twice as long each time
 ;; it fails again, so a hung app costs a probe only now and then.
 
-(require-macros :lib.clojure)
-(ns lib.ordered-windows
-  (:require [lib.core :refer [atom deref swap! assoc distinct keep filter
-                              mapcat reduce assoc!]]))
+(local {: atom : deref : swap! : assoc : distinct : keep : filter : mapcat
+        : reduce : assoc!} (require :lib.core))
 
-(def probe-timeout 0.1)
-(def first-retry 30)
-(def max-retry 900)
+(local probe-timeout 0.1)
+(local first-retry 30)
+(local max-retry 900)
 
 ;; pid -> {:until when to probe it again :wait the current backoff}.
-(def unresponsive (atom {}))
+(local unresponsive (atom {}))
 
-(defn responsive?
+(fn responsive? [app]
   "Whether APP answers accessibility requests promptly."
-  [app]
   (let [pid (app:pid)
         now (hs.timer.secondsSinceEpoch)
         skipped (. (deref unresponsive) pid)]
@@ -43,9 +40,8 @@
                        {:until (+ now wait) : wait})))
             (not slow?))))))
 
-(defn windows-of
+(fn windows-of [pid ?own?]
   "The windows of the app PID to list; see `ordered-windows` for ?OWN?."
-  [pid ?own?]
   (let [app (hs.application.applicationForPID pid)]
     (if (= pid hs.processInfo.processID)
         (if (and ?own? app)
@@ -55,11 +51,10 @@
             (app:visibleWindows)
             []))))
 
-(defn ordered-windows
+(fn ordered-windows [?own?]
   "Visible windows, front to back, of the apps that respond. With ?OWN?,
   Hammerspoon's own standard windows too, such as the console, but not its
   canvases; it has no Dock icon, so it is otherwise left out."
-  [?own?]
   (let [pids (distinct (keep #$1.kCGWindowOwnerPID
                              (or (hs.window.list false) [])))
         by-id (reduce (fn [m win] (assoc! m (or (win:id) -1) win))

@@ -1,6 +1,5 @@
 (require-macros :lib.clojure)
-(ns lib.hyper
-  (:require [lib.core :refer [find-first atom deref reset!]]))
+(local {: find-first : atom : deref : reset!} (require :lib.core))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -14,54 +13,53 @@
 ;; - In config.fnl, put :hyper in a global key binding's mods list like [:hyper]
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def hyper (hs.hotkey.modal.new))
-(def enabled (atom false))
+(local hyper (hs.hotkey.modal.new))
+(local enabled (atom false))
 
-(defn enter-hyper-mode
+(fn enter-hyper-mode []
   "
   Globally enables hyper mode
   Only performs a side effect of marking the mode as enabled and enabling the
   hotkey modal.
   "
-  []
   (reset! enabled true)
   (: hyper :enter))
 
-(defn exit-hyper-mode
+(fn exit-hyper-mode []
   "
   Globally disables hyper mode
   Only performs a side effect of marking the mode as not enabled and exits
   hyper mode
   "
-  []
   (reset! enabled false)
   (: hyper :exit))
 
-(defn unbind-key
+(fn unbind-key [key]
   "
   Remove a binding from the hyper hotkey modal
   Performs a side effect when a binding matches a target key
   Side effect: Changes hotkey modal
   "
-  [key]
   (when-let [binding (find-first (fn [{:msg msg}]
                                    (= msg key))
                                  hyper.keys)]
     (: binding :delete)))
 
-(defn bind
+(fn bind [key f]
   "
   Bind a key on the hyper hotkey modal
   Takes a key string and a function to call when key is pressed
   Returns a function to remove the binding for this key.
   "
-  [key f]
   (: hyper :bind nil key nil f)
   (fn unbind
     []
     (unbind-key key)))
 
-(defn bind-spec
+(fn bind-spec [{:key key
+                :press press-f
+                :release release-f
+                :repeat repeat-f}]
   "
   Creates a hyper hotkey modal binding based on a binding spec table
   Takes a table:
@@ -70,16 +68,12 @@
   - release <function> A function to bind when the key is released
   - repeat <function> A function to bind when thek ey is repeated
   "
-  [{:key key
-    :press press-f
-    :release release-f
-    :repeat repeat-f}]
   (: hyper :bind nil key press-f release-f repeat-f)
   (fn unbind
     []
     (unbind-key key)))
 
-(defn init
+(fn init [config]
   "
   Initializes the hyper module
   - Binds the hyper keys defined in config.fnl
@@ -88,19 +82,17 @@
   - Binds the config.hyper key to enter hyper mode on press and exit upon
     release.
   "
-  [config]
   (let [h (or config.hyper {})]
     (hs.hotkey.bind (or h.mods [])
                     h.key
                     enter-hyper-mode
                     exit-hyper-mode)))
 
-(defn enabled?
+(fn enabled? []
   "
   An API function to check if hyper mode is enabled
   Returns true if hyper mode is enabled
   "
-  []
   (= (deref enabled) true))
 
 

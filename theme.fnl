@@ -4,31 +4,27 @@ moving through the candidates previews each on the minibuffer itself. RET
 keeps the selected one (across reloads); C-g or ESC goes back. `emacs` follows
 Emacs' theme, `auto` the macOS appearance.
 "
-(require-macros :lib.clojure)
-(ns theme
-  (:require [lib.minibuffer :as minibuffer]
-            [lib.theme :as theme]
-            [lib.core :refer [atom deref reset! map remove concat]]))
+(local minibuffer (require :lib.minibuffer))
+(local theme (require :lib.theme))
+(local {: atom : deref : reset! : map : remove : concat} (require :lib.core))
 
-(defn annotation [name]
-  (cond (= name :emacs)
-        (.. "follows Emacs: " (or (theme.emacs-theme) "no word from it yet"))
-        (= name :auto)
-        (.. "follows the appearance: " theme.auto-themes.dark " / "
-            theme.auto-themes.light)
-        :else (. theme.themes name :description)))
+(fn annotation [name]
+  (if (= name :emacs)
+      (.. "follows Emacs: " (or (theme.emacs-theme) "no word from it yet"))
+      (= name :auto)
+      (.. "follows the appearance: " theme.auto-themes.dark " / "
+          theme.auto-themes.light)
+      (. theme.themes name :description)))
 
-(defn candidates
+(fn candidates []
   "`emacs`, the theme names and `auto`, the selected one first."
-  []
   (let [current (theme.selected)
         names (concat [:emacs] theme.names [:auto])]
     (map (fn [name] {:text name :annotation (annotation name) :theme name})
          (concat [current] (remove #(= $1 current) names)))))
 
-(defn pick
+(fn pick []
   "Choose a colour theme, previewing each candidate as it is selected."
-  []
   (let [original (theme.selected)
         previewed (atom original)
         preview (fn [name]

@@ -11,24 +11,21 @@ hold thousands of rows, and walking them over AX stalls Hammerspoon.
 "
 
 (require-macros :lib.clojure)
-(ns netnewswire
-  (:require [lib.core :refer [some map]]
-            [lib.modes :refer [menu-item notify]]))
+(local {: some : map} (require :lib.core))
+(local {: menu-item : notify} (require :lib.modes))
 
-(def opaque-roles {:AXOutline true :AXTable true :AXWebArea true :AXToolbar true})
+(local opaque-roles {:AXOutline true :AXTable true :AXWebArea true :AXToolbar true})
 
-(defn find-pane [element role depth]
+(fn find-pane [element role depth]
   (some (fn [child]
           (let [child-role (: child :attributeValue :AXRole)]
-            (cond
-              (= child-role role) child
-              (and (not (. opaque-roles child-role)) (< depth 12))
-              (find-pane child role (+ depth 1)))))
+            (if (= child-role role) child
+                (and (not (. opaque-roles child-role)) (< depth 12))
+                (find-pane child role (+ depth 1)))))
         (or (: element :attributeValue :AXChildren) [])))
 
-(defn focus-pane
+(fn focus-pane [role name]
   "Returns a command fn focusing the main window's pane with AXRole ROLE."
-  [role name]
   (fn [app]
     (let [window (: app :mainWindow)
           pane (and window (find-pane (hs.axuielement.windowElement window) role 0))]
@@ -36,7 +33,7 @@ hold thousands of rows, and walking them over AX stalls Hammerspoon.
           (: pane :setAttributeValue :AXFocused true)
           (notify (.. "Pane not found: " name))))))
 
-(def menu-commands
+(local menu-commands
        [;; General
         [:netnewswire.refresh "Refresh" ["File" "Refresh"]]
         [:netnewswire.search "Article search…" ["Edit" "Find" "Article Search…"]]
@@ -89,7 +86,7 @@ hold thousands of rows, and walking them over AX stalls Hammerspoon.
         [:netnewswire.window.activity "Activity log" ["Window" "Activity Log"]]
         [:netnewswire.window.errors "Error log" ["Window" "Error Log"]]])
 
-(def commands
+(local commands
   (into {:netnewswire.pane.feeds {:title "Focus feeds" :fn (focus-pane :AXOutline "feeds")}
          :netnewswire.pane.timeline {:title "Focus timeline" :fn (focus-pane :AXTable "timeline")}
          :netnewswire.pane.article {:title "Focus article" :fn (focus-pane :AXWebArea "article")}}

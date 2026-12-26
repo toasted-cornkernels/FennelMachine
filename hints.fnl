@@ -68,26 +68,25 @@ M-RET hovers.
 "
 
 (require-macros :lib.clojure)
-(ns hints
-  (:require [lib.core :as c]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]
-            [lib.voice-hints :as vh]
-            [lib.which-key :as which-key]
-            [lib.theme :as theme]
-            [lib.ordered-windows :refer [ordered-windows]]))
+(local c (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local vh (require :lib.voice-hints))
+(local which-key (require :lib.which-key))
+(local theme (require :lib.theme))
+(local {: ordered-windows} (require :lib.ordered-windows))
 
-(def log (hs.logger.new "hints.fnl" "info"))
-(def types hs.eventtap.event.types)
+(local log (hs.logger.new "hints.fnl" "info"))
+(local types hs.eventtap.event.types)
 
 ;; g is left out so that C-g can always cancel.
-(def hint-chars "sadfjklewcmpuio")
-(def max-visited 8000)
-(def time-budget-ns 1.5e9)
-(def max-windows 10)
+(local hint-chars "sadfjklewcmpuio")
+(local max-visited 8000)
+(local time-budget-ns 1.5e9)
+(local max-windows 10)
 ;; Keeping scans from holding up Hammerspoon (one table: a chunk can only
 ;; have 200 locals).
-(def scan
+(local scan
   {;; A scan this slow (ms) is logged, with where the time went.
    :slow-ms 500
    ;; Seconds an app gets to answer one accessibility request while
@@ -104,13 +103,13 @@ M-RET hovers.
 ;; parked (batppuccin's sky for right click, green double, flamingo hold, yellow
 ;; hover, blue drag, red copy, teal caret, peach parked); the caret mode cursor
 ;; is the theme's cursor colour, as Emacs's is.
-(def palette (setmetatable {} {:__index #(when (= (type $2) :string)
-                                           (. theme.palette (.. "hint-" $2)))}))
-(def font-size 16)
-(def pad-x 5)
-(def pad-y 2)
+(local palette (setmetatable {} {:__index #(when (= (type $2) :string)
+                                             (. theme.palette (.. "hint-" $2)))}))
+(local font-size 16)
+(local pad-x 5)
+(local pad-y 2)
 
-(def font-name
+(local font-name
   (let [preferred :D2CodingLigatureNF]
     (if (c.includes? (hs.styledtext.fontNames) preferred)
         preferred
@@ -121,7 +120,7 @@ M-RET hovers.
 ;; Geometry
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn intersection [a b]
+(fn intersection [a b]
   (let [x1 (math.max a.x b.x)
         y1 (math.max a.y b.y)
         x2 (math.min (+ a.x a.w) (+ b.x b.w))
@@ -129,30 +128,28 @@ M-RET hovers.
     (when (and (> x2 x1) (> y2 y1))
       {:x x1 :y y1 :w (- x2 x1) :h (- y2 y1)})))
 
-(defn bounds
+(fn bounds [rects]
   "The smallest rectangle containing every one of RECTS."
-  [rects]
   (let [x1 (math.min (table.unpack (c.map #$.x rects)))
         y1 (math.min (table.unpack (c.map #$.y rects)))
         x2 (math.max (table.unpack (c.map #(+ $.x $.w) rects)))
         y2 (math.max (table.unpack (c.map #(+ $.y $.h) rects)))]
     {:x x1 :y y1 :w (- x2 x1) :h (- y2 y1)}))
 
-(defn inside? [rect point]
+(fn inside? [rect point]
   (and (>= point.x rect.x) (< point.x (+ rect.x rect.w))
        (>= point.y rect.y) (< point.y (+ rect.y rect.h))))
 
-(defn contains? [outer inner]
+(fn contains? [outer inner]
   (and (<= outer.x inner.x) (<= outer.y inner.y)
        (>= (+ outer.x outer.w) (+ inner.x inner.w))
        (>= (+ outer.y outer.h) (+ inner.y inner.h))))
 
-(defn center [rect]
+(fn center [rect]
   {:x (+ rect.x (/ rect.w 2)) :y (+ rect.y (/ rect.h 2))})
 
-(defn subtract
+(fn subtract [rect hole]
   "The parts of RECT outside HOLE, as up to four rectangles."
-  [rect hole]
   (let [cut (intersection rect hole)]
     (if (not cut) [rect]
         (let [right (+ rect.x rect.w)
@@ -165,17 +162,16 @@ M-RET hovers.
                        :h cut.h}]]
           (c.filter #(and (> $.w 0) (> $.h 0)) pieces)))))
 
-(def merge-pieces
+(local merge-pieces
   ;; The helpers are made once, here: with metadata on, every closure made
   ;; records its arglist, and these run for every element of a scan.
   (let [join (fn [a b]
-               (cond
-                 (and (= a.x b.x) (= a.w b.w)
-                      (or (= (+ a.y a.h) b.y) (= (+ b.y b.h) a.y)))
-                 {:x a.x :y (math.min a.y b.y) :w a.w :h (+ a.h b.h)}
-                 (and (= a.y b.y) (= a.h b.h)
-                      (or (= (+ a.x a.w) b.x) (= (+ b.x b.w) a.x)))
-                 {:x (math.min a.x b.x) :y a.y :w (+ a.w b.w) :h a.h}))
+               (if (and (= a.x b.x) (= a.w b.w)
+                        (or (= (+ a.y a.h) b.y) (= (+ b.y b.h) a.y)))
+                   {:x a.x :y (math.min a.y b.y) :w a.w :h (+ a.h b.h)}
+                   (and (= a.y b.y) (= a.h b.h)
+                        (or (= (+ a.x a.w) b.x) (= (+ b.x b.w) a.x)))
+                   {:x (math.min a.x b.x) :y a.y :w (+ a.w b.w) :h a.h}))
         ;; The first two pieces that join, and what they join into.
         joinable (fn [ps]
                    (accumulate [found nil i a (ipairs ps) &until found]
@@ -190,7 +186,7 @@ M-RET hovers.
         (merge-pieces (doto pieces (tset i ab) (table.remove j)))
         pieces))))
 
-(def uncovered
+(local uncovered
   (let [cut (fn [pieces hole]
               ;; Collected in place: this runs for every element of a scan,
               ;; within its time budget.
@@ -210,17 +206,16 @@ M-RET hovers.
 ;; Accessibility tree
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn attr
+(fn attr [element name]
   "Read an AX attribute, returning nil if the element has gone stale."
-  [element name]
   (let [(ok value) (pcall #(: element :attributeValue name))]
     (when ok value)))
 
-(defn has-action? [element names]
+(fn has-action? [element names]
   (let [(ok actions) (pcall #(: element :actionNames))]
     (and ok actions (c.some #(c.includes? names $) actions))))
 
-(def clickable-roles
+(local clickable-roles
        {:AXButton true :AXLink true :AXCheckBox true :AXRadioButton true
         :AXPopUpButton true :AXMenuButton true :AXComboBox true
         :AXTextField true :AXTextArea true :AXDisclosureTriangle true
@@ -229,7 +224,7 @@ M-RET hovers.
 
 ;; Clickable elements whose children are never worth a hint of their own, plus
 ;; content that never contains anything clickable.
-(def leaf-roles
+(local leaf-roles
        {:AXButton true :AXLink true :AXCheckBox true :AXRadioButton true
         :AXPopUpButton true :AXMenuButton true :AXComboBox true
         :AXTextField true :AXTextArea true :AXDisclosureTriangle true
@@ -238,24 +233,24 @@ M-RET hovers.
         :AXValueIndicator true :AXSplitter true})
 
 ;; Scroll bar parts are AXButtons too.
-(def skipped-subroles
+(local skipped-subroles
        {:AXIncrementArrow true :AXDecrementArrow true
         :AXIncrementPage true :AXDecrementPage true})
 
 ;; Notification Center's cards: pressing one opens it (or expands a stack).
-(def notification-subroles
+(local notification-subroles
        {:AXNotificationCenterAlert true :AXNotificationCenterBanner true
         :AXNotificationCenterAlertStack true
         :AXNotificationCenterBannerStack true})
 
-(defn focusable? [element]
+(fn focusable? [element]
   (let [(ok settable) (pcall #(: element :isAttributeSettable :AXFocused))]
     (and ok settable)))
 
-(defn degenerate? [frame]
+(fn degenerate? [frame]
   (or (<= frame.w 1) (<= frame.h 1)))
 
-(defn within-parent? [element]
+(fn within-parent? [element]
   (let [frame (attr element :AXFrame)
         parent (attr element :AXParent)
         outer (and parent (attr parent :AXFrame))]
@@ -264,57 +259,53 @@ M-RET hovers.
                     :w (+ outer.w 2) :h (+ outer.h 2)}
                    frame))))
 
-(defn clickable? [element role subrole in-row? _ parent-role]
-  (cond
-    (. skipped-subroles subrole) false
-    (. notification-subroles subrole) true
-    ;; Notification Center's widgets, which open their app when clicked.
-    (and (= parent-role :AXOpaqueProviderGroup) (= role :AXGroup)) true
-    ;; Table cells are reachable through their row; free-standing cells
-    ;; (e.g. Chromium grids) are not.
-    (= role :AXCell) (not in-row?)
-    ;; A row's text that can't take focus is just its label, such as a file
-    ;; name in Finder's list view, and the row already has a hint.
-    (and in-row? (or (= role :AXTextField) (= role :AXTextArea)))
-    (focusable? element)
-    ;; Text that can be pressed and focused is an item, e.g. Calendar's
-    ;; events; web page text is neither. Calendar keeps the events hidden
-    ;; behind "+N more" with stale frames sticking out of their day, so the
-    ;; text must lie within its container.
-    (= role :AXStaticText)
-    (and (has-action? element [:AXPress]) (focusable? element)
-         (within-parent? element))
-    ;; Finder icon view items are images with an Open action.
-    (= role :AXImage) (has-action? element [:AXOpen :AXPress])
-    (. clickable-roles role) true
-    :else false))
+(fn clickable? [element role subrole in-row? _ parent-role]
+  (if (. skipped-subroles subrole) false
+      (. notification-subroles subrole) true
+      ;; Notification Center's widgets, which open their app when clicked.
+      (and (= parent-role :AXOpaqueProviderGroup) (= role :AXGroup)) true
+      ;; Table cells are reachable through their row; free-standing cells
+      ;; (e.g. Chromium grids) are not.
+      (= role :AXCell) (not in-row?)
+      ;; A row's text that can't take focus is just its label, such as a file
+      ;; name in Finder's list view, and the row already has a hint.
+      (and in-row? (or (= role :AXTextField) (= role :AXTextArea)))
+      (focusable? element)
+      ;; Text that can be pressed and focused is an item, e.g. Calendar's
+      ;; events; web page text is neither. Calendar keeps the events hidden
+      ;; behind "+N more" with stale frames sticking out of their day, so the
+      ;; text must lie within its container.
+      (= role :AXStaticText)
+      (and (has-action? element [:AXPress]) (focusable? element)
+           (within-parent? element))
+      ;; Finder icon view items are images with an Open action.
+      (= role :AXImage) (has-action? element [:AXOpen :AXPress])
+      (. clickable-roles role) true
+      false))
 
-(defn now [] (hs.timer.absoluteTime))
+(fn now [] (hs.timer.absoluteTime))
 
-(defn scan.short-timeouts
+(fn scan.short-timeouts [on?]
   "Make apps that are slow to answer accessibility requests time out after
   `scan.ax-timeout`, or back to macOS's default."
-  [on?]
   (pcall #(: (hs.axuielement.systemWideElement) :setTimeout
              (if on? scan.ax-timeout 0))))
 
-(def min-shown 8)
+(local min-shown 8)
 
-(defn shown-enough?
+(fn shown-enough? [shown frame]
   "Whether SHOWN, the part of FRAME that is scrolled into view and uncovered,
   is big enough to label: at least `min-shown` each way, or half of a smaller
   element, so that a sliver of a row at the edge of a list is not."
-  [shown frame]
   (and shown
        (>= shown.w (math.min min-shown (/ frame.w 2)))
        (>= shown.h (math.min min-shown (/ frame.h 2)))))
 
-(def table-roles {:AXTable true :AXOutline true})
+(local table-roles {:AXTable true :AXOutline true})
 
-(defn header-extent
+(fn header-extent [table-element]
   "The area TABLE-ELEMENT's column header covers, if it has one. Finder's
   header is a zero-height group whose buttons float over the rows."
-  [table-element]
   (let [header (attr table-element :AXHeader)
         frame (and header (attr header :AXFrame))]
     (when frame
@@ -326,7 +317,7 @@ M-RET hovers.
                 x2 (math.max (+ b.x b.w) (+ frame.x frame.w))]
             (values header {:x x1 :y b.y :w (- x2 x1) :h b.h})))))))
 
-(defn collect-tree
+(fn collect-tree [root {: clip : occluders : window : panel} acc budget pick?]
   "Walk ROOT's accessibility tree and append a candidate to ACC for every
   element satisfying PICK? (default `clickable?`) that is visible: inside CLIP
   (narrowed by each enclosing scroll area) and not entirely under the
@@ -338,74 +329,69 @@ M-RET hovers.
   such as the header of Finder's list view, which holds its column buttons.
   The pids of apps showing web content are recorded in BUDGET.web-pids, and
   candidates inside it are marked `web?`, the web area they are in."
-  [root {: clip : occluders : window : panel} acc budget pick?]
   ;; ACC and BUDGET are the caller's fresh tables, filled in as transients:
   ;; this walks thousands of elements.
   (let [pid (and window (: window :pid))]
-    (letfn [(visit [element clip occluders in-row? in-web? thin? parent-role]
-              (c.assoc! budget :visited (+ budget.visited 1))
-              (when (and (< budget.visited max-visited) (< (now) budget.deadline))
-                (let [role (attr element :AXRole)
-                      subrole (attr element :AXSubrole)
-                      frame (attr element :AXFrame)
-                      visible (and frame (intersection frame clip))
-                      pass-through? (and frame (degenerate? frame) (not thin?)
-                                         (inside? clip frame))]
-                  (when (or (= frame nil) pass-through?
-                            (and visible (not (degenerate? frame))
-                                 (not (c.some #(contains? $ visible) occluders))))
-                    (let [shown (and visible (not (degenerate? frame))
-                                     (uncovered visible occluders))]
-                      (when (and (shown-enough? shown frame)
-                                 ((or pick? clickable?) element role subrole in-row?
-                                                        in-web? parent-role))
-                        (c.conj! acc {: element : role : subrole :frame shown
-                                      : window : panel :web? in-web?})))
-                    (when (and pid budget.web-pids (= role :AXWebArea))
-                      (c.assoc! budget.web-pids pid true))
-                    ;; A menu bar item's menu is only worth walking while it is open.
-                    (when (or (not (. leaf-roles role))
-                              (and (= role :AXMenuBarItem) (attr element :AXSelected)))
-                      (let [clip (if (and visible (= role :AXScrollArea)) visible clip)
-                            in-row? (or in-row? (= role :AXRow))
-                            in-web? (or in-web? (and (= role :AXWebArea) element))
-                            (header covered) (when (. table-roles role)
-                                               (header-extent element))
-                            under-header (if covered (c.conj occluders covered) occluders)]
-                        (doseq [child (or (attr element :AXChildren) [])]
-                          (visit child clip
-                                 (if (= child header) occluders under-header)
-                                 in-row? in-web? (or thin? pass-through?) role))))))))]
-      (visit root clip occluders false false false))))
+    (fn visit [element clip occluders in-row? in-web? thin? parent-role]
+      (c.assoc! budget :visited (+ budget.visited 1))
+      (when (and (< budget.visited max-visited) (< (now) budget.deadline))
+        (let [role (attr element :AXRole)
+              subrole (attr element :AXSubrole)
+              frame (attr element :AXFrame)
+              visible (and frame (intersection frame clip))
+              pass-through? (and frame (degenerate? frame) (not thin?)
+                                 (inside? clip frame))]
+          (when (or (= frame nil) pass-through?
+                    (and visible (not (degenerate? frame))
+                         (not (c.some #(contains? $ visible) occluders))))
+            (let [shown (and visible (not (degenerate? frame))
+                             (uncovered visible occluders))]
+              (when (and (shown-enough? shown frame)
+                         ((or pick? clickable?) element role subrole in-row?
+                                                in-web? parent-role))
+                (c.conj! acc {: element : role : subrole :frame shown
+                              : window : panel :web? in-web?})))
+            (when (and pid budget.web-pids (= role :AXWebArea))
+              (c.assoc! budget.web-pids pid true))
+            ;; A menu bar item's menu is only worth walking while it is open.
+            (when (or (not (. leaf-roles role))
+                      (and (= role :AXMenuBarItem) (attr element :AXSelected)))
+              (let [clip (if (and visible (= role :AXScrollArea)) visible clip)
+                    in-row? (or in-row? (= role :AXRow))
+                    in-web? (or in-web? (and (= role :AXWebArea) element))
+                    (header covered) (when (. table-roles role)
+                                       (header-extent element))
+                    under-header (if covered (c.conj occluders covered) occluders)]
+                (doseq [child (or (attr element :AXChildren) [])]
+                  (visit child clip
+                         (if (= child header) occluders under-header)
+                         in-row? in-web? (or thin? pass-through?) role))))))))
+    (visit root clip occluders false false false)))
 
-(defn screen-frame
+(fn screen-frame [rect]
   "The full frame of the screen RECT is mostly on."
-  [rect]
   (: (or (hs.screen.find (center rect)) (hs.screen.mainScreen)) :fullFrame))
 
-(defn on-screen-frame
+(fn on-screen-frame [rect]
   "Clip RECT to the screen it is mostly on."
-  [rect]
   (intersection rect (screen-frame rect)))
 
 ;; Clicks this close outside a window's edge go to the window, to resize it.
-(def resize-margin 4)
+(local resize-margin 4)
 
 
 ;; Overlay windows (see `painted-frames`) have the AXUnknown subrole, unlike
 ;; windows, dialogs and panels.
-(defn scan.overlay?
+(fn scan.overlay? [subrole frame screen]
   "Whether a window with SUBROLE and FRAME is a transparent overlay as large
   as its SCREEN."
-  [subrole frame screen]
   (and (= subrole :AXUnknown)
        (>= frame.w (* 0.9 screen.w)) (>= frame.h (* 0.9 screen.h))))
 
-(defn scan.click-through?
+(fn scan.click-through? [win frame]
   "Whether clicks at a few points spread over WIN's FRAME reach other apps,
   i.e. WIN only draws on part of itself, e.g. a desktop pet, rather than
   covering the screen, e.g. a presentation."
-  [win frame]
   (let [pid (: (: win :application) :pid)]
     (c.some (fn [[fx fy]]
               (let [(ok hit) (pcall hs.axuielement.systemElementAtPosition
@@ -413,22 +399,21 @@ M-RET hovers.
                 (and ok hit (not= (: hit :pid) pid))))
             [[0.5 0.5] [0.25 0.25] [0.75 0.25] [0.25 0.75] [0.75 0.75]])))
 
-(defn screen-clip []
+(fn screen-clip []
   (bounds (c.map #(: $ :fullFrame) (hs.screen.allScreens))))
 
 ;; pid -> {:until :wait}, for apps too slow to answer for now.
-(def unresponsive-pids (c.atom {}))
+(local unresponsive-pids (c.atom {}))
 
-(defn app-attribute
+(fn app-attribute [app name]
   "Read attribute NAME of APP's accessibility element. Some processes never
   answer accessibility requests (e.g. WebKit content processes), and others
   are only busy for a moment, e.g. an alert's app still starting up; a slow
   one is skipped for a while, twice as long each time it is slow again."
-  [app name]
   (let [pid (: app :pid)
         skipped (. (c.deref unresponsive-pids) pid)
         clock (hs.timer.secondsSinceEpoch)]
-    (when-not (and skipped (< clock skipped.until))
+    (when (not (and skipped (< clock skipped.until)))
       (let [element (hs.axuielement.applicationElement app)
             _ (pcall #(: element :setTimeout 0.1))
             started (now)
@@ -440,52 +425,46 @@ M-RET hovers.
         value))))
 
 ;; Windows of agent apps that are drawn as overlays rather than panels.
-(def skipped-panel-subroles {:AXUnknown true})
+(local skipped-panel-subroles {:AXUnknown true})
 
-(def max-overlay-depth 6)
+(local max-overlay-depth 6)
 
-(defn painted-frames
+(fn painted-frames [win]
   "The frames WIN actually draws over the windows below it. Notification
   Center draws its alerts and widgets on a transparent window as large as the
   screen, and Gogh its avatar (exposing nothing inside), so such a window is
   looked through, along with the layers inside it spanning (nearly) the
   screen's width or height, down to the cards on it."
-  [win]
   (let [frame (attr win :AXFrame)
         screen (and frame (screen-frame frame))]
-    (cond
-      (not frame) []
-      (not (or (contains? frame screen)
-               (scan.overlay? (attr win :AXSubrole) frame screen)))
-      [frame]
-      :else
-      (let [layer? (fn [f depth]
-                     (and (< depth max-overlay-depth)
-                          (or (>= f.w (* 0.9 screen.w)) (>= f.h (* 0.9 screen.h)))))]
-        (letfn [(visit [element depth]
-                  (let [f (attr element :AXFrame)]
-                    (cond
-                      (not f) []
-                      (layer? f depth)
-                      (c.mapcat #(visit $ (+ depth 1)) (or (attr element :AXChildren) []))
-                      (and (> f.w 1) (> f.h 1)) [f]
-                      :else [])))]
-          (visit win 0))))))
+    (if (not frame) []
+        (not (or (contains? frame screen)
+                 (scan.overlay? (attr win :AXSubrole) frame screen)))
+        [frame]
+        (let [layer? (fn [f depth]
+                       (and (< depth max-overlay-depth)
+                            (or (>= f.w (* 0.9 screen.w)) (>= f.h (* 0.9 screen.h)))))]
+          (fn visit [element depth]
+            (let [f (attr element :AXFrame)]
+              (if (not f) []
+                  (layer? f depth)
+                  (c.mapcat #(visit $ (+ depth 1)) (or (attr element :AXChildren) []))
+                  (and (> f.w 1) (> f.h 1)) [f]
+                  [])))
+          (visit win 0)))))
 
-(defn window-order
+(fn window-order []
   "Window id -> position in the on-screen stacking order, front first."
-  []
   (into {} (c.map-indexed (fn [i info] [info.kCGWindowNumber (+ i 1)])
                           (or (hs.window.list true) []))))
 
-(defn window-roots
+(fn window-roots [floating ?panels]
   "Visible standard windows, front to back, each clipped to its screen and
   occluded by the windows in front of it, including their resize margins,
   and by the FLOATING panel frames in front of it (a panel's window can lie
   behind, e.g. Steam's). A window in front of one of the ?PANELS roots
   occludes it in turn. A transparent overlay as large as the screen, such as
   Gogh's desktop avatar, only occludes what it draws."
-  [floating ?panels]
   (let [order (window-order)
         step (fn [{: roots : occluders &as acc} win]
                ;; A tooltip goes away as soon as the pointer moves to click.
@@ -519,7 +498,7 @@ M-RET hovers.
                       :occluders (c.concat occluders covers)})))]
     (. (c.reduce step {:roots [] :occluders []} (ordered-windows true)) :roots)))
 
-(defn panel-roots
+(fn panel-roots [clip]
   "Windows of agent (menu-bar-only) apps, which `hs.window.orderedWindows`
   leaves out, e.g. the Emoji & Symbols picker and Character Viewer, and
   system alerts such as a crash report. A popover can extend far past its
@@ -527,7 +506,6 @@ M-RET hovers.
   popovers. Panels are taken front to back, each covered by those in front,
   as alerts pile up in the middle of the screen. Returns the roots and the
   frames they cover."
-  [clip]
   (let [order (window-order)
         panel (fn [win]
                 (let [popovers (c.keep #(when (= (attr $ :AXRole) :AXPopover)
@@ -547,7 +525,7 @@ M-RET hovers.
                        ;; Hammerspoon is an agent app too: skip our own overlays.
                        (if (and (= (: app :kind) 0)
                                 (not= (: app :pid) hs.processInfo.processID))
-                           (c.keep #(when-not (. skipped-panel-subroles (attr $ :AXSubrole))
+                           (c.keep #(when (not (. skipped-panel-subroles (attr $ :AXSubrole)))
                                       (panel $))
                                    (or (app-attribute app :AXWindows) []))
                            [])))
@@ -569,12 +547,11 @@ M-RET hovers.
                   {:roots [] :frames []} panels)]
     (values roots frames)))
 
-(defn hidden-bar-frame
+(fn hidden-bar-frame [frame]
   "Where FRAME, a status item's, shows once its menu bar does, if the menu bar
   is hidden now, e.g. by a full screen app: hidden, the bar slides up past the
   screen's top edge, so the item's bottom lies as far above the edge as its top
   will lie below it."
-  [frame]
   (when (and frame (not (degenerate? frame)))
     (let [x (+ frame.x (/ frame.w 2))
           bottom (+ frame.y frame.h)]
@@ -584,15 +561,14 @@ M-RET hovers.
                     {:x frame.x :y (- (* 2 full.y) bottom) :w frame.w :h frame.h})))
               (hs.screen.allScreens)))))
 
-(defn chrome-roots
+(fn chrome-roots [clip]
   "The frontmost app's menu bar, every app's status menu items and the Dock.
   Status items of a hidden menu bar are returned as candidates of their own,
   labelled where they will show: pressing one brings the menu bar back."
-  [clip]
   (let [root (fn [element] {: element : clip :occluders []})
-        menubar (some-> (hs.application.frontmostApplication)
-                        (hs.axuielement.applicationElement)
-                        (attr :AXMenuBar))
+        menubar (-?> (hs.application.frontmostApplication)
+                     (hs.axuielement.applicationElement)
+                     (attr :AXMenuBar))
         ;; Each status item, as a root, or as a candidate where it shows once
         ;; its hidden bar does; app by app, each item read as it's found.
         items (->> (hs.application.runningApplications)
@@ -617,25 +593,23 @@ M-RET hovers.
                       (if dock [(root (hs.axuielement.applicationElement dock))] []))
             (c.keep #$.hidden items))))
 
-(defn dedupe
+(fn dedupe [candidates]
   "Drop candidates that would put a second label on the same spot, such as a
   row and the free-standing cell inside it."
-  [candidates]
   (let [seen {}]
     (c.filter (fn [cand]
                 (let [p (center cand.frame)
                       key (.. (math.floor (/ p.x 4)) ":" (math.floor (/ p.y 4)))]
-                  (when-not (. seen key)
+                  (when (not (. seen key))
                     (c.assoc! seen key true))))
               candidates)))
 
 ;; The pids of the apps woken so far.
-(def woken-pids (c.atom {}))
+(local woken-pids (c.atom {}))
 
-(defn chromium?
+(fn chromium? [app]
   "Chromium and Electron apps ship a crashpad handler with their framework.
   An app without a bundle (a helper that's still launching) makes :path throw."
-  [app]
   (let [(ok path) (pcall #(: app :path))
         frameworks (.. (or (and ok path) "") "/Contents/Frameworks")]
     ;; The directory is read only as far as the first handler.
@@ -647,7 +621,7 @@ M-RET hovers.
                       (hs.fs.attributes (.. helpers "browser_crashpad_handler"))
                       false)))))))
 
-(defn wake
+(fn wake [app]
   "Electron and Chromium only build their web accessibility tree once an
   assistive app asks for it, which AXManualAccessibility does without the
   side effects of AXEnhancedUserInterface. Some Chromium builds (e.g. the
@@ -655,7 +629,6 @@ M-RET hovers.
   Safari (WebKit) builds the tree the first time a client lists the web
   view's children. Either way it arrives asynchronously, up to a few seconds
   later. Returns true if APP was asked to build a tree."
-  [app]
   (let [element (hs.axuielement.applicationElement app)
         set! (fn [name]
                (let [(ok result) (pcall #(: element :setAttributeValue name true))]
@@ -666,11 +639,10 @@ M-RET hovers.
         (and (chromium? app) (do (set! :AXEnhancedUserInterface) true))
         false)))
 
-(defn wake-web-content
+(fn wake-web-content [roots]
   "Wake every app with a window among ROOTS, and the frontmost one, the
   first time it is seen. Returns the newly seen pids, each mapped to whether
   it was asked to build a web tree."
-  [roots]
   (let [front (hs.application.frontmostApplication)
         apps (cond-> (c.keep #(and $.window (: $.window :application)) roots)
                front (c.conj front))]
@@ -682,12 +654,11 @@ M-RET hovers.
                           (c.assoc fresh pid (wake app))))))
               {} apps)))
 
-(defn collect-candidates
+(fn collect-candidates [?pick ?chrome? ?budget-ns]
   "The candidates on screen, and what the rescan needs: the pids woken for
   the first time, the pids showing web content and their web hint counts.
   ?PICK replaces `clickable?`, and leaves out the menu bar and the Dock unless
   ?CHROME? is set."
-  [?pick ?chrome? ?budget-ns]
   (scan.short-timeouts true)
   (let [acc []
         budget {:visited 0 :deadline (+ (now) (or ?budget-ns time-budget-ns))
@@ -742,20 +713,18 @@ M-RET hovers.
 ;; Text, for copying a range of it
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn param
+(fn param [element name value]
   "Read a parameterized AX attribute, nil if the element has gone stale."
-  [element name value]
   (let [(ok result) (pcall #(: element :parameterizedAttributeValue name value))]
     (when ok result)))
 
-(defn string-value [element ?name]
+(fn string-value [element ?name]
   (let [value (attr element (or ?name :AXValue))]
     (when (and (= (type value) :string) (value:find "%S"))
       value)))
 
-(defn text-target?
+(fn text-target? [element role subrole _ in-web?]
   "Text on a web page, links included, and native labels and text fields."
-  [element role subrole _ in-web?]
   (if in-web?
       (or (= role :AXLink) (and (= role :AXStaticText) (string-value element) true))
       (and (or (= role :AXStaticText) (= role :AXTextField) (= role :AXTextArea))
@@ -764,18 +733,17 @@ M-RET hovers.
            true)))
 
 ;; Web text this tall may wrap; it is split into lines, each labelled.
-(def single-line-height 30)
-(def max-lines 200)
+(local single-line-height 30)
+(local max-lines 200)
 
-(defn chromium-web? [web]
+(fn chromium-web? [web]
   (not= nil (attr web :ChromeAXNodeId)))
 
-(defn marker-order
+(fn marker-order [web]
   "A function telling whether text marker A comes before B in WEB, or at it.
   WebKit numbers its markers through the page; Chromium's numbers count from
   the start of the element a marker is in, so there it asks which of the two
   starts the range they make."
-  [web]
   (if (chromium-web? web)
       (fn [a b]
         (or (= a b)
@@ -786,11 +754,10 @@ M-RET hovers.
               j (param web :AXIndexForTextMarker b)]
           (and i j (<= i j))))))
 
-(defn char-bounds
+(fn char-bounds [web from to]
   "The bounds of the character between markers FROM and TO. Chromium gives
   the whole page's when the two are in different elements, as at the end of
   one, so then the element's own are asked for."
-  [web from to]
   (let [bounds (param web :AXBoundsForTextMarkerRange
                       (hs.axuielement.axtextmarker.newRange from to))]
     (if (and bounds (< bounds.w 200) (< bounds.h 200))
@@ -801,11 +768,10 @@ M-RET hovers.
                    (param element :AXBoundsForRange {:location offset :length 1}))
               bounds)))))
 
-(defn chromium-string
+(fn chromium-string [web from to]
   "The text from marker FROM to TO in WEB, a Chromium page. Chromium leaves
   out the line breaks between blocks, where a step from a character to the
   next takes in no text, so one goes wherever such a step goes down a line."
-  [web from to]
   (let [before? (marker-order web)
         ;; A transient: a page's text can take thousands of steps.
         parts []]
@@ -815,24 +781,22 @@ M-RET hovers.
               text (and next (not= next marker)
                         (param web :AXStringForTextMarkerRange
                                (hs.axuielement.axtextmarker.newRange marker next)))]
-          (cond
-            (= text "") (recur next last true (+ n 1))
-            text (do
-                   (when (and gap? last (not (: (. last 3) :find "\n$")))
-                     (let [a (char-bounds web (. last 1) (. last 2))
-                           b (char-bounds web marker next)]
-                       (when (and a b (>= b.y (+ a.y (/ a.h 2))))
-                         (c.conj! parts "\n"))))
-                   (c.conj! parts text)
-                   (recur next [marker next text] false (+ n 1)))))))
+          (if (= text "") (recur next last true (+ n 1))
+              text (do
+                     (when (and gap? last (not (: (. last 3) :find "\n$")))
+                       (let [a (char-bounds web (. last 1) (. last 2))
+                             b (char-bounds web marker next)]
+                         (when (and a b (>= b.y (+ a.y (/ a.h 2))))
+                           (c.conj! parts "\n"))))
+                     (c.conj! parts text)
+                     (recur next [marker next text] false (+ n 1)))))))
     (table.concat parts)))
 
-(defn text-lines
+(fn text-lines [cand ?limit]
   "Web text candidate C as one candidate per line on screen, each with the
   text markers of its start and end, looking at no more than ?LIMIT lines. A
   text's first line can start halfway along the line, after a link, say, so it
   is labelled where it starts."
-  [cand ?limit]
   (let [web cand.web?
         range (param web :AXTextMarkerRangeForUIElement cand.element)
         start (and range (: range :startMarker))
@@ -842,43 +806,39 @@ M-RET hovers.
         line-candidate (fn [frame from to]
                          {:element cand.element :role cand.role :frame frame
                           :window cand.window :web? web :start from :end to})]
-    (cond
-      (not end) []
-      (or (not full) (<= full.h single-line-height))
-      [(line-candidate cand.frame start end)]
-      :else
-      (let [lines []]
-        (loop [i 1 marker start previous nil]
-          (when (and marker (<= i (or ?limit max-lines)))
-            (let [line (param web :AXLineTextMarkerRangeForTextMarker marker)
-                  line-end (and line (: line :endMarker))]
-              (when-not (or (not line-end) (and previous (before? line-end previous)))
-                (let [last? (before? end line-end)
-                      from (if (= i 1) start (: line :startMarker))
-                      to (if last? end line-end)
-                      bounds (param web :AXBoundsForTextMarkerRange
-                                    (hs.axuielement.axtextmarker.newRange from to))
-                      shown (and bounds (intersection bounds cand.frame))]
-                  (when (shown-enough? shown bounds)
-                    (c.conj! lines (line-candidate shown from to)))
-                  (recur (+ i 1)
-                         (when-not last?
-                           (param web :AXNextTextMarkerForTextMarker line-end))
-                         line-end))))))
-        lines))))
+    (if (not end) []
+        (or (not full) (<= full.h single-line-height))
+        [(line-candidate cand.frame start end)]
+        (let [lines []]
+          (loop [i 1 marker start previous nil]
+            (when (and marker (<= i (or ?limit max-lines)))
+              (let [line (param web :AXLineTextMarkerRangeForTextMarker marker)
+                    line-end (and line (: line :endMarker))]
+                (when (not (or (not line-end) (and previous (before? line-end previous))))
+                  (let [last? (before? end line-end)
+                        from (if (= i 1) start (: line :startMarker))
+                        to (if last? end line-end)
+                        bounds (param web :AXBoundsForTextMarkerRange
+                                      (hs.axuielement.axtextmarker.newRange from to))
+                        shown (and bounds (intersection bounds cand.frame))]
+                    (when (shown-enough? shown bounds)
+                      (c.conj! lines (line-candidate shown from to)))
+                    (recur (+ i 1)
+                           (when (not last?)
+                             (param web :AXNextTextMarkerForTextMarker line-end))
+                           line-end))))))
+          lines))))
 
-(defn text-candidates
+(fn text-candidates []
   "The text on screen: web text a line at a time, other text an element at a
   time."
-  []
   (let [candidates (collect-candidates text-target?)]
     (dedupe (c.mapcat #(if $.web? (text-lines $) [$]) candidates))))
 
-(defn drag-target?
+(fn drag-target? [element role subrole in-row? in-web?]
   "What can be clicked, text, which may be a draggable item's or a drop zone's,
   and images, unless they are in a row, which is labelled already. Named lists
   are drop zones too, such as the days of Calendar's month view."
-  [element role subrole in-row? in-web?]
   (or (clickable? element role subrole in-row?)
       (and (not in-row?)
            (or (text-target? element role subrole in-row? in-web?)
@@ -886,29 +846,27 @@ M-RET hovers.
                (and (= role :AXList) (string-value element :AXTitle)
                     true)))))
 
-(def drop-strip 24)
+(local drop-strip 24)
 
-(defn drag-candidates
+(fn drag-candidates []
   "What can be dragged or dropped on. Web text is labelled where it starts,
   not at the left of the paragraph it wraps in, so is dragged from there. A
   list, such as a day of Calendar's month view, is labelled and dropped on
   along its bottom, below what it holds, where there is usually room."
-  []
   (let [candidates (collect-candidates drag-target? true)]
     (dedupe
      (c.map (fn [cand]
               (let [line (and cand.web? (= cand.role :AXStaticText)
                               (c.first (text-lines cand 1)))
                     f cand.frame]
-                (cond
-                  line (c.assoc cand :frame line.frame)
-                  (and (= cand.role :AXList) (> f.h (* 2 drop-strip)))
-                  (c.assoc cand :frame {:x f.x :y (- (+ f.y f.h) drop-strip)
-                                        :w f.w :h drop-strip})
-                  :else cand)))
+                (if line (c.assoc cand :frame line.frame)
+                    (and (= cand.role :AXList) (> f.h (* 2 drop-strip)))
+                    (c.assoc cand :frame {:x f.x :y (- (+ f.y f.h) drop-strip)
+                                          :w f.w :h drop-strip})
+                    cand)))
             candidates))))
 
-(defn copy-text [text]
+(fn copy-text [text]
   (if (and text (text:find "%S"))
       (do
         (hs.pasteboard.setContents text)
@@ -919,13 +877,12 @@ M-RET hovers.
                              line)))))
       (minibuffer.message "No text to copy")))
 
-(defn select-text
+(fn select-text [a b hints]
   "Select the text from the start of A to the end of B, whichever comes
   first, and copy it. Web text is selected in the page, so Shift with the
   arrow keys can still adjust the end; other text, which can't be selected
   this way, is copied from A through B in HINTS order. Chromium ignores
   selections set this way, so there the text is only copied."
-  [a b hints]
   (let [web a.web?]
     (if (and web a.start b.start (= web b.web?))
         (let [chromium? (chromium-web? web)
@@ -940,7 +897,7 @@ M-RET hovers.
                         (or (and i (param web :AXTextMarkerForIndex i)) $))
               range (hs.axuielement.axtextmarker.newRange (remake first.start)
                                                           (remake last.end))]
-          (when-not chromium?
+          (when (not chromium?)
             ;; Focused, the page shows the selection as active, and takes keys.
             (pcall #(: web :setAttributeValue :AXFocused true))
             (pcall #(: web :setAttributeValue :AXSelectedTextMarkerRange range)))
@@ -955,10 +912,9 @@ M-RET hovers.
                      (c.map #(or (string-value $.element) (attr $.element :AXTitle))
                             (c.subvec hints (math.min i j) (+ (math.max i j) 1)))))))))
 
-(defn deselect-web
+(fn deselect-web [web]
   "Collapse WEB's selection to where it ends. True if text was selected.
   Chromium ignores selections set this way, so it is left alone."
-  [web]
   (let [range (and (not (chromium-web? web)) (attr web :AXSelectedTextMarkerRange))
         from (and range (param web :AXIndexForTextMarker (: range :startMarker)))
         to (and range (param web :AXIndexForTextMarker (: range :endMarker)))
@@ -968,10 +924,9 @@ M-RET hovers.
                             (hs.axuielement.axtextmarker.newRange marker marker)))]
         ok))))
 
-(defn deselect-focused
+(fn deselect-focused []
   "Collapse the selection of the focused text element, such as a text field,
   outside web pages. True if text was selected."
-  []
   (let [element (attr (hs.axuielement.systemWideElement) :AXFocusedUIElement)
         range (and element (not= (attr element :AXRole) :AXWebArea)
                    (attr element :AXSelectedTextRange))]
@@ -981,10 +936,9 @@ M-RET hovers.
                              :length 0}))]
         ok))))
 
-(defn clear-selections
+(fn clear-selections [candidates]
   "Clear the text selected in the web pages among CANDIDATES and in the
   focused text element."
-  [candidates]
   (let [webs (c.reduce (fn [webs cand]
                          (if (or (not cand.web?) (c.includes? webs cand.web?))
                              webs
@@ -999,11 +953,10 @@ M-RET hovers.
 ;; Labels
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn make-labels
+(fn make-labels [n ?chars]
   "N prefix-free labels as short as possible, using Vimium's scheme: keep
   expanding the oldest label by every character of ?CHARS (default
   `hint-chars`) until there are enough."
-  [n ?chars]
   (let [chars (c.seq (or ?chars hint-chars))
         ;; A transient queue: the labels from OFFSET on are the unexpanded.
         labels [""]]
@@ -1025,22 +978,21 @@ M-RET hovers.
 ;; Elements that do the right thing on AXPress without moving the pointer.
 ;; Rows, cells, images and text inputs get a real click instead: AXPress is not
 ;; supported there, and a click places the caret where the user expects.
-(def press-roles
+(local press-roles
   {:AXButton true :AXLink true :AXCheckBox true :AXRadioButton true
    :AXPopUpButton true :AXMenuButton true :AXDisclosureTriangle true
    :AXMenuBarItem true :AXMenuItem true :AXDockItem true})
 
 ;; A press this long opens e.g. the menu of Safari's speaker button; released
 ;; much later (about a second), the menu closes again.
-(def hold-time 0.5)
+(local hold-time 0.5)
 ;; The timer that ends a long press, kept from the garbage collector.
-(def release-timer (c.atom nil))
+(local release-timer (c.atom nil))
 
-(defn click
+(fn click [point {: button : mods : count : hold}]
   "Post a synthetic click at POINT with exactly MODS held, regardless of the
   keys physically down, then put the pointer back. HOLD keeps the button down
   that many seconds, a long press."
-  [point {: button : mods : count : hold}]
   (let [saved (hs.mouse.absolutePosition)
         right? (= button :right)
         down-type (if right? types.rightMouseDown types.leftMouseDown)
@@ -1065,38 +1017,37 @@ M-RET hovers.
             (: (event up-type n) :post))
           (restore)))))
 
-(defn press [element]
+(fn press [element]
   (let [(ok result) (pcall #(: element :performAction :AXPress))]
     (and ok result)))
 
-(def click-modifiers [:cmd :shift :alt :ctrl])
+(local click-modifiers [:cmd :shift :alt :ctrl])
 
-(defn held-modifiers [flags]
+(fn held-modifiers [flags]
   (c.filter #(. flags $) click-modifiers))
 
 ;; Keys typed before a label's last key to do something other than click. The
 ;; last two pick two labels: what to drag and where to, or where the text to
 ;; copy starts and ends.
-(def hint-actions {:r :right :t :double :h :hover :v :caret :g :drag :y :copy})
-(def action-names {:right "right click" :double "double click"
-                  :hold "press and hold" :hover "hover"
-                  :drag "drag" :copy "copy text" :caret "caret"})
-(def pair-actions {:drag true :copy true})
+(local hint-actions {:r :right :t :double :h :hover :v :caret :g :drag :y :copy})
+(local action-names {:right "right click" :double "double click"
+                    :hold "press and hold" :hover "hover"
+                    :drag "drag" :copy "copy text" :caret "caret"})
+(local pair-actions {:drag true :copy true})
 
 ;; Defined with caret mode below; picking a text after v starts it.
-(declare caret-mode)
+(var caret-mode nil)
 
 ;; The timers of the drag under way, kept from the garbage collector.
-(def drag-timers (c.atom []))
+(local drag-timers (c.atom []))
 
-(defn drag
+(fn drag [from to mods]
   "Drag from the middle of FROM to the middle of TO with MODS held, e.g. alt
   to copy a file, in small steps and with pauses: apps only start a drag once
   the pointer moves with the button down (selected text only after a pause,
   or the press starts a new selection), and targets only accept a drop once
   the pointer has lingered over them. Web text that can't be dragged gets
   selected instead, and stays selected (x clears it)."
-  [from to mods]
   (let [saved (hs.mouse.absolutePosition)
         a (center from.frame)
         b (center to.frame)
@@ -1121,10 +1072,9 @@ M-RET hovers.
     (at (+ moved 0.25) #(post types.leftMouseUp b))
     (at (+ moved 0.4) #(hs.mouse.absolutePosition saved))))
 
-(defn perform
+(fn perform [hint action flags]
   "Do ACTION (nil to click) on HINT with the modifiers in FLAGS held. A plain
   click on a button presses it through Accessibility instead."
-  [hint action flags]
   (let [point (center hint.frame)
         mods (held-modifiers flags)]
     (case action
@@ -1135,16 +1085,15 @@ M-RET hovers.
       :right (click point {:button :right : mods})
       :double (click point {:count 2 : mods})
       :hold (click point {:hold hold-time : mods})
-      _ (when-not (and (= (length mods) 0)
-                       (or (. press-roles hint.role)
-                           (. notification-subroles hint.subrole))
-                       (press hint.element))
+      _ (when (not (and (= (length mods) 0)
+                        (or (. press-roles hint.role)
+                            (. notification-subroles hint.subrole))
+                        (press hint.element)))
           (click point {: mods})))))
 
-(defn activate-hint
+(fn activate-hint [hint action flags]
   "Bring the hint's window forward first: a click on an inactive window often
   only activates it, and a pressed button should end up in front."
-  [hint action flags]
   (let [win hint.window
         focused (hs.window.focusedWindow)]
     (if (and win (not= action :hover)
@@ -1154,12 +1103,11 @@ M-RET hovers.
           (hs.timer.doAfter 0.15 #(perform hint action flags)))
         (perform hint action flags))))
 
-(defn activate-pair
+(fn activate-pair [from to action flags hints]
   "Drag FROM to TO, or copy the text from FROM to TO, bringing its window
   forward first so the selection can be adjusted from the keyboard. A drag
   leaves the windows as they are: the source's coming forward could cover the
   target."
-  [from to action flags hints]
   (if (= action :drag)
       (if (= from to)
           (minibuffer.message "Pick somewhere else to drop it")
@@ -1181,16 +1129,15 @@ M-RET hovers.
 ;; is typed, its canvases, event tap and timers. A session stays one table,
 ;; updated in place, for as long as it is up: timers it sets off tell whether
 ;; it still is by its identity.
-(def session (c.atom nil))
+(local session (c.atom nil))
 ;; Defined with scroll mode below; TAB in hint mode switches to it.
-(declare scroll-mode)
+(var scroll-mode nil)
 
-(def char-size
+(local char-size
   (hs.drawing.getTextDrawingSize "M" {:font font-name :size font-size}))
 
-(defn label-rect
+(fn label-rect [hint]
   "Small elements get a centred label, wide ones a label at their left edge."
-  [hint]
   (let [w (+ (* (length hint.label) char-size.w) (* 2 pad-x))
         h (+ char-size.h (* 2 pad-y))
         f hint.frame
@@ -1200,11 +1147,10 @@ M-RET hovers.
 
 ;; Panels that stay above the hint canvases whatever their level, such as
 ;; macOS 26's crash report alert: its frosted glass would blur the labels.
-(defn windows-above
+(fn windows-above []
   "The frames of the windows the window server keeps above the hint canvases,
   whatever their level, such as macOS 26's crash alerts; nil until the
   canvases are on screen."
-  []
   (let [own hs.processInfo.processID
         windows (or (hs.window.list true) [])]
     (when-let [ours (c.index-of #(and (= $.kCGWindowOwnerPID own)
@@ -1217,18 +1163,17 @@ M-RET hovers.
                     (let [b info.kCGWindowBounds]
                       {:x b.X :y b.Y :w b.Width :h b.Height})))))))
 
-(defn outside-labels
+(fn outside-labels [hints above]
   "Label rects for HINTS whose label would be drawn under a window in ABOVE,
   so it would be hidden or blurred: beside that window instead, left of it
   for elements in its left half, right of it otherwise, or the other side or
   below it if that runs off the screen, side by side where they would
   overlap."
-  [hints above]
   (let [gap 4
         place (fn [{: placed : taken &as acc} hint]
                 (let [r (label-rect hint)
                       w (c.find-first #(intersection $ r) above)]
-                  (if-not w
+                  (if (not w)
                     acc
                     (let [screen (screen-frame w)
                           free? (fn [rect]
@@ -1260,7 +1205,7 @@ M-RET hovers.
     (. (c.reduce place {:placed (c.transient {}) :taken (c.transient [])} hints)
        :placed)))
 
-(defn label-text [label typed]
+(fn label-text [label typed]
   (let [text (hs.styledtext.new label
                                 {:font {:name font-name :size font-size}
                                  :color {:hex palette.fg}
@@ -1269,44 +1214,42 @@ M-RET hovers.
         (: text :setStyle {:color {:hex palette.typed}} 1 (length typed))
         text)))
 
-(defn element-text
+(fn element-text [element]
   "Text describing ELEMENT and its first two levels of children, e.g. a Finder
   row's file name or a link's text, without repeats."
-  [element]
   ;; A transient, of the texts taken so far.
   (let [seen {}]
-    (letfn [(texts [e depth]
-              (c.concat
-               (c.keep (fn [name]
-                         (let [value (attr e name)]
-                           (when (and (= (type value) :string) (value:find "%S")
-                                      (not (. seen value)))
-                             (c.assoc! seen value true)
-                             (value:sub 1 200))))
-                       [:AXTitle :AXDescription :AXValue :AXHelp])
-               ;; A menu bar item's menu would match everything inside it.
-               (if (and (< depth 2) (not= (attr e :AXRole) :AXMenuBarItem))
-                   (c.mapcat #(texts $ (+ depth 1)) (or (attr e :AXChildren) []))
-                   [])))]
-      (str.join " " (texts element 0)))))
+    (fn texts [e depth]
+      (c.concat
+       (c.keep (fn [name]
+                 (let [value (attr e name)]
+                   (when (and (= (type value) :string) (value:find "%S")
+                              (not (. seen value)))
+                     (c.assoc! seen value true)
+                     (value:sub 1 200))))
+               [:AXTitle :AXDescription :AXValue :AXHelp])
+       ;; A menu bar item's menu would match everything inside it.
+       (if (and (< depth 2) (not= (attr e :AXRole) :AXMenuBarItem))
+           (c.mapcat #(texts $ (+ depth 1)) (or (attr e :AXChildren) []))
+           [])))
+    (str.join " " (texts element 0))))
 
-(defn visible-hints
+(fn visible-hints []
   "Hints matching the typed label prefix."
-  []
   (let [state (c.deref session)]
     (c.filter #(str.starts-with? $.label state.typed) state.hints)))
 
 ;; The bindings HUD in the bottom right corner of the main screen. It is drawn
 ;; beneath the labels, so those of elements behind it stay readable.
-(def hud {:palette theme.palette :font-size 13 :margin 12 :pad-x 12 :pad-y 8})
+(local hud {:palette theme.palette :font-size 13 :margin 12 :pad-x 12 :pad-y 8})
 
 ;; Whether the HUD is shown; `?` toggles it, and it stays so until toggled again.
-(def hud-shown? (c.atom true))
+(local hud-shown? (c.atom true))
 
-(defn toggle-hud []
+(fn toggle-hud []
   (c.swap! hud-shown? #(not $)))
 
-(defn hud-bindings [parked?]
+(fn hud-bindings [parked?]
   [[nil "On a label's last key:"]
    ["key" "click"]
    ["mods-key" "click with those modifiers"]
@@ -1329,7 +1272,7 @@ M-RET hovers.
    ["?" "hide this HUD"]
    ["ESC C-g" "cancel"]])
 
-(defn caret-bindings [visual]
+(fn caret-bindings [visual]
   (let [moves [["h l" "previous / next character"]
                ["j k" "next / previous line"]
                ["0 $" "start / end of the line"]
@@ -1359,7 +1302,7 @@ M-RET hovers.
               [(if visual "C-g q" "ESC C-g q") "leave"]]]
     (c.concat moves modes rest)))
 
-(defn scroll-bindings []
+(fn scroll-bindings []
   [[nil "Type an area's label to pick it, then:"]
    ["h j k l" "scroll while held"]
    ["S-hjkl" "scroll faster"]
@@ -1369,11 +1312,10 @@ M-RET hovers.
    ["?" "hide this HUD"]
    ["ESC C-g q" "leave"]])
 
-(defn hud-text
+(fn hud-text [title-text title-color bindings]
   "The HUD's text: TITLE-TEXT, then BINDINGS, [key description key-color]
   rows, where a row without a key is a subsection heading, with a blank line
   before it."
-  [title-text title-color bindings]
   (let [width (c.reduce (fn [w [key]] (math.max w (length (or key "")))) 0 bindings)
         font {:name font-name :size hud.font-size}
         styled (fn [text color]
@@ -1388,10 +1330,9 @@ M-RET hovers.
               (styled title-text title-color)
               bindings)))
 
-(defn hud-elements
+(fn hud-elements [canvas-frame screen-frame title-text title-color bindings]
   "Canvas elements for a HUD listing BINDINGS in the bottom right corner of
   SCREEN-FRAME, the part of the screen CANVAS-FRAME covers below the menu bar."
-  [canvas-frame screen-frame title-text title-color bindings]
   (let [text (hud-text title-text title-color bindings)
         size (hs.drawing.getTextDrawingSize text)
         w (+ (math.ceil size.w) (* 2 hud.pad-x))
@@ -1409,26 +1350,24 @@ M-RET hovers.
               :w (- w (* 2 hud.pad-x)) :h (- h (* 2 hud.pad-y))}
       : text}]))
 
-(def language-setting "hints.voice.language")
+(local language-setting "hints.voice.language")
 
-(defn voice-language
+(fn voice-language []
   "The language voice hints listen for: \"auto\" for whisper to tell."
-  []
   (or (hs.settings.get language-setting) :auto))
 
-(defn hud-title []
+(fn hud-title []
   (let [state (c.deref session)]
     (.. (if state.parked? "Hints (parked)" "Hints")
         (if state.voice (.. " · voice, " (vh.language-label (voice-language))) "")
         (if state.action
             (.. ": " (. action-names state.action)
-                (cond
-                  (not state.from) ""
-                  (= state.action :drag) ", now where to"
-                  :else ", now where it ends"))
+                (if (not state.from) ""
+                    (= state.action :drag) ", now where to"
+                    ", now where it ends"))
             ""))))
 
-(defn render []
+(fn render []
   (let [state (c.deref session)
         visible (visible-hints)
         outside (outside-labels visible (or (windows-above) []))
@@ -1477,7 +1416,7 @@ M-RET hovers.
                     visible)]
         (: canvas :replaceElements (c.concat hud-shown first-pick labels))))))
 
-(defn make-canvases []
+(fn make-canvases []
   (c.map (fn [screen]
            (let [frame (: screen :fullFrame)
                  canvas (hs.canvas.new frame)]
@@ -1492,9 +1431,8 @@ M-RET hovers.
 ;; Input
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn hide-hints
+(fn hide-hints []
   "Leave hint, scroll or caret mode."
-  []
   (when-let [state (c.deref session)]
     (when state.voice ((. (require :voice) :cancel-hearing)))
     (: state.tap :stop)
@@ -1511,10 +1449,9 @@ M-RET hovers.
     (c.reset! session nil)
     nil))
 
-(defn label!
+(fn label! [candidates]
   "Label CANDIDATES, in place: they are fresh from a scan, or the session's,
   relabelled."
-  [candidates]
   (let [n (length candidates)
         labels (if (?. (c.deref session) :voice)
                    (c.map tostring (c.range 1 (+ n 1)))
@@ -1522,23 +1459,21 @@ M-RET hovers.
     (doseq [[cand label] (c.map #[$1 $2] candidates labels)]
       (c.assoc! cand :label label))))
 
-(def refresh-delay 0.3)
+(local refresh-delay 0.3)
 
-(defn hint-set [action]
+(fn hint-set [action]
   (case action :copy :text :caret :text :drag :drag _ :click))
 
-(defn candidates-for
+(fn candidates-for [action]
   "What ACTION labels: text to copy, things to drag, or what can be clicked."
-  [action]
   (case (hint-set action)
     :text (text-candidates)
     :drag (drag-candidates)
     _ (collect-candidates (?. (c.deref session) :pick))))
 
-(defn refresh
+(fn refresh [shown]
   "Relabel what is on screen now that an action may have changed it, unless
   the next label is already being typed, or its first pick made."
-  [shown]
   (let [state (c.deref session)]
     (when (and (= state shown) (= state.typed "") (not state.from))
       (let [candidates (candidates-for state.action)]
@@ -1549,49 +1484,45 @@ M-RET hovers.
               (c.assoc! state :hints candidates)
               (render)))))))
 
-(defn type-char [char flags]
+(fn type-char [char flags]
   (let [state (c.deref session)
         previous state.typed]
     (c.assoc! state :typed (.. previous char))
     (let [hints (visible-hints)]
-      (cond
-        (= (length hints) 0) (c.assoc! state :typed previous)
-        (and (= (length hints) 1) (= (. hints 1 :label) state.typed))
-        (let [hint (. hints 1)
-              action state.action
-              from state.from
-              all state.hints
-              act (if-not (. pair-actions action)
-                    #(activate-hint hint action flags)
-                    #(activate-pair from hint action flags all))]
-          (cond
-            (and (. pair-actions action) (not from))
-            ;; The first of two picks: keep the labels up for the second.
-            (do
-              (c.assoc! state :from hint)
-              (c.assoc! state :typed "")
-              (render))
-            state.parked?
-            (let [shown state]
-              (c.assoc! state :typed "")
-              (c.assoc! state :action nil)
-              (c.assoc! state :from nil)
-              (render)
-              (act)
-              ;; A drag takes a while; relabel once it is over.
-              (hs.timer.doAfter (if (= action :drag) 1 refresh-delay)
-                                #(refresh shown)))
-            :else
-            (do
-              (hide-hints)
-              (act))))
-        :else (render)))))
+      (if (= (length hints) 0) (c.assoc! state :typed previous)
+          (and (= (length hints) 1) (= (. hints 1 :label) state.typed))
+          (let [hint (. hints 1)
+                action state.action
+                from state.from
+                all state.hints
+                act (if (not (. pair-actions action))
+                      #(activate-hint hint action flags)
+                      #(activate-pair from hint action flags all))]
+            (if (and (. pair-actions action) (not from))
+                ;; The first of two picks: keep the labels up for the second.
+                (do
+                  (c.assoc! state :from hint)
+                  (c.assoc! state :typed "")
+                  (render))
+                state.parked?
+                (let [shown state]
+                  (c.assoc! state :typed "")
+                  (c.assoc! state :action nil)
+                  (c.assoc! state :from nil)
+                  (render)
+                  (act)
+                  ;; A drag takes a while; relabel once it is over.
+                  (hs.timer.doAfter (if (= action :drag) 1 refresh-delay)
+                                    #(refresh shown)))
+                (do
+                  (hide-hints)
+                  (act))))
+          (render)))))
 
-(defn set-action
+(fn set-action [action]
   "Make ACTION pending, or none if it already is. Copying text labels the
   text on screen instead of what can be clicked, line by line; dragging labels
   text and images too."
-  [action]
   (let [state (c.deref session)
         previous state.action
         next (when (not= previous action) action)
@@ -1615,14 +1546,13 @@ M-RET hovers.
 ;; Labels become numbers, which whisper hears far better than letters, and
 ;; voice.fnl's `hear' listens for one (lib/voice-hints reads it).
 
-(declare listen)
+(var listen nil)
 ;; `show-voice-hints' asks for voice once the hints are up.
-(def voice-next? (c.atom false))
+(local voice-next? (c.atom false))
 
-(defn pick
+(fn pick [hint action flags]
   "Do ACTION on HINT as if its label had been typed: the first of two picks,
 another pick while parked, or the last."
-  [hint action flags]
   (let [state (c.deref session)
         all state.hints
         from state.from]
@@ -1649,37 +1579,33 @@ another pick while parked, or the last."
               (do (hide-hints)
                   (act)))))))
 
-(defn accept-typed
+(fn accept-typed [flags]
   "RET picks the number typed, when it's also the start of others."
-  [flags]
   (let [state (c.deref session)]
     (when-let [hint (c.find-first #(= $.label state.typed) state.hints)]
       (pick hint state.action flags))))
 
-(defn say-again [text]
+(fn say-again [text]
   (minibuffer.message text)
   (listen))
 
-(defn quoted
+(fn quoted [text]
   "TEXT quoted, cut short: whisper can make up a screenful."
-  [text]
   (let [n (utf8.len text)
         cut (if (and n (> n 40)) (.. (text:sub 1 (- (utf8.offset text 41) 1)) "…") text)]
     (.. "“" cut "”")))
 
-(defn hint-texts
+(fn hint-texts []
   "The text each hint shows, read once and kept on the hint."
-  []
   (c.map (fn [h]
-           (when-not h.text
+           (when (not h.text)
              (c.assoc! h :text (or (element-text h.element) "")))
            h.text)
          (. (c.deref session) :hints)))
 
-(defn heard-name
+(fn heard-name [name action retry]
   "Pick what shows NAME, or narrow the labels down to the candidates; if
 nothing does, RETRY."
-  [name action retry]
   (let [state (c.deref session)
         hints state.hints
         texts (hint-texts)
@@ -1693,9 +1619,8 @@ nothing does, RETRY."
             (render)
             (say-again (.. n " things say " (quoted name) ": say a number"))))))
 
-(defn set-voice-language
+(fn set-voice-language [lang]
   "Listen for LANG from now on, starting over if listening."
-  [lang]
   (hs.settings.set language-setting lang)
   (minibuffer.message (.. "Voice: listening for " (vh.language-label lang)))
   (when (?. (c.deref session) :voice)
@@ -1703,16 +1628,15 @@ nothing does, RETRY."
     (render)
     (listen)))
 
-(defn digits [s]
+(fn digits [s]
   (table.concat (icollect [d (s:gmatch "%d")] d)))
 
-(defn heard
+(fn heard [shown ear text why again ?tries ?first]
   "What to do with TEXT, heard by EAR while SHOWN. Whisper is told to make out
 the language for itself, but a short word can come out in the wrong one, or
 spelt in English (다운로드 as \"Download\"); if nothing matches, it's heard
 AGAIN in each other language in turn. (Whisper told the names on screen makes
 them up from noise.)"
-  [shown ear text why again ?tries ?first]
   (let [state (c.deref session)]
    (when (and (= state shown) state.voice (= state.ear ear))
     (let [tries (or ?tries
@@ -1729,8 +1653,7 @@ them up from noise.)"
                         (again lang (vh.prompt lang)
                                #(heard shown ear $1 nil again more first)))
                       (say-again message)))]
-      (cond
-          why
+      (if why
           (do (c.assoc! state :voice nil)
               (label! state.hints)
               (render)
@@ -1764,59 +1687,55 @@ them up from noise.)"
           r.name (heard-name r.name action
                              #(retry (.. "Nothing on screen says " (quoted first))))
           ;; An action alone, \"right click\": the number comes next.
-          :else
           (do (when (not= r.action :click) (set-action r.action))
               (listen)))))))
 
-(defn listen []
-  (let [state (c.deref session)
-        shown state
-        ear {}
-        voice (require :voice)
-        lang (voice-language)
-        result (voice.hear {:hint (vh.hint (if (= lang :auto) (voice.language) lang))
-                            :language lang :prompt (vh.prompt lang)}
-                           #(heard shown ear $1 $2 $3))]
-    (c.assoc! state :ear ear)
-    (when (result:match "^error:")
-      (c.assoc! state :voice nil)
-      (label! state.hints)
-      (render)
-      (minibuffer.message (.. "Voice: " (result:gsub "^error: " ""))))))
+(set listen
+     (fn []
+       (let [state (c.deref session)
+             shown state
+             ear {}
+             voice (require :voice)
+             lang (voice-language)
+             result (voice.hear {:hint (vh.hint (if (= lang :auto) (voice.language) lang))
+                                 :language lang :prompt (vh.prompt lang)}
+                                #(heard shown ear $1 $2 $3))]
+         (c.assoc! state :ear ear)
+         (when (result:match "^error:")
+           (c.assoc! state :voice nil)
+           (label! state.hints)
+           (render)
+           (minibuffer.message (.. "Voice: " (result:gsub "^error: " "")))))))
 
-(defn toggle-voice
+(fn toggle-voice []
   "Switch the labels to numbers and listen for one, or back to keys."
-  []
   (let [state (c.deref session)]
-   (cond
-      state.voice
-      (do ((. (require :voice) :cancel-hearing))
-          (c.assoc! state :voice nil)
-          (c.assoc! state :typed "")
-          (label! state.hints)
-          (render))
-      (not ((. (require :voice) :enabled)))
-      (minibuffer.message "Voice isn't set up on this machine")
-      :else
-      (do (c.assoc! state :voice true)
-          (c.assoc! state :typed "")
-          (label! state.hints)
-          (render)
-          (listen)))))
+   (if state.voice
+       (do ((. (require :voice) :cancel-hearing))
+           (c.assoc! state :voice nil)
+           (c.assoc! state :typed "")
+           (label! state.hints)
+           (render))
+       (not ((. (require :voice) :enabled)))
+       (minibuffer.message "Voice isn't set up on this machine")
+       (do (c.assoc! state :voice true)
+           (c.assoc! state :typed "")
+           (label! state.hints)
+           (render)
+           (listen)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Search (Shortcat style, in the minibuffer)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn annotation [...]
+(fn annotation [...]
   (let [parts (table.pack ...)]
     (str.join "  " (c.keep #(let [part (. parts $)]
                               (when (and part (not= part "")) part))
                            (c.range 1 (+ parts.n 1))))))
 
-(defn app-name-for
+(fn app-name-for [element names]
   "Name of the app owning ELEMENT, cached in NAMES by pid."
-  [element names]
   (let [(ok pid) (pcall #(: element :pid))]
     (when ok
       (when (= (. names pid) nil)
@@ -1824,7 +1743,7 @@ them up from noise.)"
           (c.assoc! names pid (or (and app (: app :name)) false))))
       (or (. names pid) nil))))
 
-(defn element-candidates [names]
+(fn element-candidates [names]
   (let [hints (collect-candidates)]
     (c.map (fn [hint]
              (let [text (element-text hint.element)
@@ -1835,9 +1754,8 @@ them up from noise.)"
                 : hint}))
            hints)))
 
-(defn shortcut
+(fn shortcut [item]
   "A menu item's key equivalent in Emacs notation, e.g. s-S for Cmd-Shift-S."
-  [item]
   (let [char (attr item :AXMenuItemCmdChar)
         flags (or (attr item :AXMenuItemCmdModifiers) 0)
         mods (cond-> (c.keep (fn [[bit mod]] (when (not= 0 (band flags bit)) mod))
@@ -1848,37 +1766,35 @@ them up from noise.)"
                                     char
                                     (char:lower))))))
 
-(defn menu-candidates
+(fn menu-candidates [app]
   "Enabled items of APP's menus, closed ones included, as File › Save As…"
-  [app]
   (let [app-name (: app :name)]
-    (letfn [(walk [menu path depth]
-              (c.mapcat
-               (fn [item]
-                 (let [title (attr item :AXTitle)]
-                   (if (and (= (type title) :string) (not= title "")
-                            (not= title "Services"))
-                       (let [label (.. path " › " title)
-                             submenu (. (or (attr item :AXChildren) []) 1)]
-                         (cond
-                           submenu (if (< depth 4) (walk submenu label (+ depth 1)) [])
-                           (attr item :AXEnabled)
-                           [{:text label
-                             :annotation (annotation (shortcut item)
-                                                     "menu item" app-name)
-                             :kind :menu
-                             :element item}]
-                           :else []))
-                       [])))
-               (or (attr menu :AXChildren) [])))]
-      (let [bar (attr (hs.axuielement.applicationElement app) :AXMenuBar)]
-        (c.mapcat (fn [top]
-                    (if-let [submenu (. (or (attr top :AXChildren) []) 1)]
-                      (walk submenu (or (attr top :AXTitle) "") 1)
-                      []))
-                  (or (and bar (attr bar :AXChildren)) []))))))
+    (fn walk [menu path depth]
+      (c.mapcat
+       (fn [item]
+         (let [title (attr item :AXTitle)]
+           (if (and (= (type title) :string) (not= title "")
+                    (not= title "Services"))
+               (let [label (.. path " › " title)
+                     submenu (. (or (attr item :AXChildren) []) 1)]
+                 (if submenu (if (< depth 4) (walk submenu label (+ depth 1)) [])
+                     (attr item :AXEnabled)
+                     [{:text label
+                       :annotation (annotation (shortcut item)
+                                               "menu item" app-name)
+                       :kind :menu
+                       :element item}]
+                     []))
+               [])))
+       (or (attr menu :AXChildren) [])))
+    (let [bar (attr (hs.axuielement.applicationElement app) :AXMenuBar)]
+      (c.mapcat (fn [top]
+                  (if-let [submenu (. (or (attr top :AXChildren) []) 1)]
+                    (walk submenu (or (attr top :AXTitle) "") 1)
+                    []))
+                (or (and bar (attr bar :AXChildren)) [])))))
 
-(defn window-candidates []
+(fn window-candidates []
   (c.map (fn [win]
            (let [app (: win :application)
                  app-name (or (and app (: app :name)) "")
@@ -1889,7 +1805,7 @@ them up from noise.)"
               : win}))
          (ordered-windows)))
 
-(defn search-candidates []
+(fn search-candidates []
   (let [names {}
         front (hs.application.frontmostApplication)]
     (c.concat (element-candidates names)
@@ -1897,17 +1813,17 @@ them up from noise.)"
               (if front (menu-candidates front) []))))
 
 ;; The search's outline canvases, while it is open; hs objects.
-(def search-canvases (c.atom nil))
+(local search-canvases (c.atom nil))
 
-(defn hide-search-overlay []
+(fn hide-search-overlay []
   (when-let [canvases (c.deref search-canvases)]
     (doseq [{: canvas} canvases]
       (: canvas :delete))
     (c.reset! search-canvases nil)))
 
-(def max-outlines 200)
+(local max-outlines 200)
 
-(defn outline [rect frame selected?]
+(fn outline [rect frame selected?]
   {:type :rectangle
    :frame {:x (- rect.x frame.x) :y (- rect.y frame.y) :w rect.w :h rect.h}
    :roundedRectRadii {:xRadius 3 :yRadius 3}
@@ -1915,9 +1831,8 @@ them up from noise.)"
    :strokeColor {:hex palette.bg :alpha (if selected? 1 0.8)}
    :strokeWidth (if selected? 4 2)})
 
-(defn render-search
+(fn render-search [matches selected input]
   "Outline the on-screen matches once something is typed, and the selection."
-  [matches selected input]
   (when-let [canvases (c.deref search-canvases)]
     (let [rects (c.concat
                  (if (not= input "")
@@ -1940,35 +1855,31 @@ them up from noise.)"
           (when (> (length elements) 0)
             (: canvas :replaceElements elements)))))))
 
-(defn search-action
+(fn search-action [flags]
   "The action and modifiers RET with FLAGS stands for in `search`, which has
   no keys to spare for actions: S-RET right click, s-RET Cmd-click, C-RET
   double click, M-RET hover."
-  [flags]
-  (cond
-    flags.alt (values :hover {})
-    flags.shift (values :right {})
-    flags.cmd (values nil {:cmd true})
-    flags.ctrl (values :double {})
-    :else (values nil {})))
+  (if flags.alt (values :hover {})
+      flags.shift (values :right {})
+      flags.cmd (values nil {:cmd true})
+      flags.ctrl (values :double {})
+      (values nil {})))
 
-(defn accept-search [candidate input flags]
+(fn accept-search [candidate input flags]
   (hide-search-overlay)
-  (cond
-    (not candidate)
-    (when (not= input "") (minibuffer.message (.. "No match for " input)))
-    (= candidate.kind :element)
-    (activate-hint candidate.hint (search-action flags))
-    (= candidate.kind :menu)
-    (when-not (press candidate.element)
-      (minibuffer.message (.. "Could not choose " candidate.text)))
-    (= candidate.kind :window) (: candidate.win :focus)))
+  (if (not candidate)
+      (when (not= input "") (minibuffer.message (.. "No match for " input)))
+      (= candidate.kind :element)
+      (activate-hint candidate.hint (search-action flags))
+      (= candidate.kind :menu)
+      (when (not (press candidate.element))
+        (minibuffer.message (.. "Could not choose " candidate.text)))
+      (= candidate.kind :window) (: candidate.win :focus)))
 
-(defn search
+(fn search []
   "Shortcat style search in the minibuffer: type part of the text of anything
   clickable on screen, a window title or a menu item of the frontmost app; RET
   acts on the selection, as `search-action` describes."
-  []
   (hide-hints)
   (hide-search-overlay)
   (c.reset! search-canvases (make-canvases))
@@ -1981,31 +1892,28 @@ them up from noise.)"
                     #(when (minibuffer.active?)
                        (minibuffer.set-collection (search-candidates)))))
 
-(def modifier-symbols [[:cmd "⌘"] [:ctrl "⌃"] [:alt "⌥"] [:shift "⇧"]])
+(local modifier-symbols [[:cmd "⌘"] [:ctrl "⌃"] [:alt "⌥"] [:shift "⇧"]])
 
-(defn hotkey?
+(fn hotkey? [key flags]
   "Whether KEY with the modifiers in FLAGS is a Hammerspoon hotkey."
-  [key flags]
   (and key (or flags.cmd flags.ctrl flags.alt)
        (let [idx (.. (str.join "" (c.keep (fn [[m symbol]] (when (. flags m) symbol))
                                           modifier-symbols))
                      (key:upper))]
          (c.some #(= $.idx idx) (hs.hotkey.getHotkeys)))))
 
-(defn on-key
+(fn on-key [event]
   "Type a label or an action key; any other key closes the hints and goes
   through, so e.g. Cmd-Tab still works. At the start of a label, a key bound as
   a Hammerspoon hotkey, e.g. Ctrl-Alt-SPC (search), goes through as well;
   past it, a modified label key is a modified click."
-  [event]
   (let [key (. hs.keycodes.map (: event :getKeyCode))
         flags (: event :getFlags)
         plain? (not (or flags.cmd flags.ctrl flags.alt flags.shift))
         autorepeat? (= 1 (: event :getProperty
                             hs.eventtap.event.properties.keyboardEventAutorepeat))
         state (c.deref session)]
-    (cond
-        (or (= key :escape) (and flags.ctrl (= key :g)))
+    (if (or (= key :escape) (and flags.ctrl (= key :g)))
         (do (hide-hints) true)
         ;; The hotkey (Opt-SPC) again closes the hints, and so does Cmd-SPC;
         ;; while it is still held from opening them, its space auto-repeats
@@ -2055,16 +1963,15 @@ them up from noise.)"
         (and key (= (length key) 1) (hint-chars:find key 1 true))
         (do (type-char key flags) true)
         (= key :space) true
-        :else (do (hide-hints) false))))
+        (do (hide-hints) false))))
 
-(def rescan-interval 0.25)
+(local rescan-interval 0.25)
 ;; Seconds to keep rescanning for web content after the hints show up.
-(def rescan-seconds 5)
+(local rescan-seconds 5)
 
-(defn settled?
+(fn settled? [fresh info previous]
   "Whether every newly woken app that may still be building web content has
   shown some and its web hints stayed the same since the PREVIOUS scan."
-  [fresh info previous]
   (c.every? (fn [[pid asked?]]
               (if (or asked? (. info.web-pids pid))
                   (let [n (or (. info.web-hints pid) 0)]
@@ -2072,18 +1979,16 @@ them up from noise.)"
                   true))
             fresh))
 
-(defn scan.rescanning?
+(fn scan.rescanning? [shown]
   "Whether SHOWN is still up, with nothing typed, labelling what to click."
-  [shown]
   (and (= (c.deref session) shown) (= shown.typed "")
        (= (hint-set shown.action) :click)))
 
-(defn rescan
+(fn rescan [shown]
   "Pick up web content that appears after the first walk woke it. Each app
   that was just woken and shows web content is rescanned until its web hints
   reach a fixpoint (some appeared and the next scan found the same). Returns
   whether to scan again."
-  [shown]
   (c.assoc! shown :rescans (+ (or shown.rescans 0) 1))
   (let [(candidates info) (collect-candidates shown.pick nil scan.rescan-ns)
         previous shown.web-hints]
@@ -2096,11 +2001,10 @@ them up from noise.)"
         (render))
       (not (settled? shown.fresh info previous)))))
 
-(defn rescan-later
+(fn rescan-later [shown started delay]
   "Rescan SHOWN after DELAY, and again until it settles, a label is being
   typed, or RESCAN-SECONDS since STARTED are up. The next scan waits at least
   as long as the last one took, so Hammerspoon is free for keys half the time."
-  [shown started delay]
   (c.assoc! shown :rescanner
             (hs.timer.doAfter
              delay
@@ -2108,102 +2012,95 @@ them up from noise.)"
                 (let [t (now)
                       again? (rescan shown)
                       took (/ (- (now) t) 1e9)]
-                  (cond
-                    (not again?)
-                    (log.df "Rescanned %d times" shown.rescans)
-                    (< (/ (- (now) started) 1e9) rescan-seconds)
-                    (rescan-later shown started (math.max rescan-interval took))
-                    :else
-                    (log.wf "Web content still changing after %d rescans: stopped"
-                            shown.rescans)))))))
+                  (if (not again?)
+                      (log.df "Rescanned %d times" shown.rescans)
+                      (< (/ (- (now) started) 1e9) rescan-seconds)
+                      (rescan-later shown started (math.max rescan-interval took))
+                      (log.wf "Web content still changing after %d rescans: stopped"
+                              shown.rescans)))))))
 
-(defn scan.secure?
+(fn scan.secure? []
   "Whether a password field (or an app such as a terminal) has turned secure
   keyboard entry on, saying so: keys then go only to the app, never to hints."
-  []
   (when (hs.eventtap.isSecureInputEnabled)
     (minibuffer.message
      "Secure keyboard entry is on (a password field?): hints can't read keys")
     true))
 
-(defn show-hints
+(fn show-hints [?pick ?none ?retried]
   "Label every clickable element on screen and wait for a label to be typed.
   ?PICK replaces `clickable?` (see `collect-candidates`); ?NONE is the message
   when nothing is found."
-  [?pick ?none ?retried]
   (hide-hints)
   (let [pick (when (= (type ?pick) :function) ?pick)
         secure? (scan.secure?)
         (candidates info) (if secure? [] (collect-candidates pick))]
-    (cond
-      secure?
-      (c.reset! voice-next? false)
-      (and (= (length candidates) 0) (next info.fresh) (not ?retried))
-      ;; Web content just woken may take a moment to show up.
-      (hs.timer.doAfter rescan-interval #(show-hints pick ?none true))
-      (= (length candidates) 0)
-      (do (c.reset! voice-next? false)
-          (minibuffer.message (or ?none "No clickable elements found")))
-      :else
-      (let [_ (label! candidates)
-            shown {:hints candidates
-                   : pick
-                   :typed ""
-                   :canvases (make-canvases)
-                   :hud-screen (: (hs.screen.mainScreen) :id)
-                   :tap (hs.eventtap.new [types.keyDown] on-key)
-                   ;; Leave once keys stop reaching the hints.
-                   :guard (hs.timer.doEvery 0.5 #(when (and (c.deref session)
-                                                            (scan.secure?))
-                                                   (hide-hints)))}]
-        (c.reset! session shown)
-        ;; Taking keys first: Esc must close the labels whatever happens.
-        (: shown.tap :start)
-        (render)
-        ;; The window server lists the canvases only once they are drawn.
-        (c.assoc! shown :restack
-                  (hs.timer.doAfter 0.1 #(when (= (c.deref session) shown)
-                                           (render))))
-        (when (c.deref voice-next?)
-          (c.reset! voice-next? false)
-          (toggle-voice))
-        (when (next info.fresh)
-          (c.assoc! shown :fresh info.fresh)
-          (c.assoc! shown :web-hints info.web-hints)
-          (rescan-later shown (now) rescan-interval))))))
+    (if secure?
+        (c.reset! voice-next? false)
+        (and (= (length candidates) 0) (next info.fresh) (not ?retried))
+        ;; Web content just woken may take a moment to show up.
+        (hs.timer.doAfter rescan-interval #(show-hints pick ?none true))
+        (= (length candidates) 0)
+        (do (c.reset! voice-next? false)
+            (minibuffer.message (or ?none "No clickable elements found")))
+        (let [_ (label! candidates)
+              shown {:hints candidates
+                     : pick
+                     :typed ""
+                     :canvases (make-canvases)
+                     :hud-screen (: (hs.screen.mainScreen) :id)
+                     :tap (hs.eventtap.new [types.keyDown] on-key)
+                     ;; Leave once keys stop reaching the hints.
+                     :guard (hs.timer.doEvery 0.5 #(when (and (c.deref session)
+                                                              (scan.secure?))
+                                                     (hide-hints)))}]
+          (c.reset! session shown)
+          ;; Taking keys first: Esc must close the labels whatever happens.
+          (: shown.tap :start)
+          (render)
+          ;; The window server lists the canvases only once they are drawn.
+          (c.assoc! shown :restack
+                    (hs.timer.doAfter 0.1 #(when (= (c.deref session) shown)
+                                             (render))))
+          (when (c.deref voice-next?)
+            (c.reset! voice-next? false)
+            (toggle-voice))
+          (when (next info.fresh)
+            (c.assoc! shown :fresh info.fresh)
+            (c.assoc! shown :web-hints info.web-hints)
+            (rescan-later shown (now) rescan-interval))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Scroll mode
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def scroll-step 14)
-(def scroll-tick (/ 1 60))
-(def fast-factor 4)
-(def scroll-directions {:j [0 -1] :k [0 1] :h [1 0] :l [-1 0]})
+(local scroll-step 14)
+(local scroll-tick (/ 1 60))
+(local fast-factor 4)
+(local scroll-directions {:j [0 -1] :k [0 1] :h [1 0] :l [-1 0]})
 
-(defn scroll-at
+(fn scroll-at [point dx dy]
   "Scroll events go to whatever is under their location, so the pointer
   never has to move. Flags are cleared, as Shift turns wheel scrolling
   horizontal in many apps."
-  [point dx dy]
   (let [event (hs.eventtap.event.newScrollEvent [dx dy] [] :pixel)]
     (: event :setFlags {})
     (: event :location point)
     (: event :post)))
 
 ;; Labels for scroll areas leave out the keys scroll mode uses.
-(def scroll-label-chars "asfewrcmnpioty")
-(def min-area {:w 80 :h 60})
+(local scroll-label-chars "asfewrcmnpioty")
+(local min-area {:w 80 :h 60})
 
-(defn big-enough? [frame]
+(fn big-enough? [frame]
   (and frame (>= frame.w min-area.w) (>= frame.h min-area.h)))
 
-(def web-panel-subroles {:AXLandmarkMain true
-                           :AXLandmarkNavigation true
-                           :AXLandmarkComplementary true})
+(local web-panel-subroles {:AXLandmarkMain true
+                             :AXLandmarkNavigation true
+                             :AXLandmarkComplementary true})
 
-(defn scroller-class? [class]
+(fn scroller-class? [class]
   (let [class (class:lower)]
     (or (class:match "^overflow%-auto$") (class:match "^overflow%-scroll$")
         (class:match "^overflow%-[xy]%-auto$")
@@ -2211,21 +2108,19 @@ them up from noise.)"
         (class:match "scrollable") (class:match "scroller")
         (class:match "scroll%-container") (class:match "scroll%-area"))))
 
-(defn scroll-area?
+(fn scroll-area? [element role subrole _ in-web?]
   "Scroll areas, and in web content the panels that may scroll on their own:
   browsers expose an element with CSS overflow scrolling as a plain group, so
   landmarks and elements whose class names say they scroll stand in for them."
-  [element role subrole _ in-web?]
   (or (= role :AXScrollArea)
       (and in-web? (= role :AXGroup)
            (or (. web-panel-subroles subrole)
                (c.some scroller-class? (or (attr element :AXDOMClassList) []))))))
 
-(defn distinct-areas
+(fn distinct-areas [areas]
   "Drop web panels that scroll with their page, being taller than or not
   fully inside it, and landmarks too short to be a panel. Of nested areas,
   drop the outer if its center, where it is scrolled, lies in the inner."
-  [areas]
   (let [pages (c.keep #(when (= $.role :AXScrollArea) (attr $.element :AXFrame))
                       areas)
         fits? (fn [a]
@@ -2241,20 +2136,19 @@ them up from noise.)"
         kept (c.map-indexed #[(+ $1 1) $2] (c.filter fits? areas))]
     ;; Collected in tree order, an inner area comes after its outer one.
     (c.keep (fn [[i a]]
-              (when-not (c.some (fn [[j b]]
-                                  (and (not= i j) (contains? a.frame b.frame)
-                                       (or (< i j) (not (contains? b.frame a.frame)))
-                                       (inside? b.frame (center a.frame))))
-                                kept)
+              (when (not (c.some (fn [[j b]]
+                                   (and (not= i j) (contains? a.frame b.frame)
+                                        (or (< i j) (not (contains? b.frame a.frame)))
+                                        (inside? b.frame (center a.frame))))
+                                 kept))
                 a))
             kept)))
 
-(defn scroll-areas
+(fn scroll-areas []
   "The visible parts of every scroll area on screen, in panels and in all
   windows, including web panels that scroll on their own: the focused
   window's first, then front to back, each window's largest first. A window
   exposing none, e.g. some Electron apps, is scrolled as a whole."
-  []
   (let [budget {:visited 0 :deadline (+ (now) time-budget-ns)}
         clip (screen-clip)
         (panels floating) (panel-roots clip)
@@ -2285,7 +2179,7 @@ them up from noise.)"
     (c.map #(c.assoc $1 :label $2)
            result (make-labels (length result) scroll-label-chars))))
 
-(defn render-scroll []
+(fn render-scroll []
   (let [state (c.deref session)]
     (doseq [{: canvas : frame : screen} state.canvases]
       ;; A transient, fresh for each canvas.
@@ -2326,17 +2220,16 @@ them up from noise.)"
                         :text (label-text area.label state.typed)}))))
         (: canvas :replaceElements elements)))))
 
-(defn stop-scrolling []
+(fn stop-scrolling []
   (let [state (c.deref session)]
     (when state.scroller
       (: state.scroller :stop)
       (c.assoc! state :scroller nil)
       (c.assoc! state :scroll-key nil))))
 
-(defn start-scrolling
+(fn start-scrolling [key [dx dy] shift?]
   "Scroll smoothly until KEY is released. Shift, held at the start or pressed
   while scrolling, speeds it up."
-  [key [dx dy] shift?]
   (stop-scrolling)
   (let [state (c.deref session)
         step (fn []
@@ -2349,11 +2242,11 @@ them up from noise.)"
     (c.assoc! state :scroll-key key)
     (c.assoc! state :scroller (hs.timer.doEvery scroll-tick step))))
 
-(defn scroll-by [dy]
+(fn scroll-by [dy]
   (let [state (c.deref session)]
     (scroll-at (center (. state.areas state.index :frame)) 0 dy)))
 
-(defn select-area [index]
+(fn select-area [index]
   (let [state (c.deref session)]
     (when (. state.areas index)
       (stop-scrolling)
@@ -2361,92 +2254,86 @@ them up from noise.)"
       (c.assoc! state :typed "")
       (render-scroll))))
 
-(defn type-area-char
+(fn type-area-char [char]
   "Narrow the area labels by CHAR; a complete label selects its area."
-  [char]
   (let [state (c.deref session)
         typed (.. state.typed char)
         ;; The indices, from 1, of the areas whose labels start so.
         matches (c.keep-indexed #(when (str.starts-with? $2.label typed) (+ $1 1))
                                 state.areas)]
-    (cond
-      (= (length matches) 0) (c.assoc! state :typed "")
-      (and (= (length matches) 1)
-           (= (. state.areas (. matches 1) :label) typed))
-      (select-area (. matches 1))
-      :else (c.assoc! state :typed typed))
+    (if (= (length matches) 0) (c.assoc! state :typed "")
+        (and (= (length matches) 1)
+             (= (. state.areas (. matches 1) :label) typed))
+        (select-area (. matches 1))
+        (c.assoc! state :typed typed))
     (render-scroll)))
 
-(defn on-scroll-key-down [key flags pending-g?]
+(fn on-scroll-key-down [key flags pending-g?]
   (let [state (c.deref session)
         direction (. scroll-directions key)
         half-page (math.floor (/ (. state.areas state.index :frame :h) 2))]
-    (cond
-      (or (= key :escape) (= key :q) (and flags.ctrl (= key :g)))
-      (do (hide-hints) true)
-      ;; Cmd keys leave and go through, and so does Opt-SPC, back to hints.
-      flags.cmd (do (hide-hints) false)
-      direction (do (start-scrolling key direction flags.shift) true)
-      (= key :d) (do (scroll-by (- half-page)) true)
-      (= key :u) (do (scroll-by half-page) true)
-      (and (= key :g) flags.shift) (do (scroll-by -1e6) true)
-      (= key :g) (do
-                   (if pending-g?
-                       (scroll-by 1e6)
-                       (c.assoc! state :pending-g true))
-                   true)
-      (and (= key :tab) (not (or flags.ctrl flags.alt)))
-      (do (show-hints) true)
-      (and (= key "/") flags.shift (not (or flags.ctrl flags.alt)))
-      (do (toggle-hud) (render-scroll) true)
-      (and key (= (length key) 1) (not flags.shift)
-           (scroll-label-chars:find key 1 true))
-      (do (type-area-char key) true)
-      (= key :delete)
-      (do (c.assoc! state :typed (state.typed:sub 1 -2)) (render-scroll) true)
-      :else (do (hide-hints) false))))
+    (if (or (= key :escape) (= key :q) (and flags.ctrl (= key :g)))
+        (do (hide-hints) true)
+        ;; Cmd keys leave and go through, and so does Opt-SPC, back to hints.
+        flags.cmd (do (hide-hints) false)
+        direction (do (start-scrolling key direction flags.shift) true)
+        (= key :d) (do (scroll-by (- half-page)) true)
+        (= key :u) (do (scroll-by half-page) true)
+        (and (= key :g) flags.shift) (do (scroll-by -1e6) true)
+        (= key :g) (do
+                     (if pending-g?
+                         (scroll-by 1e6)
+                         (c.assoc! state :pending-g true))
+                     true)
+        (and (= key :tab) (not (or flags.ctrl flags.alt)))
+        (do (show-hints) true)
+        (and (= key "/") flags.shift (not (or flags.ctrl flags.alt)))
+        (do (toggle-hud) (render-scroll) true)
+        (and key (= (length key) 1) (not flags.shift)
+             (scroll-label-chars:find key 1 true))
+        (do (type-area-char key) true)
+        (= key :delete)
+        (do (c.assoc! state :typed (state.typed:sub 1 -2)) (render-scroll) true)
+        (do (hide-hints) false))))
 
-(defn on-scroll-key
+(fn on-scroll-key [event]
   "h/j/k/l scroll while held, d/u by half a page, gg/G to the top/bottom,
   an area's label picks another area, TAB goes back to hints, ESC, C-g or q
   leaves. Other keys leave scroll mode and go through."
-  [event]
   (let [state (c.deref session)
         key (. hs.keycodes.map (: event :getKeyCode))
         direction (. scroll-directions key)
         autorepeat? (= 1 (: event :getProperty
                             hs.eventtap.event.properties.keyboardEventAutorepeat))]
-    (cond
-      (= (: event :getType) types.keyUp)
-      (do
-        (when (= key state.scroll-key) (stop-scrolling))
-        (not= direction nil))
-      ;; The scroll timer already runs while h/j/k/l are held.
-      (and direction autorepeat?)
-      true
-      :else
-      (let [pending-g? state.pending-g]
-        (c.assoc! state :pending-g false)
-        (on-scroll-key-down key (: event :getFlags) pending-g?)))))
+    (if (= (: event :getType) types.keyUp)
+        (do
+          (when (= key state.scroll-key) (stop-scrolling))
+          (not= direction nil))
+        ;; The scroll timer already runs while h/j/k/l are held.
+        (and direction autorepeat?)
+        true
+        (let [pending-g? state.pending-g]
+          (c.assoc! state :pending-g false)
+          (on-scroll-key-down key (: event :getFlags) pending-g?)))))
 
-(defn scroll-mode
-  "Scroll any scroll area on screen from the keyboard, starting with the
+(set scroll-mode
+     (fn []
+       "Scroll any scroll area on screen from the keyboard, starting with the
   focused window's largest."
-  []
-  (hide-hints)
-  (let [areas (scroll-areas)]
-    (if (= (length areas) 0)
-        (minibuffer.message "Nothing to scroll")
-        (let [state {:areas areas
-                     :index 1
-                     :typed ""
-                     :hud-screen (: (hs.screen.mainScreen) :id)
-                     :canvases (make-canvases)
-                     :tap (hs.eventtap.new [types.keyDown types.keyUp]
-                                           on-scroll-key)}]
-          (c.reset! session state)
-          (render-scroll)
-          (: state.tap :start)))))
+       (hide-hints)
+       (let [areas (scroll-areas)]
+         (if (= (length areas) 0)
+             (minibuffer.message "Nothing to scroll")
+             (let [state {:areas areas
+                          :index 1
+                          :typed ""
+                          :hud-screen (: (hs.screen.mainScreen) :id)
+                          :canvases (make-canvases)
+                          :tap (hs.eventtap.new [types.keyDown types.keyUp]
+                                                on-scroll-key)}]
+               (c.reset! session state)
+               (render-scroll)
+               (: state.tap :start))))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Caret mode
@@ -2460,11 +2347,10 @@ them up from noise.)"
 ;; starts, numbered from it, and kept: a tape that grows either way as the
 ;; cursor goes.
 
-(defn define-caret-mode
+(fn define-caret-mode []
   "Caret mode's definitions, in a function of their own: Lua allows a
   function at most 200 locals, and the module's main chunk has most of
   them."
-  []
   (local caret-scan-limit 400)
   (local caret-follow-interval 0.2)
   (local tape-limit 5000)
@@ -3380,24 +3266,21 @@ them up from noise.)"
 
 (set caret-mode (define-caret-mode))
 
-(defn link? [_ role]
+(fn link? [_ role]
   (= role :AXLink))
 
-(defn show-link-hints
+(fn show-link-hints []
   "Label only the links, like ace-link."
-  []
   (show-hints link? "No links found"))
 
-(defn show-voice-hints
+(fn show-voice-hints []
   "Label what can be clicked with numbers, and listen for one to be said."
-  []
   (c.reset! voice-next? true)
   (show-hints))
 
-(defn menu-search
+(fn menu-search []
   "Choose one of the frontmost app's menu items by name and pick it, like
   M-x for menus."
-  []
   (let [app (hs.application.frontmostApplication)
         all (if app (menu-candidates app) [])
         apple? #(= ($.text:sub 1 (length "Apple ›")) "Apple ›")

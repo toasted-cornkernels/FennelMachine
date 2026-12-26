@@ -39,28 +39,23 @@ the next transition.
 
 
 (require-macros :lib.clojure)
-(ns lib.statemachine
-  (:require [lib.core :refer [atom deref reset! swap! assoc dissoc assoc! fn? get]]))
+(local {: atom : deref : reset! : swap! : assoc : dissoc : assoc! : fn? : get} (require :lib.core))
 
 
-(defn update-state
-  [fsm state]
+(fn update-state [fsm state]
   (reset! fsm.state state))
 
-(defn get-transition-function
-  [fsm current-state action]
+(fn get-transition-function [fsm current-state action]
   (. fsm.states current-state action))
 
-(defn get-state
-  [fsm]
+(fn get-state [fsm]
   (deref fsm.state))
 
-(defn send
+(fn send [fsm action extra]
   "
   Based on the action and the fsm's current-state, set the new state and call
   all subscribers with the previous state, new state, action, and extra.
   "
-  [fsm action extra]
   (let [state (get-state fsm)
         {: current-state : context} state]
     (if-let [tx-fn (get-transition-function fsm current-state action)]
@@ -80,20 +75,19 @@ the next transition.
                       action current-state))
         false))))
 
-(defn subscribe
+(fn subscribe [fsm sub]
   "
   Adds a subscriber to the provided fsm. Returns a function to unsubscribe
   Naive: Because each entry is keyed by the function address it doesn't allow
   the same function to subscribe more than once.
   "
-  [fsm sub]
   (let [sub-key (tostring sub)]
     (swap! fsm.subscribers assoc sub-key sub)
     ; Return the unsub func
     (fn []
       (swap! fsm.subscribers dissoc sub-key))))
 
-(defn effect-handler
+(fn effect-handler [effect-map]
   "
   Takes a map of effect->function and returns a function that handles these
   effects by calling the mapped-to function, and then calls that function's
@@ -101,7 +95,6 @@ the next transition.
 
   These functions must return their own cleanup function or nil.
   "
-  [effect-map]
   ;; Create a one-time atom used to store the cleanup function
   (let [cleanup-ref (atom nil)]
     ;; Return a subscriber function
@@ -114,8 +107,7 @@ the next transition.
               (let [f (. effect-map effect)]
                 (when (fn? f) (f next-state extra)))))))
 
-(defn create-machine
-  [template]
+(fn create-machine [template]
   (let [fsm {:state (atom {:current-state template.state.current-state :context template.state.context})
              :states template.states
              :subscribers (atom {})

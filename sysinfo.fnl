@@ -2,50 +2,46 @@
 System information, a world clock and a process list, like Emacs'
 `emacs-uptime', `world-clock' and `proced'.
 "
-(require-macros :lib.clojure)
-(ns sysinfo
-  (:require [lib.core :refer [map map-indexed keep sort-by reduce concat nth]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]
-            [lib.help :as help]))
+(local {: map : map-indexed : keep : sort-by : reduce : concat : nth} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local help (require :lib.help))
 
 ;; Mirrors elispm/world-clock-cities in init.el.
-(def cities [["America/New_York" "New York"]
-               ["America/Phoenix" "Phoenix"]
-               ["America/Los_Angeles" "Los Angeles"]
-               ["Europe/London" "Oxford"]
-               ["Europe/Zurich" "Zurich"]
-               ["Asia/Seoul" "Seoul"]
-               ["Asia/Tokyo" "Tokyo"]])
+(local cities [["America/New_York" "New York"]
+                 ["America/Phoenix" "Phoenix"]
+                 ["America/Los_Angeles" "Los Angeles"]
+                 ["Europe/London" "Oxford"]
+                 ["Europe/Zurich" "Zurich"]
+                 ["Asia/Seoul" "Seoul"]
+                 ["Asia/Tokyo" "Tokyo"]])
 
-(def clock-format "%a %d %b %I:%M %p %Z")
+(local clock-format "%a %d %b %I:%M %p %Z")
 
-(defn sh-quote [s]
+(fn sh-quote [s]
   (.. "'" (pick-values 1 (s:gsub "'" "'\\''")) "'"))
 
-(defn disk-size
+(fn disk-size [bytes]
   "Decimal units, like Finder."
-  [bytes]
   (if (>= bytes 1e12)
       (string.format "%.2f TB" (/ bytes 1e12))
       (string.format "%.1f GB" (/ bytes 1e9))))
 
-(defn memory-size
+(fn memory-size [bytes]
   "Binary units, like Activity Monitor."
-  [bytes]
   (string.format "%.1f GB" (/ bytes (^ 1024 3))))
 
-(defn row [label value]
+(fn row [label value]
   (string.format "%-9s %s" label value))
 
-(defn duration [seconds]
+(fn duration [seconds]
   (let [days (math.floor (/ seconds 86400))
         hours (math.floor (/ (% seconds 86400) 3600))
         minutes (math.floor (/ (% seconds 3600) 60))]
     (.. (if (> days 0) (.. days (if (= days 1) " day, " " days, ")) "")
         (string.format "%d:%02d" hours minutes))))
 
-(defn sysctl []
+(fn sysctl []
   (let [out (hs.execute "/usr/sbin/sysctl -n kern.boottime vm.loadavg hw.model machdep.cpu.brand_string hw.ncpu")
         lines (str.re-seq "[^\n]+" out)]
     {:boot (tonumber (: (or (. lines 1) "") :match "sec = (%d+)"))
@@ -54,14 +50,14 @@ System information, a world clock and a process list, like Emacs'
      :cpu (. lines 4)
      :cores (. lines 5)}))
 
-(defn memory-row []
+(fn memory-row []
   (let [vm (hs.host.vmStat)
         ;; Activity Monitor's "Memory Used": app memory, wired and compressed.
         used (* vm.pageSize (+ (- vm.anonymousPages vm.pagesPurgeable)
                                vm.pagesWiredDown vm.pagesUsedByVMCompressor))]
     (row "Memory" (.. (memory-size used) " used of " (memory-size vm.memSize)))))
 
-(defn power-row []
+(fn power-row []
   (let [percentage (hs.battery.percentage)
         source (or (hs.battery.powerSource) "unknown")]
     (row "Power"
@@ -70,7 +66,7 @@ System information, a world clock and a process list, like Emacs'
                             (if (hs.battery.isCharging) " (charging)" ""))
              source))))
 
-(defn disk-rows []
+(fn disk-rows []
   (->> (or (hs.host.volumeInformation) {})
        (keep (fn [[path v]]
                (when (and v.NSURLVolumeIsBrowsableKey v.NSURLVolumeTotalCapacityKey)
@@ -85,7 +81,7 @@ System information, a world clock and a process list, like Emacs'
                            (.. v.name ": " (disk-size v.free) " free of "
                                (disk-size v.total)))))))
 
-(defn network-row []
+(fn network-row []
   (let [interface (hs.network.primaryInterfaces)
         details (and interface (hs.network.interfaceDetails interface))
         addresses (or (?. details :IPv4 :Addresses) [])]
@@ -94,9 +90,8 @@ System information, a world clock and a process list, like Emacs'
              (.. interface " " (str.join ", " addresses))
              "offline"))))
 
-(defn info
+(fn info []
   "Show the macOS version, host, hardware, uptime, power, disks and network."
-  []
   (let [s (sysctl)
         summary [(row "macOS" (hs.host.operatingSystemVersionString))
                  (row "Host" (.. (hs.host.localizedName)
@@ -109,9 +104,8 @@ System information, a world clock and a process list, like Emacs'
         lines (concat summary (disk-rows) [(network-row)])]
     (help.show {:title "System Information" : lines})))
 
-(defn world-clock
+(fn world-clock []
   "Show the time in the cities of `cities'."
-  []
   (let [width (reduce (fn [w [_ name]] (math.max w (utf8.len name))) 0 cities)
         script (str.join "; "
                          (map (fn [[zone]]
@@ -126,7 +120,7 @@ System information, a world clock and a process list, like Emacs'
                               (nth times i "?")))
                         cities)})))
 
-(defn processes []
+(fn processes []
   (let [out (hs.execute "/bin/ps -xco pid=,pcpu=,rss=,comm= -r")]
     (keep (fn [line]
             (let [(pid cpu rss name) (line:match "^%s*(%d+)%s+([%d.]+)%s+(%d+)%s+(.-)%s*$")]
@@ -138,7 +132,7 @@ System information, a world clock and a process list, like Emacs'
                  :keywords pid})))
           (str.re-seq "[^\n]+" out))))
 
-(defn signal [candidate sig verb]
+(fn signal [candidate sig verb]
   (when candidate
     (minibuffer.y-or-n-p
      (.. verb " " candidate.text " (" candidate.pid ")?")
@@ -149,10 +143,9 @@ System information, a world clock and a process list, like Emacs'
               (.. "Sent " sig " to " candidate.text " (" candidate.pid ")")
               (.. "Couldn't signal " candidate.text " (" candidate.pid ")"))))))))
 
-(defn list-processes
+(fn list-processes []
   "Pick one of your processes, sorted by CPU use. RET terminates it and s-k
   force quits it, both after confirmation."
-  []
   (minibuffer.completing-read
    "Process: " (processes)
    {:on-accept #(signal $1 :TERM "Terminate")

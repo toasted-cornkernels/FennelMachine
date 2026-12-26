@@ -9,12 +9,10 @@ lifecycle methods assigned to a specific modal menu in config.fnl.
 Meant for internal use only.
 "
 
-(require-macros :lib.clojure)
-(ns lib.lifecycle
-  (:require [lib.bind :refer [do-action]]))
-(def log (hs.logger.new "lifecycle.fnl" "debug"))
+(local {: do-action} (require :lib.bind))
+(local log (hs.logger.new "lifecycle.fnl" "debug"))
 
-(defn do-method
+(fn do-method [obj method-name]
   "
   Takes a app menu table from config.fnl
   Calls the lifecycle function if a function instance or resolves it to an
@@ -22,7 +20,6 @@ Meant for internal use only.
   Takes a config.fnl app table and a method name string to try and call.
   Returns the return value of calling the provided lifecycle function.
   "
-  [obj method-name]
   (let [method (. obj method-name)]
     (match (type method)
       :function (method obj)
@@ -31,40 +28,33 @@ Meant for internal use only.
                       method-name
                       obj))))
 
-(defn call-method
+(fn call-method [menu method-name]
   "Calls lifecycle METHOD-NAME on MENU when MENU defines it."
-  [menu method-name]
   (when (and menu (. menu method-name))
     (do-method menu method-name)))
 
-(defn activate-app
+(fn activate-app [menu]
   "Calls :activate method on an app in config.fnl when focused on by user"
-  [menu]
   (call-method menu :activate))
 
-(defn close-app
+(fn close-app [menu]
   "Calls the :close method on an app in config.fnl when closed by the user"
-  [menu]
   (call-method menu :close))
 
-(defn deactivate-app
+(fn deactivate-app [menu]
   "Calls the :deactivate method on a config.fnl app when user blurs the app"
-  [menu]
   (call-method menu :deactivate))
 
-(defn enter-menu
+(fn enter-menu [menu]
   "Calls the :enter lifecycle method on a modal menu table in config.fnl"
-  [menu]
   (call-method menu :enter))
 
-(defn exit-menu
+(fn exit-menu [menu]
   "Calls the :exit lifecycle method on a modal menu table defined in config.fnl"
-  [menu]
   (call-method menu :exit))
 
-(defn launch-app
+(fn launch-app [menu]
   "Calls the :launch app table in config.fnl when user opens the app."
-  [menu]
   (call-method menu :launch))
 
 {:activate-app   activate-app

@@ -5,50 +5,48 @@
 ;; of the Now Playing HUD.
 
 (require-macros :lib.clojure)
-(ns voice-hud
-  (:require [lib.core :refer [atom deref reset! swap! assoc dissoc conj take-last
-                              map mapcat partition-by subvec reduce concat]]
-            [lib.which-key :refer [palette font-name]]))
+(local {: atom : deref : reset! : swap! : assoc : dissoc : conj : take-last
+        : map : mapcat : partition-by : subvec : reduce : concat} (require :lib.core))
+(local {: palette : font-name} (require :lib.which-key))
 
-(def width 420)
-(def base-height 76)
-(def live-height 48) ; two lines of live text
-(def live-units 96) ; how much of the live text fits: a CJK character is 2
-(def bottom-margin 120)
-(def pad 14)
-(def bar-count 28)
-(def bar-w 4)
-(def bar-gap 2)
-(def meter-w (- (* bar-count (+ bar-w bar-gap)) bar-gap))
-(def floor-db -60)
+(local width 420)
+(local base-height 76)
+(local live-height 48) ; two lines of live text
+(local live-units 96) ; how much of the live text fits: a CJK character is 2
+(local bottom-margin 120)
+(local pad 14)
+(local bar-count 28)
+(local bar-w 4)
+(local bar-gap 2)
+(local meter-w (- (* bar-count (+ bar-w bar-gap)) bar-gap))
+(local floor-db -60)
 ;; Only digital silence: a real microphone's noise floor sits well above this.
-(def silence-db -90)
+(local silence-db -90)
 
-(def hud (atom {}))
+(local hud (atom {}))
 
-(def resume-phrases {:en "“resume dictation”" :ko "“받아쓰기 계속”" :ja "「音声入力再開」"})
+(local resume-phrases {:en "“resume dictation”" :ko "“받아쓰기 계속”" :ja "「音声入力再開」"})
 
-(defn text [str size color alignment]
+(fn text [str size color alignment]
   (hs.styledtext.new (or str "")
                      {:font {:name font-name : size}
                       :color {:hex color}
                       :paragraphStyle {:lineBreak :truncateTail
                                        :alignment (or alignment :left)}}))
 
-(defn clock [seconds]
+(fn clock [seconds]
   (let [s (math.floor (or seconds 0))]
     (string.format "%d:%02d" (math.floor (/ s 60)) (% s 60))))
 
-(defn silent?
+(fn silent? []
   "Whether the microphone has delivered nothing but zeros for a second and a
 half of listening: macOS withholding it, or a muted input."
-  []
   (let [{: phase : listening-since : heard?} (deref hud)]
     (and (= phase :listening)
          (> (- (hs.timer.secondsSinceEpoch) listening-since) 1.5)
          (not heard?))))
 
-(defn meter []
+(fn meter []
   (let [{: levels : phase} (deref hud)
         x0 (- width pad meter-w)
         mid (/ base-height 2)
@@ -63,9 +61,8 @@ half of listening: macOS withholding it, or a muted input."
          :frame {:x (+ x0 (* (- i 1) (+ bar-w bar-gap))) :y (- mid (/ h 2))
                  :w bar-w :h h}}))))
 
-(defn live-tail
+(fn live-tail [committed preview]
   "The end of the live text, as much as fits: COMMITTED, then PREVIEW dimmed."
-  [committed preview]
   (let [chars (mapcat (fn [[str color]]
                         (icollect [_ c (utf8.codes (: (or str "") :gsub "\n+" " ↵ "))]
                           [c color]))
@@ -85,16 +82,15 @@ half of listening: macOS withholding it, or a muted input."
             (text (if (> from 1) "…" "") 14 palette.dim)
             (partition-by (fn [[_ color]] color) (subvec chars (- from 1))))))
 
-(defn hide
+(fn hide []
   "Hide the recording HUD."
-  []
   (let [{: timer : canvas} (deref hud)]
     (when timer (timer:stop))
     (when canvas (canvas:delete))
     (swap! hud dissoc :timer :canvas)
     nil))
 
-(defn render []
+(fn render []
   ;; Whoever transcribes hides it when done; this is only in case they can't.
   (let [{: canvas : stopped-at} (deref hud)]
     (when (and canvas stopped-at
@@ -108,13 +104,12 @@ half of listening: macOS withholding it, or a muted input."
           pulse (if (= phase :listening)
                     (+ 0.55 (* 0.45 (math.abs (math.sin (* now 3)))))
                     1)
-          [title color] (cond
-                          (silent?) ["Mic is silent" palette.warning]
-                          (= phase :starting) ["Starting…" palette.dim]
-                          (= phase :ended) ["Time limit reached" palette.warning]
-                          (= phase :paused) ["Paused" palette.warning]
-                          (= phase :transcribing) ["Transcribing…" palette.prefix]
-                          :else [(.. "Listening · " (or language "")) palette.error])
+          [title color] (if (silent?) ["Mic is silent" palette.warning]
+                            (= phase :starting) ["Starting…" palette.dim]
+                            (= phase :ended) ["Time limit reached" palette.warning]
+                            (= phase :paused) ["Paused" palette.warning]
+                            (= phase :transcribing) ["Transcribing…" palette.prefix]
+                            [(.. "Listening · " (or language "")) palette.error])
           elapsed (clock (- (or stopped-at now) started-at))
           text-w (- width pad 18 12 meter-w pad)
           elements [{:type :rectangle :action :fill
@@ -129,13 +124,12 @@ half of listening: macOS withholding it, or a muted input."
                     {:type :text :text (text elapsed 15 palette.dim :right)
                      :frame {:x (+ pad 20 (- text-w 50)) :y (+ pad 2) :w 50 :h 22}}
                     {:type :text
-                     :text (text (cond
-                                   (= phase :transcribing) (or cancel-hint "")
-                                   (= phase :paused)
-                                   (.. "say " (or (. resume-phrases language)
-                                                  (. resume-phrases :en))
-                                       " to go on")
-                                   :else hint)
+                     :text (text (if (= phase :transcribing) (or cancel-hint "")
+                                     (= phase :paused)
+                                     (.. "say " (or (. resume-phrases language)
+                                                    (. resume-phrases :en))
+                                         " to go on")
+                                     hint)
                                  13 palette.dim)
                      :frame {:x (+ pad 20) :y (+ pad 28) :w text-w :h 20}}]
           live-elements (if live?
@@ -150,11 +144,10 @@ half of listening: macOS withholding it, or a muted input."
                             [])]
       (canvas:replaceElements (concat elements live-elements (meter))))))
 
-(defn show
+(fn show [{: language : hint : cancel-hint : live}]
   "Show the HUD for a recording that's starting, in LANGUAGE. HINT says how to
 stop; CANCEL-HINT, if any, how to cancel while transcribing; LIVE, whether to
 make room for the text as it's said. Clicks go through to the windows below."
-  [{: language : hint : cancel-hint : live}]
   (hide)
   (let [frame (: (hs.screen.mainScreen) :frame)
         now (hs.timer.secondsSinceEpoch)
@@ -181,10 +174,9 @@ make room for the text as it's said. Clicks go through to the windows below."
     (swap! hud assoc :timer (hs.timer.doEvery 0.1 render))
     nil))
 
-(defn set-phase
+(fn set-phase [phase]
   "Move the HUD to PHASE: :listening, :paused (by a spoken \"pause
 dictation\"), :ended (the recording stopped by itself) or :transcribing."
-  [phase]
   (let [{: canvas :phase was} (deref hud)]
     (when canvas
       (when (and (= phase :listening) (not= was :listening))
@@ -195,22 +187,19 @@ dictation\"), :ended (the recording stopped by itself) or :transcribing."
       (swap! hud assoc :phase phase)
       (render))))
 
-(defn done
+(fn done []
   "Hide the HUD if it's showing a transcription, not a newer recording."
-  []
   (when (= (. (deref hud) :phase) :transcribing)
     (hide)))
 
-(defn live
+(fn live [committed preview]
   "Show the live text: COMMITTED, then PREVIEW, the words not settled yet."
-  [committed preview]
   (when (. (deref hud) :canvas)
     (swap! hud assoc :live-text committed :live-preview preview)
     nil))
 
-(defn level
+(fn level [db]
   "Add a microphone level reading, in dBFS (-math.huge for silence)."
-  [db]
   (let [{: canvas : levels} (deref hud)]
     (when canvas
       (when (> db silence-db) (swap! hud assoc :heard? true))

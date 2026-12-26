@@ -3,18 +3,17 @@ Large Type: show text across the screen in the largest font that fits, for
 reading from a distance. Any key or click dismisses it.
 "
 (require-macros :lib.clojure)
-(ns lib.large-type
-  (:require [lib.which-key :refer [palette]]
-            [lib.core :refer [atom deref reset! some?]]))
+(local {: palette} (require :lib.which-key))
+(local {: atom : deref : reset! : some?} (require :lib.core))
 
-(def font "Helvetica Neue")
-(def max-size 180)
-(def min-size 18)
+(local font "Helvetica Neue")
+(local max-size 180)
+(local min-size 18)
 
-(def canvas (atom nil))
-(def tap (atom nil))
+(local canvas (atom nil))
+(local tap (atom nil))
 
-(defn hide []
+(fn hide []
   (when-let [t (deref tap)]
     (: t :stop)
     (reset! tap nil))
@@ -22,7 +21,7 @@ reading from a distance. Any key or click dismisses it.
     (: c :delete)
     (reset! canvas nil)))
 
-(defn fitting-size [text max-w max-h]
+(fn fitting-size [text max-w max-h]
   (loop [size max-size]
     (if (and (> size min-size)
              (let [{: w : h} (hs.drawing.getTextDrawingSize
@@ -31,9 +30,8 @@ reading from a distance. Any key or click dismisses it.
         (recur (math.floor (* size 0.9)))
         size)))
 
-(defn show
+(fn show [text]
   "Show TEXT in Large Type on the main screen."
-  [text]
   (hide)
   (let [text (tostring text)
         frame (: (or (hs.screen.mainScreen) (hs.screen.primaryScreen)) :frame)

@@ -1,19 +1,17 @@
-(require-macros :lib.clojure)
-(ns config
-  (:require windows
-            emacs
-            slack
-            vim
-            input-method ; binds its hotkeys on load
-            display
-            [lib.modes :as modes]
-            [lib.core :refer [concat merge]]
-            [lib.utils :refer [desparsify]]))
+(local windows (require :windows))
+(local emacs (require :emacs))
+(local slack (require :slack))
+(local vim (require :vim))
+(local input-method (require :input-method))
+(local display (require :display))
+(local modes (require :lib.modes))
+(local {: concat : merge} (require :lib.core))
+(local {: desparsify} (require :lib.utils))
 
 ;; Actions ==========================================
 ;; ==================================================
 
-(defn activate [app-name]
+(fn activate [app-name]
   (fn []
     (windows.activate-app app-name)))
 
@@ -24,7 +22,7 @@
 ;; Windows ==========================================
 ;; ==================================================
 
-(def window-bindings
+(local window-bindings
        [{:key :hjkl :title :Focus}
         {:key :h :action "windows:jump-window-left" :repeatable true}
         {:key :j :action "windows:jump-window-below" :repeatable true}
@@ -124,19 +122,19 @@
 ;; Apps Menu ========================================
 ;; ==================================================
 
-(defn app-binding [app-name key]
+(fn app-binding [app-name key]
   {: key :title app-name :action (activate app-name)})
 
-(defn app-binding-if-exists [app-name key]
+(fn app-binding-if-exists [app-name key]
   (when (hs.fs.displayName (.. :/Applications/ app-name :.app))
     {: key :title app-name :action (activate app-name)}))
 
-(def radio-bindings
+(local radio-bindings
        [{:key :p :title "Play Station" :action "radio:choose-station"}
         {:key :s :title :Stop :action "radio:stop"}
         {:mods [:shift] :key :r :title :Toggle :action "radio:toggle"}])
 
-(def app-bindings
+(local app-bindings
        (desparsify
         [(app-binding :Emacs :e)
          (app-binding :Safari :f)
@@ -153,62 +151,62 @@
 
 ;; System media, as the media keys: they control what macOS shows in Now
 ;; Playing. EMMS has its own keys in Emacs' mode keymap (Cmd-Shift-, a m e).
-(def media-bindings [{:key :h
-                      :title "Prev Track"
-                      :action "media:previous-track"
-                      :repeatable true}
-                     {:key :j
-                      :title "Volume Down"
-                      :action "media:volume-down"
-                      :repeatable true}
-                     {:key :k
-                      :title "Volume Up"
-                      :action "media:volume-up"
-                      :repeatable true}
-                     {:key :l
-                      :title "Next Track"
-                      :action "media:next-track"
-                      :repeatable true}
-                     {:key :s
-                      :title "Play or Pause"
-                      :action "media:play-or-pause"}
-                     {:key :m :title :Mute :action "media:mute"}
-                     {:key :n :title "Now Playing" :action "media:now-playing"}
-                     {:key :a :title "Open mpv" :action "mpv:open"}])
+(local media-bindings [{:key :h
+                        :title "Prev Track"
+                        :action "media:previous-track"
+                        :repeatable true}
+                       {:key :j
+                        :title "Volume Down"
+                        :action "media:volume-down"
+                        :repeatable true}
+                       {:key :k
+                        :title "Volume Up"
+                        :action "media:volume-up"
+                        :repeatable true}
+                       {:key :l
+                        :title "Next Track"
+                        :action "media:next-track"
+                        :repeatable true}
+                       {:key :s
+                        :title "Play or Pause"
+                        :action "media:play-or-pause"}
+                       {:key :m :title :Mute :action "media:mute"}
+                       {:key :n :title "Now Playing" :action "media:now-playing"}
+                       {:key :a :title "Open mpv" :action "mpv:open"}])
 
 ;; Notification Center. The current notification is the one peeking in at
 ;; the top right; burying swipes it away but keeps it in Notification Center.
-(def notification-bindings [{:key :n
-                             :title "Notification Center"
-                             :action "notifications:open"}
-                            {:key :b
-                             :title "Bury Current"
-                             :action "notifications:bury-current"
-                             :repeatable true}
-                            {:key :x
-                             :title "Clear Current"
-                             :action "notifications:clear-current"
-                             :repeatable true}
-                            {:key :c
-                             :title "Clear All"
-                             :action "notifications:clear-all"}])
+(local notification-bindings [{:key :n
+                               :title "Notification Center"
+                               :action "notifications:open"}
+                              {:key :b
+                               :title "Bury Current"
+                               :action "notifications:bury-current"
+                               :repeatable true}
+                              {:key :x
+                               :title "Clear Current"
+                               :action "notifications:clear-current"
+                               :repeatable true}
+                              {:key :c
+                               :title "Clear All"
+                               :action "notifications:clear-all"}])
 
-(def emacs-bindings [{:key :c
-                      :title :Capture
-                      :action (fn []
-                                (emacs.capture))}
-                     {:key :z
-                      :title :Note
-                      :action (fn []
-                                (emacs.note))}
-                     {:key :v
-                      :title :Split
-                      :action "emacs:vertical-split-with-emacs"}
-                     {:key :f
-                      :title "Full Screen"
-                      :action "emacs:full-screen"}])
+(local emacs-bindings [{:key :c
+                        :title :Capture
+                        :action (fn []
+                                  (emacs.capture))}
+                       {:key :z
+                        :title :Note
+                        :action (fn []
+                                  (emacs.note))}
+                       {:key :v
+                        :title :Split
+                        :action "emacs:vertical-split-with-emacs"}
+                       {:key :f
+                        :title "Full Screen"
+                        :action "emacs:full-screen"}])
 
-(def display-bindings
+(local display-bindings
        [{:key :h
          :title "Brightness Down"
          :action (fn []
@@ -226,7 +224,7 @@
 ;; ==================================================
 
 ;; Emacs' C-h: describe keys, bindings and UI elements (describe.fnl).
-(def help-bindings
+(local help-bindings
        [{:key :k :title "Describe Key" :action "describe:describe-key"}
         {:key :b :title "Describe Bindings" :action "describe:describe-bindings"}
         {:key :w :title "Where Is" :action "describe:where-is"}
@@ -249,7 +247,7 @@
          :action "describe:describe-window"}])
 
 ;; Clipboard history (clipboard.fnl).
-(def clipboard-bindings
+(local clipboard-bindings
        [{:key :y :title "Clipboard History" :action "clipboard:show"}
         {:key :c :title "Clear History" :action "clipboard:confirm-clear"}
         {:key :p :title "Pause Recording" :action "clipboard:pause"}
@@ -261,7 +259,7 @@
 
 ;; Apps are buffers and their windows the buffer's windows: killing the
 ;; buffer quits the app, reverting it relaunches the app.
-(def buffer-bindings
+(local buffer-bindings
        [{:key :b :title "Switch App" :action "buffers:switch-to-app"}
         {:key :w :title "Switch Window" :action "buffers:switch-to-window"}
         {:mods [:shift] :key :b :title "List Apps" :action "buffers:list-apps"}
@@ -276,13 +274,13 @@
 
 ;; The file behind the focused window as the visited file (files.fnl), and
 ;; bookmarks of what windows show (bookmarks.fnl).
-(def bookmark-bindings
+(local bookmark-bindings
        [{:key :m :title "Set Bookmark" :action "bookmarks:bookmark-set"}
         {:key :b :title "Jump to Bookmark" :action "bookmarks:bookmark-jump"}
         {:key :j :title "Jump to Bookmark" :action "bookmarks:bookmark-jump"}
         {:key :d :title "Delete Bookmark" :action "bookmarks:bookmark-delete"}])
 
-(def file-bindings
+(local file-bindings
        [{:key :f :title "Find File" :action "files:find-file"}
         {:key :r :title "Recent Files" :action "files:recent-files"}
         {:key :j :title "Reveal in Finder" :action "files:reveal"}
@@ -300,17 +298,17 @@
          :items [{:key :d :title "Visit Config" :action "files:visit-config"}
                  {:mods [:shift] :key :r :title "Reload Config" :action "quit:reload"}]}])
 
-(def search-bindings
+(local search-bindings
        [{:key :j :title "Menu Items" :action "hints:menu-search"}
         {:key :e :title "Search Elements" :action "hints:search"}])
 
-(def jump-bindings
+(local jump-bindings
        [{:key :j :title "Link Hints" :action "hints:show-hints"}
         {:key :l :title "Links" :action "hints:show-link-hints"}
         {:key :v :title "Voice Hints" :action "hints:show-voice-hints"}
         {:key :w :title "Window" :action "ace-window:select-window"}])
 
-(def repeat-bindings
+(local repeat-bindings
        [{:key :l :title "Repeat Minibuffer" :action "lib.minibuffer:repeat"}
         {:key :b :title "Switch App" :action "buffers:switch-to-app"}
         {:key :f :title "Recent Files" :action "files:recent-files"}
@@ -319,7 +317,7 @@
          :action "privacy:confirm-clear-all"}])
 
 ;; Keyboard macros (kmacro.fnl), on Emacs' C-x ( ) e.
-(def kmacro-bindings
+(local kmacro-bindings
        [{:mods [:shift] :key :9 :title "Start Recording" :action "kmacro:start"}
         {:mods [:shift] :key :0 :title "Stop Recording" :action "kmacro:stop"}
         {:key :k :title "Start/Stop" :action "kmacro:toggle"}
@@ -330,16 +328,16 @@
         {:key :c :title "Clear All Macros…" :action "kmacro:confirm-clear"}])
 
 ;; Hammerspoon itself, as Emacs' SPC q.
-(def quit-bindings
+(local quit-bindings
        [{:key :r :title "Reload Hammerspoon" :action "quit:reload"}
         {:mods [:shift] :key :r :title "Relaunch Hammerspoon" :action "quit:relaunch"}
         {:key :q :title "Quit Hammerspoon" :action "quit:quit"}
         {:key :c :title "Clear Console" :action "quit:clear-console"}])
 
-(def embark-bindings
+(local embark-bindings
        [{:key :e :title "Act on Selection" :action "embark:act"}])
 
-(def toggle-bindings
+(local toggle-bindings
        [{:mods [:shift] :key :f :title "Full Screen" :action "windows:toggle-fullscreen"}
         {:key :t :title "Switch Theme…" :action "theme:pick"}
         {:key :d :title "Dock Hiding" :action "toggles:toggle-dock-autohide"}
@@ -351,7 +349,7 @@
         {:key :w :title "Wi-Fi" :action "toggles:toggle-wifi"}
         {:key :b :title "Bluetooth" :action "toggles:toggle-bluetooth"}])
 
-(def space-bindings
+(local space-bindings
        [{:key :t :title "Switch Space" :action "spaces:list-spaces"}
         {:key :tab :title "Last Space" :action "spaces:last-space"}
         {:key :h :title "Space Left" :action "spaces:space-left" :repeatable true}
@@ -368,25 +366,25 @@
         {:key :8 :title "Space 8" :action "spaces:goto-space-8"}
         {:key :9 :title "Space 9" :action "spaces:goto-space-9"}])
 
-(def system-bindings
+(local system-bindings
        [{:key :i :title "System Info" :action "sysinfo:info"}
         {:key :c :title "World Clock" :action "sysinfo:world-clock"}
         {:key :p :title :Processes :action "sysinfo:processes"}])
 
-(def layout-bindings
+(local layout-bindings
        [{:key :s :title "Save Layout" :action "layouts:save"}
         {:key :r :title "Restore Layout" :action "layouts:restore"}
         {:key :d :title "Delete Layout" :action "layouts:delete"}
         {:mods [:shift] :key :r :title "Revert Layout" :action "layouts:revert"}])
 
-(def voice-bindings
+(local voice-bindings
        [{:key :v :title :Dictate :action "voice:dictate"}
         {:key :l :title :Language :action "voice:choose-language"}
         {:key :c :title "Correct a Word" :action "voice:correct-dictation"}
         {:key :x :title :Cancel :action "voice:cancel-dictation"}
         {:key :e :title "Edit Corrections" :action "voice:edit-corrections"}])
 
-(def menu-items
+(local menu-items
        [{:key "'" :title :Hammerspoon :action hs.toggleConsole}
         {:key :space :title :Run :action "launcher:show"}
         {:key :tab :title "Last App" :action "buffers:last-app"}
@@ -432,134 +430,134 @@
         {:key :8 :title "Window 8" :action "ace-window:select-window-8"}
         {:key :9 :title "Window 9" :action "ace-window:select-window-9"}])
 
-(def agnostic-keys [{:mods [:cmd]
-                     :key :space
-                     :action "lib.modal:activate-modal"}
-                    {:mods [:cmd :shift]
-                     :key ","
-                     :action "lib.modal:activate-local-leader"}
-                    {:mods [:cmd :ctrl] :key "`" :action hs.toggleConsole}
-                    {:mods [:alt]
-                     :key :space
-                     :action "hints:show-hints"}
-                    {:mods [:ctrl :alt]
-                     :key :space
-                     :action "hints:search"}
-                    {:mods [:cmd :ctrl]
-                     :key :delete
-                     :action (activate :Brave)}
-                    {:mods [:cmd :ctrl]
-                     :key :o
-                     :action "emacs:edit-with-emacs"}
-                    ;; Same chord as voice-dictate (C-s-l) in Emacs, which
-                    ;; it hands over to there.
-                    {:mods [:cmd :ctrl]
-                     :key :l
-                     :action "voice:dictate"}])
+(local agnostic-keys [{:mods [:cmd]
+                       :key :space
+                       :action "lib.modal:activate-modal"}
+                      {:mods [:cmd :shift]
+                       :key ","
+                       :action "lib.modal:activate-local-leader"}
+                      {:mods [:cmd :ctrl] :key "`" :action hs.toggleConsole}
+                      {:mods [:alt]
+                       :key :space
+                       :action "hints:show-hints"}
+                      {:mods [:ctrl :alt]
+                       :key :space
+                       :action "hints:search"}
+                      {:mods [:cmd :ctrl]
+                       :key :delete
+                       :action (activate :Brave)}
+                      {:mods [:cmd :ctrl]
+                       :key :o
+                       :action "emacs:edit-with-emacs"}
+                      ;; Same chord as voice-dictate (C-s-l) in Emacs, which
+                      ;; it hands over to there.
+                      {:mods [:cmd :ctrl]
+                       :key :l
+                       :action "voice:dictate"}])
 
 ;; App Specific Config ==============================
 ;; ==================================================
 
-(def browser-keys [{:mods [:cmd :shift]
-                    :key :l
-                    :action "chrome:open-location"}
-                   {:mods [:alt]
-                    :key :k
-                    :action "chrome:next-tab"
-                    :repeat true}
-                   {:mods [:alt]
-                    :key :j
-                    :action "chrome:prev-tab"
-                    :repeat true}])
+(local browser-keys [{:mods [:cmd :shift]
+                      :key :l
+                      :action "chrome:open-location"}
+                     {:mods [:alt]
+                      :key :k
+                      :action "chrome:next-tab"
+                      :repeat true}
+                     {:mods [:alt]
+                      :key :j
+                      :action "chrome:prev-tab"
+                      :repeat true}])
 
-(def browser-items
+(local browser-items
        (concat menu-items
                [{:key "'"
                  :title "Edit with Emacs"
                  :action "emacs:edit-with-emacs"}]))
 
-(def brave-config {:key "Brave Browser"
-                   :keys browser-keys
-                   :items browser-items})
+(local brave-config {:key "Brave Browser"
+                     :keys browser-keys
+                     :items browser-items})
 
-(def chrome-config {:key "Google Chrome"
-                    :keys browser-keys
-                    :items browser-items})
+(local chrome-config {:key "Google Chrome"
+                      :keys browser-keys
+                      :items browser-items})
 
-(def firefox-config {:key :Firefox :keys browser-keys :items browser-items})
+(local firefox-config {:key :Firefox :keys browser-keys :items browser-items})
 
-(def emacs-config {:key :Emacs
-                   :activate (fn []
-                               (vim.disable))
-                   :deactivate (fn []
-                                 (vim.enable))
-                   :launch "emacs:maximize"
-                   :items []
-                   :keys []})
+(local emacs-config {:key :Emacs
+                     :activate (fn []
+                                 (vim.disable))
+                     :deactivate (fn []
+                                   (vim.enable))
+                     :launch "emacs:maximize"
+                     :items []
+                     :keys []})
 
-(def hammerspoon-config {:key :Hammerspoon
-                         :items (concat menu-items
-                                        [{:key :r
-                                          :title "Reload Console"
-                                          :action hs.reload}
-                                         {:key :c
-                                          :title "Clear Console"
-                                          :action hs.console.clearConsole}])
-                         :keys []})
+(local hammerspoon-config {:key :Hammerspoon
+                           :items (concat menu-items
+                                          [{:key :r
+                                            :title "Reload Console"
+                                            :action hs.reload}
+                                           {:key :c
+                                            :title "Clear Console"
+                                            :action hs.console.clearConsole}])
+                           :keys []})
 
-(def slack-config {:key :Slack
-                   :keys [{:mods [:cmd]
-                           :key :g
-                           :action "slack:scroll-to-bottom"}
-                          {:mods [:ctrl]
-                           :key :r
-                           :action "slack:add-reaction"}
-                          {:mods [:ctrl]
-                           :key :h
-                           :action "slack:prev-element"}
-                          {:mods [:ctrl]
-                           :key :l
-                           :action "slack:next-element"}
-                          {:mods [:ctrl] :key :t :action "slack:thread"}
-                          {:mods [:ctrl] :key :p :action "slack:prev-day"}
-                          {:mods [:ctrl] :key :n :action "slack:next-day"}
-                          {:mods [:ctrl]
-                           :key :e
-                           :action "slack:scroll-up"
-                           :repeat true}
-                          {:mods [:ctrl]
-                           :key :y
-                           :action "slack:scroll-down"
-                           :repeat true}
-                          {:mods [:ctrl]
-                           :key :i
-                           :action "slack:next-history"
-                           :repeat true}
-                          {:mods [:ctrl]
-                           :key :o
-                           :action "slack:prev-history"
-                           :repeat true}
-                          {:mods [:ctrl]
-                           :key :j
-                           :action "slack:down"
-                           :repeat true}
-                          {:mods [:ctrl]
-                           :key :k
-                           :action "slack:up"
-                           :repeat true}]})
-
-(def chatgpt-config {:key :ChatGPT
-                     :keys [{:mods [:ctrl]
+(local slack-config {:key :Slack
+                     :keys [{:mods [:cmd]
+                             :key :g
+                             :action "slack:scroll-to-bottom"}
+                            {:mods [:ctrl]
+                             :key :r
+                             :action "slack:add-reaction"}
+                            {:mods [:ctrl]
+                             :key :h
+                             :action "slack:prev-element"}
+                            {:mods [:ctrl]
                              :key :l
-                             :action "chatgpt:focus-composer"}]})
+                             :action "slack:next-element"}
+                            {:mods [:ctrl] :key :t :action "slack:thread"}
+                            {:mods [:ctrl] :key :p :action "slack:prev-day"}
+                            {:mods [:ctrl] :key :n :action "slack:next-day"}
+                            {:mods [:ctrl]
+                             :key :e
+                             :action "slack:scroll-up"
+                             :repeat true}
+                            {:mods [:ctrl]
+                             :key :y
+                             :action "slack:scroll-down"
+                             :repeat true}
+                            {:mods [:ctrl]
+                             :key :i
+                             :action "slack:next-history"
+                             :repeat true}
+                            {:mods [:ctrl]
+                             :key :o
+                             :action "slack:prev-history"
+                             :repeat true}
+                            {:mods [:ctrl]
+                             :key :j
+                             :action "slack:down"
+                             :repeat true}
+                            {:mods [:ctrl]
+                             :key :k
+                             :action "slack:up"
+                             :repeat true}]})
 
-(def apps [brave-config
-           chrome-config
-           firefox-config
-           emacs-config
-           hammerspoon-config
-           slack-config
-           chatgpt-config])
+(local chatgpt-config {:key :ChatGPT
+                       :keys [{:mods [:ctrl]
+                               :key :l
+                               :action "chatgpt:focus-composer"}]})
+
+(local apps [brave-config
+             chrome-config
+             firefox-config
+             emacs-config
+             hammerspoon-config
+             slack-config
+             chatgpt-config])
 
 ;; Application Modes ================================
 ;; ==================================================
@@ -567,7 +565,7 @@
 ;; Keymaps are prefix tries: :items nodes are named prefixes, :command nodes
 ;; run a command registered by the mode's :commands table.
 
-(def safari-mode
+(local safari-mode
        {:id :safari-mode
         :title :Safari
         :bundle-ids [:com.apple.Safari]
@@ -658,7 +656,7 @@
                           {:key :r :title :responsive :command :safari.develop.responsive}
                           {:key :x :title :empty-caches :command :safari.develop.empty-caches}]}]})
 
-(def chatgpt-mode
+(local chatgpt-mode
        {:id :chatgpt-mode
         :title :ChatGPT
         :bundle-ids [:com.openai.codex]
@@ -670,7 +668,7 @@
                   :command :chatgpt.new-temporary-chat}
                  {:key :s :title :sidebar :command :chatgpt.toggle-sidebar}]})
 
-(def facetime-mode
+(local facetime-mode
        {:id :facetime-mode
         :title :FaceTime
         :bundle-ids [:com.apple.FaceTime]
@@ -679,7 +677,7 @@
                  {:key :m :title :mute :command :facetime.mute}
                  {:key :t :title :on-top :command :facetime.toggle-on-top}]})
 
-(def finder-mode
+(local finder-mode
        {:id :finder-mode
         :title :Finder
         :bundle-ids [:com.apple.finder]
@@ -773,7 +771,7 @@
                           {:key :g :title :merge :command :finder.window.merge}
                           {:key :s :title :full-screen :command :finder.window.full-screen}]}]})
 
-(def netnewswire-mode
+(local netnewswire-mode
        {:id :netnewswire-mode
         :title :NetNewsWire
         :bundle-ids [:com.ranchero.NetNewsWire-Evergreen]
@@ -848,7 +846,7 @@
 
 ;; Mirrors the SPC leader in ELispMachine's init.el, so the same keys work from
 ;; any evil state. A leaf :emacs.NAME runs the Emacs command NAME (emacs.fnl).
-(def emacs-keymap
+(local emacs-keymap
        [{:key :x :title :M-x :command :emacs.execute-extended-command}
         {:key :tab :title :last-buffer :command :emacs.evil-switch-to-windows-last-buffer}
         {:key :o :title :find-file :command :emacs.find-file}
@@ -1047,27 +1045,27 @@
          :title :quit
          :items [{:key :f :title :delete-frame :command :emacs.delete-frame}]}])
 
-(def emacs-mode
+(local emacs-mode
        {:id :emacs-mode
         :title :Emacs
         :bundle-ids [:org.gnu.Emacs]
         :commands (merge (emacs.commands-for emacs-keymap) (. (require :mpv) :commands))
         :keymap emacs-keymap})
 
-(def config {:title "Main Menu"
-             :items menu-items
-             :keys agnostic-keys
-             :local-leader modes.local-leader
-             :enter (fn []
-                      (windows.hide-display-numbers))
-             :exit (fn []
-                     (windows.hide-display-numbers))
-             : apps
-             :modes [safari-mode chatgpt-mode facetime-mode finder-mode netnewswire-mode
-                     emacs-mode]
-             :hyper {:key :F18}
-             :grid {:size :4x2}
-             :modules {:windows {:center-ratio "80:50"}}})
+(local config {:title "Main Menu"
+               :items menu-items
+               :keys agnostic-keys
+               :local-leader modes.local-leader
+               :enter (fn []
+                        (windows.hide-display-numbers))
+               :exit (fn []
+                       (windows.hide-display-numbers))
+               : apps
+               :modes [safari-mode chatgpt-mode facetime-mode finder-mode netnewswire-mode
+                       emacs-mode]
+               :hyper {:key :F18}
+               :grid {:size :4x2}
+               :modules {:windows {:center-ratio "80:50"}}})
 
 ;; REPL =============================================
 ;; ==================================================

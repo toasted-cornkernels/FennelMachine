@@ -1,11 +1,10 @@
 (require-macros :lib.clojure)
-(ns lib.testing.test-runner
-  (:require [fennel]
-            lib.globals
-            [lib.core :refer [rest]]))
+(local fennel (require :fennel))
+(local globals (require :lib.globals))
+(local {: rest} (require :lib.core))
 
-(def homedir (os.getenv "HOME"))
-(def customdir (.. homedir "/.spacehammer"))
+(local homedir (os.getenv "HOME"))
+(local customdir (.. homedir "/.spacehammer"))
 (tset fennel :path (.. customdir "/?.fnl;" fennel.path))
 (tset fennel :path (.. customdir "/?/init.fnl;" fennel.path))
 
@@ -19,16 +18,15 @@
 
 ;; Pull in some locals from the testing library as well
 
-(def {: init
-      : collect-tests
-      : run-all-tests} (require :lib.testing))
+(local {: init
+        : collect-tests
+        : run-all-tests} (require :lib.testing))
 
-(defn load-tests
+(fn load-tests [args]
   "
   Takes a list of args starting with a directory
   Runs each test file using fennel.dofile
   "
-  [args]
   (init)
   (let [[dir & test-files] (rest args)]
     (doseq [test-file test-files]

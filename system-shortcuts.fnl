@@ -17,31 +17,30 @@ which `hints:search` already finds.
 "
 
 (require-macros :lib.clojure)
-(ns system-shortcuts
-  (:require [lib.minibuffer :as minibuffer]
-            [lib.which-key :as which-key]
-            [lib.core :refer [some find-first filter remove keep map mapcat
-                              map-indexed concat take reduce count vals
-                              includes? atom deref reset! swap! assoc dissoc]]
-            [lib.string :as str]))
+(local minibuffer (require :lib.minibuffer))
+(local which-key (require :lib.which-key))
+(local {: some : find-first : filter : remove : keep : map : mapcat
+        : map-indexed : concat : take : reduce : count : vals : includes?
+        : atom : deref : reset! : swap! : assoc : dissoc} (require :lib.core))
+(local str (require :lib.string))
 
-(def log (hs.logger.new "system-shortcuts.fnl" "info"))
+(local log (hs.logger.new "system-shortcuts.fnl" "info"))
 
-(def resources
+(local resources
        "/System/Library/ExtensionKit/Extensions/KeyboardSettings.appex/Contents/Resources/")
 
 ;; Hyper-fn-F19: a chord nothing else uses.
-(def spare-keycode 80)
-(def spare-flags {:ctrl true :alt true :shift true :cmd true :fn true})
-(def spare-mask (+ 0x40000 0x80000 0x20000 0x100000 0x800000))
-(def restore-delay 0.25)
+(local spare-keycode 80)
+(local spare-flags {:ctrl true :alt true :shift true :cmd true :fn true})
+(local spare-mask (+ 0x40000 0x80000 0x20000 0x100000 0x800000))
+(local restore-delay 0.25)
 
 ;; Entries for hardware this config doesn't run on.
-(def skipped-identifiers {:touchbar.save-capture-as-file true
-                            :touchbar.save-capture-to-clipboard true
-                            :TrackpadHandwriting true})
+(local skipped-identifiers {:touchbar.save-capture-as-file true
+                              :touchbar.save-capture-to-clipboard true
+                              :TrackpadHandwriting true})
 
-(def cgs-prelude
+(local cgs-prelude
        "ObjC.bindFunction('CGSIsSymbolicHotKeyEnabled', ['bool', ['int']]);
 ObjC.bindFunction('CGSSetSymbolicHotKeyEnabled', ['int', ['int', 'bool']]);
 ObjC.bindFunction('CGSGetSymbolicHotKeyValue',
@@ -60,9 +59,8 @@ function set(id, v) {
 }
 ")
 
-(defn cgs
+(fn cgs [body]
   "Run BODY after `cgs-prelude`, returning its value decoded from JSON."
-  [body]
   (let [(ok result raw) (hs.osascript.javascript (.. cgs-prelude body))]
     (if ok
         (hs.json.decode result)
@@ -73,15 +71,14 @@ function set(id, v) {
 ;; The table of commands
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn read-plist [path]
+(fn read-plist [path]
   (when-let [file (io.open path)]
     (let [text (file:read :a)]
       (file:close)
       (hs.plist.readString text))))
 
-(defn localizations
+(fn localizations []
   "Names in the user's language, e.g. All windows → Mission Control."
-  []
   (let [tables (or (hs.plist.read (.. resources "DefaultShortcutsTable.loctable"))
                    {})
         langs (map #(str.replace $1 "-" "_")
@@ -92,29 +89,29 @@ function set(id, v) {
         tables.en
         {})))
 
-(defn user-space-count []
+(fn user-space-count []
   (reduce (fn [n spaces]
             (+ n (count (filter #(= (hs.spaces.spaceType $1) :user) spaces))))
           0
           (vals (or (hs.spaces.allSpaces) {}))))
 
-(defn load-commands []
+(fn load-commands []
   (let [names (localizations)]
     (fn name-of [entry]
       (let [raw (entry.name:gsub "^DO_NOT_LOCALIZE: " "")]
         (or (. names raw) raw)))
     (fn walk [entries category]
       (mapcat (fn [entry]
-                (cond (. skipped-identifiers entry.identifier) []
-                      entry.elements
-                      (walk entry.elements
-                            (if (or (not category) (= category (name-of entry)))
-                                (or category (name-of entry))
-                                (.. category " › " (name-of entry))))
-                      entry.sybmolichotkey [{:id entry.sybmolichotkey
-                                             :name (name-of entry)
-                                             :category category}]
-                      :else []))
+                (if (. skipped-identifiers entry.identifier) []
+                    entry.elements
+                    (walk entry.elements
+                          (if (or (not category) (= category (name-of entry)))
+                              (or category (name-of entry))
+                              (.. category " › " (name-of entry))))
+                    entry.sybmolichotkey [{:id entry.sybmolichotkey
+                                           :name (name-of entry)
+                                           :category category}]
+                    []))
               entries))
     (let [listed (walk (or (read-plist (.. resources "en.lproj/DefaultShortcutsTable.xml"))
                            [])
@@ -130,12 +127,11 @@ function set(id, v) {
                       :space true})
                    spaces)))))
 
-(def cache (atom nil))
+(local cache (atom nil))
 
-(defn commands
+(fn commands []
   "Every command as {:id :name :category}, in System Settings' order."
-  []
-  (when-not (deref cache)
+  (when (not (deref cache))
     (reset! cache (load-commands)))
   ;; Like System Settings, only offer the desktops that exist. Their commands
   ;; come last.
@@ -149,24 +145,23 @@ function set(id, v) {
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 ;; Original bindings of the commands whose spare binding is still in place.
-(def pending (atom {}))
+(local pending (atom {}))
 
-(defn post-spare-chord []
+(fn post-spare-chord []
   (let [event hs.eventtap.event]
     (doseq [down? [true false]]
       (: (doto (event.newKeyEvent spare-keycode down?)
            (: :setFlags spare-flags))
          :post))))
 
-(defn restore [id]
+(fn restore [id]
   (when-let [p (. (deref pending) id)]
     (swap! pending dissoc id)
     (: p.timer :stop)
     (cgs (string.format "set(%d, %s); %s" id (hs.json.encode p.saved) "'{}'"))))
 
-(defn run
+(fn run [id]
   "Run the symbolic hotkey ID as if its shortcut had been pressed."
-  [id]
   (let [saved (if (. (deref pending) id)
                   (. (deref pending) id :saved)
                   (cgs (string.format "var saved = get(%d);
@@ -184,13 +179,12 @@ function set(id, v) {
                   :timer (hs.timer.doAfter restore-delay #(restore id))})
           (post-spare-chord)))))
 
-(defn find-command [name]
+(fn find-command [name]
   (let [name (name:lower)]
     (find-first #(= ($1.name:lower) name) (commands))))
 
-(defn action
+(fn action [name]
   "An action running the command called NAME, for config.fnl."
-  [name]
   (fn []
     (if-let [c (find-command name)]
       (run c.id)
@@ -201,12 +195,11 @@ function set(id, v) {
 ;; Reading a command in the minibuffer
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def plain-keys {:space true :tab true :return true :escape true :delete true
-                 :left true :right true :up true :down true})
+(local plain-keys {:space true :tab true :return true :escape true :delete true
+                   :left true :right true :up true :down true})
 
-(defn describe-binding
+(fn describe-binding [value]
   "A binding read through CGS in Emacs notation, e.g. C-<f2>; nil if unset."
-  [value]
   (when-let [key (and value (not= value.key 65535) (. hs.keycodes.map value.key))]
     (let [mods (keep (fn [[bit mod]]
                        (when (not= 0 (band value.mods bit)) mod))
@@ -220,15 +213,14 @@ function set(id, v) {
                   key)]
       (.. (if fn-key? "fn-" "") (which-key.emacs-key mods key)))))
 
-(defn bindings [ids]
+(fn bindings [ids]
   (or (cgs (.. "JSON.stringify(" (hs.json.encode ids) ".map(get))")) []))
 
-(defn ax-children [element]
+(fn ax-children [element]
   (or (: element :attributeValue :AXChildren) []))
 
-(defn service-items
+(fn service-items [item]
   "The enabled services in the submenu of the menu ITEM."
-  [item]
   (let [submenu (. (ax-children item) 1)]
     (keep (fn [service]
             (let [title (: service :attributeValue :AXTitle)]
@@ -238,9 +230,8 @@ function set(id, v) {
                 {: title :element service})))
           (if submenu (ax-children submenu) []))))
 
-(defn services-menu-items
+(fn services-menu-items [services-name]
   "Enabled items of the frontmost app's Services menu."
-  [services-name]
   (let [app (hs.application.frontmostApplication)
         bar (and app (: (hs.axuielement.applicationElement app)
                         :attributeValue :AXMenuBar))
@@ -251,10 +242,9 @@ function set(id, v) {
                              (: $1 :attributeValue :AXTitle)))
          (mapcat service-items))))
 
-(defn shortcuts
+(fn shortcuts []
   "Every command as {:id :name :category :binding :enabled}, :binding being its
   current key in Emacs notation or nil when it has none."
-  []
   (let [cmds (commands)
         current (bindings (map #(. $1 :id) cmds))]
     (map-indexed (fn [i c]
@@ -264,16 +254,16 @@ function set(id, v) {
                       :enabled (not (not (and value value.enabled)))}))
                  cmds)))
 
-(defn candidates []
+(fn candidates []
   (let [cmds (commands)
         current (bindings (map #(. $1 :id) cmds))
         listed (map-indexed
                 (fn [i c]
                   (let [value (. current (+ i 1))
                         binding (describe-binding value)
-                        shortcut (cond (and binding value.enabled) binding
-                                       binding (.. binding " (off)")
-                                       :else "")]
+                        shortcut (if (and binding value.enabled) binding
+                                     binding (.. binding " (off)")
+                                     "")]
                     {:text c.name
                      :annotation (.. c.category (if (= shortcut "") "" "  ")
                                      shortcut)
@@ -287,17 +277,16 @@ function set(id, v) {
                     :service s.element})
                  (services-menu-items services-name)))))
 
-(defn accept [candidate input]
-  (cond (not candidate)
-        (when (not= input "") (minibuffer.message (.. "No shortcut " input)))
-        candidate.command (run candidate.command.id)
-        candidate.service
-        (when-not (pcall #(: candidate.service :performAction :AXPress))
-          (minibuffer.message (.. "Could not run " candidate.text)))))
+(fn accept [candidate input]
+  (if (not candidate)
+      (when (not= input "") (minibuffer.message (.. "No shortcut " input)))
+      candidate.command (run candidate.command.id)
+      candidate.service
+      (when (not (pcall #(: candidate.service :performAction :AXPress)))
+        (minibuffer.message (.. "Could not run " candidate.text)))))
 
-(defn execute
+(fn execute []
   "Read a Keyboard Shortcuts command or a Service in the minibuffer and run it."
-  []
   (minibuffer.completing-read "Shortcut: " nil {:on-accept accept})
   (hs.timer.doAfter 0.01
                     #(when (minibuffer.active?)

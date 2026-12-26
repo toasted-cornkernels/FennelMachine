@@ -3,42 +3,39 @@ bar hiding, hidden files, Do Not Disturb, keeping awake, mute, Wi-Fi and
 Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 (require-macros :lib.clojure)
-(ns toggles
-  (:require [lib.core :refer [find-first]]
-            [lib.minibuffer :as minibuffer]
-            [lib.menu-extras :as menu-extras]
-            [system-shortcuts]))
+(local {: find-first} (require :lib.core))
+(local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
+(local system-shortcuts (require :system-shortcuts))
 
-(def blueutil
+(local blueutil
   (find-first #(hs.fs.attributes $1)
               [(.. "/etc/profiles/per-user/" (os.getenv :USER) "/bin/blueutil")
                "/run/current-system/sw/bin/blueutil"
                "/opt/homebrew/bin/blueutil"
                "/usr/local/bin/blueutil"]))
-(def bluetooth-settings
+(local bluetooth-settings
   "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth")
 ;; "Turn Do Not Disturb On/Off" in Keyboard Shortcuts › Mission Control.
-(def do-not-disturb-hotkey 175)
+(local do-not-disturb-hotkey 175)
 
-(defn on-off [on?] (if on? "on" "off"))
+(fn on-off [on?] (if on? "on" "off"))
 
-(defn system-events
+(fn system-events [script]
   "Run SCRIPT in System Events and return its result, or nil on failure."
-  [script]
   (let [(ok result) (hs.osascript.applescript
                      (.. "tell application \"System Events\"\n" script "\nend tell"))]
     (when ok result)))
 
-(defn sh
+(fn sh [command]
   "Run COMMAND in a shell: its output and whether it succeeded."
-  [command]
   (let [(output ok) (hs.execute command)]
     (values (or output "") ok)))
 
 ;; Toggles ==========================================
 ;; ==================================================
 
-(defn toggle-dark-mode []
+(fn toggle-dark-mode []
   (let [dark? (system-events
                "tell appearance preferences
                   set dark mode to not dark mode
@@ -46,12 +43,11 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
                 end tell")]
     (minibuffer.message (.. "Dark mode " (on-off dark?)))))
 
-(defn toggle-dock-preference
+(fn toggle-dock-preference [property label]
   "Flip the Dock preference PROPERTY (e.g. autohide) in a separate osascript.
   Run inside Hammerspoon, apps (Hammerspoon itself, sometimes Emacs) can be
   left with the screen's usable area from before the change, so that windows
   stop short of the space the menu bar freed."
-  [property label]
   (: (hs.task.new "/usr/bin/osascript"
                   (fn [_ out]
                     (minibuffer.message
@@ -62,15 +58,14 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
                              end tell")])
      :start))
 
-(defn toggle-dock-autohide []
+(fn toggle-dock-autohide []
   (toggle-dock-preference "autohide" "Dock hiding"))
 
-(defn toggle-menu-bar-autohide []
+(fn toggle-menu-bar-autohide []
   (toggle-dock-preference "autohide menu bar" "Menu bar hiding"))
 
-(defn toggle-hidden-files
+(fn toggle-hidden-files []
   "Show or hide dotfiles in Finder, which has to relaunch to notice."
-  []
   (let [(current) (sh "defaults read com.apple.finder AppleShowAllFiles 2>/dev/null")
         show? (not (current:match "^%s*[1Yy]"))]
     (minibuffer.y-or-n-p
@@ -81,38 +76,37 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
        (sh "/usr/bin/killall Finder")
        (minibuffer.message (.. "Hidden files " (if show? "shown" "hidden")))))))
 
-(defn do-not-disturb?
+(fn do-not-disturb? []
   "Whether a Focus such as Do Not Disturb is on, going by its menu extra, which
   macOS shows while one is active (the Focus database itself needs Full Disk
   Access); nil if the menu bar can't be read."
-  []
   (when (menu-extras.readable?)
     (not= nil (menu-extras.find :com.apple.menuextra.focusmode))))
 
-(defn toggle-do-not-disturb []
+(fn toggle-do-not-disturb []
   (let [was-on? (do-not-disturb?)]
     (system-shortcuts.run do-not-disturb-hotkey)
     (minibuffer.message (if (= was-on? nil)
                             "Do Not Disturb toggled"
                             (.. "Do Not Disturb " (on-off (not was-on?)))))))
 
-(defn toggle-keep-awake []
+(fn toggle-keep-awake []
   (minibuffer.message (if (hs.caffeinate.toggle :displayIdle)
                           "Keeping the Mac awake"
                           "The Mac may sleep again")))
 
-(defn toggle-mute []
+(fn toggle-mute []
   (if-let [device (hs.audiodevice.defaultOutputDevice)]
     (let [muted? (not (device:muted))]
       (device:setMuted muted?)
       (minibuffer.message (.. (device:name) (if muted? " muted" " unmuted"))))
     (minibuffer.message "No output device")))
 
-(defn wifi-device []
+(fn wifi-device []
   (let [(ports) (sh "/usr/sbin/networksetup -listallhardwareports")]
     (ports:match "Hardware Port: Wi%-Fi\nDevice: (%S+)")))
 
-(defn toggle-wifi []
+(fn toggle-wifi []
   (if-let [device (wifi-device)]
     (let [(power) (sh (.. "/usr/sbin/networksetup -getairportpower " device))
           on? (power:match ": On")
@@ -125,23 +119,22 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
           (set-power :on)))
     (minibuffer.message "No Wi-Fi device")))
 
-(defn toggle-bluetooth []
+(fn toggle-bluetooth []
   (let [(power ok) (if blueutil (sh (.. blueutil " -p 2>&1")) (values "" false))
         set-power (fn [state]
                     (sh (.. blueutil " -p " state))
                     (minibuffer.message (.. "Bluetooth " state)))]
-    (cond
-      (not blueutil) (minibuffer.message "blueutil is not installed")
-      (not ok)
-      (do
-        (minibuffer.message
-         "Hammerspoon needs Bluetooth access: Privacy & Security › Bluetooth")
-        (hs.urlevent.openURL bluetooth-settings))
-      (power:match "^%s*1")
-      (minibuffer.y-or-n-p
-       "Turn Bluetooth off? Bluetooth keyboards and mice disconnect."
-       #(set-power :off))
-      :else (set-power :on))))
+    (if (not blueutil) (minibuffer.message "blueutil is not installed")
+        (not ok)
+        (do
+          (minibuffer.message
+           "Hammerspoon needs Bluetooth access: Privacy & Security › Bluetooth")
+          (hs.urlevent.openURL bluetooth-settings))
+        (power:match "^%s*1")
+        (minibuffer.y-or-n-p
+         "Turn Bluetooth off? Bluetooth keyboards and mice disconnect."
+         #(set-power :off))
+        (set-power :on))))
 
 {: do-not-disturb?
  : toggle-dark-mode

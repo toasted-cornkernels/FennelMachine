@@ -8,11 +8,10 @@ Copy “notes.txt” as Pathname, are matched by Lua pattern.
 "
 
 (require-macros :lib.clojure)
-(ns finder
-  (:require [lib.core :refer [map]]
-            [lib.modes :refer [menu-item menu-item-matching]]))
+(local {: map} (require :lib.core))
+(local {: menu-item : menu-item-matching} (require :lib.modes))
 
-(def menu-commands
+(local menu-commands
        [;; General
         [:finder.back "Back" ["Go" "Back"]]
         [:finder.forward "Forward" ["Go" "Forward"]]
@@ -89,13 +88,13 @@ Copy “notes.txt” as Pathname, are matched by Lua pattern.
         [:finder.window.merge "Merge all windows" ["Window" "Merge All Windows"]]
         [:finder.window.full-screen "Enter/exit full screen" ["View" ["Enter Full Screen" "Exit Full Screen"]]]])
 
-(def matching-commands
+(local matching-commands
        [[:finder.quick-look "Quick Look (toggle)" ["File"] "^[%w ]*Quick Look"]
         [:finder.file.new-folder-with "New folder with selection" ["File"] "^New Folder with "]
         [:finder.file.compress "Compress" ["File"] "^Compress “"]
         [:finder.file.copy-path "Copy as pathname" ["Edit"] "^Copy “.*” as Pathname$"]])
 
-(def commands
+(local commands
   (into (into {} (map (fn [[id title path]]
                         [id {: title :fn (menu-item path)}])
                       menu-commands))
