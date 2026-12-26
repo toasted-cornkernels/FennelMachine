@@ -106,6 +106,13 @@ The building blocks:
     once at load, `(local f (let [helper …] (fn f […] …)))`, or use `#(…)`.
   - Fennel's `icollect`/`accumulate` are acceptable in measured hot paths only.
 
+## Formatting
+
+The code is formatted with `fnlfmt` (`fnlfmt --fix FILE`, or `M-x fennel-format`
+in Emacs). Format what you touch. `fnlfmt` rewrites number literals: hex goes
+to decimal, `1.0` to `1` and `1e9` to `1000000000`, which also turns floats into
+integers. Restore those literals to how they were written before committing.
+
 ## Verifying changes
 
 - Strict compile check for each changed file:
