@@ -108,10 +108,20 @@ The building blocks:
 
 ## Formatting
 
-The code is formatted with `fnlfmt` (`fnlfmt --fix FILE`, or `M-x fennel-format`
-in Emacs). Format what you touch. `fnlfmt` rewrites number literals: hex goes
-to decimal, `1.0` to `1` and `1e9` to `1000000000`, which also turns floats into
-integers. Restore those literals to how they were written before committing.
+All final code must be formatted with `fnlfmt` (`fnlfmt --fix FILE`, or
+`M-x fennel-format` in Emacs). Run it on every `.fnl` file you add or change
+before committing, and don't hand-adjust its layout afterwards.
+
+- `fnlfmt` isn't idempotent: run `--fix` again until `fnlfmt --check FILE` is
+  quiet.
+- The one exception is number literals. `fnlfmt` rewrites hex to decimal
+  (`0x0300` → `768`) and floats to integers (`1.0` → `1`, `1e9` →
+  `1000000000`), which loses meaning and changes the Lua number type. Restore
+  those as written. Rewrites that keep the type, such as `.5` → `0.5`, are
+  fine.
+- Because of those restored literals, `--check` reports these files as "Not
+  formatted", and that's expected. If a literal is the only difference
+  between a file and `fnlfmt FILE`, the file counts as formatted.
 
 ## Verifying changes
 
