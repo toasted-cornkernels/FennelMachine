@@ -141,6 +141,7 @@ Returns nil. This function causes side-effects.
                 :lib.modal
                 :lib.apps
                 :lib.modes
+                :lib.modeline
                 :clipboard
                 :buffers
                 :spaces

@@ -1,0 +1,278 @@
+"A small, Emacs-inspired status line for the frontmost application."
+
+(local {: atom : deref : reset! : assoc : find-first : includes?}
+       (require :lib.core))
+
+(local theme (require :lib.theme))
+(local palette theme.palette)
+(local str (require :lib.string))
+
+(local height 24)
+(local pad-x 10)
+(local font-size 13)
+(local system-refresh-seconds 15)
+(local ssid-chars 8)
+(local font-names (hs.styledtext.fontNames))
+(local font-name (let [preferred :D2CodingLigatureNF
+                       fallback :Menlo-Regular]
+                   (if (hs.fnutils.contains font-names preferred) preferred
+                       fallback)))
+
+(local bold-font-name (let [bold (.. font-name :-Bold)]
+                        (if (hs.fnutils.contains font-names bold) bold
+                            font-name)))
+
+(local state (atom {:enabled false
+                    :visible false
+                    :canvas nil
+                    :timer nil
+                    :system-timer nil
+                    :system-timer nil
+                    :watcher nil
+                    :bluetooth-task nil
+                    :frame nil
+                    :system nil
+                    :system-at 0
+                    :last nil}))
+
+(local blueutil-path
+       (find-first #(hs.fs.attributes $1)
+                   [:/opt/homebrew/bin/blueutil :/usr/local/bin/blueutil]))
+
+(fn line-data [app-name window-title mode-title time system]
+  "Build status segments for the frontmost application."
+  (let [window-title (and window-title (not= window-title "") window-title)]
+    {:app (or app-name :Desktop)
+     :title window-title
+     :mode (or mode-title :Global)
+     : time
+     : system}))
+
+(fn truncate [text max-chars]
+  (let [char-count (or (utf8.len text) (length text))]
+    (if (<= char-count max-chars) text
+        (<= max-chars 1) ""
+        (.. (text:sub 1 (- (utf8.offset text max-chars) 1)) "…"))))
+
+(fn update-system []
+  "Refresh inexpensive local status and launch Bluetooth polling asynchronously."
+  (let [wifi (hs.wifi.currentNetwork)
+        wifi-info (hs.wifi.interfaceDetails)
+        percentage (hs.battery.percentage)
+        power-source (hs.battery.powerSource)
+        charging? (hs.battery.isCharging)
+        previous (deref state)
+        wifi-label (if wifi
+                       (.. "WiFi:" (truncate wifi ssid-chars))
+                       (if (and wifi-info wifi-info.active) "WiFi:on"
+                           "WiFi:off"))
+        battery-label (if (and percentage (>= percentage 0))
+                          (.. "Bat:" (math.floor percentage) "%"
+                              (if charging? "+"
+                                  (= power-source "AC Power") " AC"
+                                  ""))
+                          "Bat:?")
+        system {:wifi wifi-label
+                :bluetooth (or (?. previous :system :bluetooth) "BT:…")
+                :battery battery-label}
+        now (os.time)]
+    (reset! state (assoc previous :system system :system-at now))
+    (when (and blueutil-path (not previous.bluetooth-task))
+      (let [task (hs.task.new blueutil-path
+                              (fn [code output _stderr]
+                                (let [current (deref state)
+                                      power (and (= code 0) output
+                                                 (output:match "^%s*(%d+)%s*$"))
+                                      label (if (= power :1) "BT:on"
+                                                (= power :0) "BT:off"
+                                                "BT:?")]
+                                  (reset! state
+                                          (assoc current :bluetooth-task nil
+                                                 :system
+                                                 (assoc current.system
+                                                        :bluetooth label)))
+                                  true))
+                              [:--power])]
+        (reset! state (assoc (deref state) :bluetooth-task task))
+        (task:start)))))
+
+(fn refresh-system []
+  (let [current (deref state)]
+    (or current.system {:wifi "WiFi:…"
+                        :bluetooth "BT:…"
+                        :battery "Bat:…"})))
+
+(fn mode-title [app]
+  (when app
+    (let [bundle-id (app:bundleID)
+          modes (require :lib.modes)
+          mode (find-first #(includes? $1.bundle-ids bundle-id)
+                           (modes.all-modes))]
+      (and mode (or mode.title mode.id)))))
+
+(fn frame-above [frame]
+  {:x frame.x :y (- frame.y height) :w frame.w :h height})
+
+(fn same-frame? [a b]
+  (and a b (= a.x b.x) (= a.y b.y) (= a.w b.w) (= a.h b.h)))
+
+(fn styled [text color alignment bold?]
+  (hs.styledtext.new text
+                     {:font {:name (if bold? bold-font-name font-name)
+                             :size font-size}
+                      :color {:hex color}
+                      :paragraphStyle {: alignment :lineBreak :truncateTail}}))
+
+(fn render []
+  (let [previous (deref state)]
+    (if (not (and previous.enabled previous.visible previous.frame))
+        nil
+        (let [app (hs.application.frontmostApplication)
+              window (hs.window.focusedWindow)
+              frame previous.frame
+              mode (mode-title app)
+              now (os.time)
+              system (refresh-system)
+              data (line-data (and app (app:name)) (and window (window:title))
+                              mode (os.date "%H:%M") system)
+              text-width (- frame.w (* 2 pad-x))
+              max-chars (math.max 1
+                                  (math.floor (/ text-width (* font-size 0.65))))
+              left-chars (math.floor (* max-chars 0.55))
+              right-chars (- max-chars left-chars)
+              app-chars (math.min (utf8.len data.app)
+                                  (math.floor (* left-chars 0.4)))
+              app-text (truncate data.app app-chars)
+              title-chars (math.max 1 (- left-chars app-chars 2))
+              title-text (truncate (or data.title "") title-chars)
+              system-text (str.join "  "
+                                    [system.wifi
+                                     system.bluetooth
+                                     system.battery])
+              mode-chars (math.max 1 (- right-chars (utf8.len system-text) 9))
+              mode-text (truncate data.mode mode-chars)
+              left (.. app-text (if (= title-text "") "" (.. "  " title-text)))
+              right (str.join "  " [mode-text data.time system-text])
+              colors {:bg palette.mode-line
+                      :border palette.border
+                      :fg palette.fg
+                      :dim palette.dim
+                      :key palette.key}
+              old-colors (?. previous :last :colors)]
+          (when (and frame previous.enabled
+                     (or (not= left (?. previous :last :left))
+                         (not= right (?. previous :last :right))
+                         (not= colors.bg old-colors.bg)
+                         (not= colors.border old-colors.border)
+                         (not= colors.fg old-colors.fg)
+                         (not= colors.dim old-colors.dim)
+                         (not= colors.key old-colors.key)
+                         (not (same-frame? frame (?. previous :last :frame)))))
+            (let [canvas (or previous.canvas
+                             (doto (hs.canvas.new frame)
+                               (: :level hs.canvas.windowLevels.overlay)
+                               (: :behavior [:canJoinAllSpaces :stationary])))
+                  elements [{:type :rectangle
+                             :action :fill
+                             :fillColor {:hex palette.mode-line}}
+                            {:type :rectangle
+                             :action :fill
+                             :fillColor {:hex palette.border}
+                             :frame {:x 0 :y 0 :w frame.w :h 1}}
+                            {:type :text
+                             :text (.. (styled app-text palette.key :left true)
+                                       (styled (if (= title-text "") "" "  ")
+                                               palette.dim :left)
+                                       (styled title-text palette.fg :left))
+                             :frame {:x pad-x
+                                     :y 2
+                                     :w (* text-width 0.55)
+                                     :h (- height 2)}}
+                            {:type :text
+                             :text (.. (styled mode-text palette.dim :right)
+                                       (styled "  " palette.border :right)
+                                       (styled data.time palette.fg :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.wifi palette.dim :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.bluetooth palette.dim
+                                               :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.battery palette.dim
+                                               :right))
+                             :frame {:x (+ pad-x (* text-width 0.55))
+                                     :y 2
+                                     :w (* text-width 0.45)
+                                     :h (- height 2)}}]]
+              (doto canvas
+                (: :frame frame)
+                (: :replaceElements elements)
+                (: :show))
+              (reset! state
+                      (assoc previous :canvas canvas :last
+                             {: left : right : colors : frame} :system system
+                             :system-at (or previous.system-at now)))))))))
+
+(fn show [menu-frame]
+  "Show the modeline above MENU-FRAME using its existing canvas."
+  (let [previous (deref state)]
+    (when previous.enabled
+      (reset! state (assoc previous :visible true :frame
+                           (frame-above menu-frame)))
+      (when (not previous.visible)
+        (when previous.watcher (previous.watcher:start))
+        (when previous.timer (previous.timer:start))
+        (when previous.system-timer (previous.system-timer:start)))
+      (when previous.canvas
+        (: previous.canvas :frame (frame-above menu-frame))
+        (: previous.canvas :show))
+      (render))
+    nil))
+
+(fn hide []
+  "Hide the modeline while retaining its canvas and idle update services."
+  (let [previous (deref state)]
+    (when previous.visible
+      (when previous.timer (previous.timer:stop))
+      (when previous.system-timer (previous.system-timer:stop))
+      (when previous.watcher (previous.watcher:stop)))
+    (when previous.canvas (previous.canvas:hide))
+    (reset! state (assoc previous :visible false :frame nil)))
+  nil)
+
+(fn dispose []
+  (let [{: canvas : timer : system-timer : watcher : bluetooth-task} (deref state)]
+    (when timer (timer:stop))
+    (when system-timer (system-timer:stop))
+    (when watcher (watcher:stop))
+    (when bluetooth-task (bluetooth-task:terminate))
+    (when canvas (canvas:delete))
+    (reset! state {:enabled false
+                   :visible false
+                   :canvas nil
+                   :timer nil
+                   :system-timer nil
+                   :watcher nil
+                   :bluetooth-task nil
+                   :frame nil
+                   :system nil
+                   :system-at 0
+                   :last nil})))
+
+(fn init [config]
+  "Enable the modeline unless config sets :modeline false; return its cleanup."
+  (dispose)
+  (let [enabled (not= config.modeline false)]
+    (reset! state (assoc (deref state) :enabled enabled))
+    (when enabled
+      (update-system)
+      (let [watcher (hs.application.watcher.new (fn [_name _event _app]
+                                                  (render)))
+            timer (hs.timer.new 1 render)
+            system-timer (hs.timer.new system-refresh-seconds update-system)]
+        (reset! state (assoc (deref state) :watcher watcher :timer timer
+                             :system-timer system-timer)))))
+
+  (fn cleanup [] (dispose)))
+
+{: init : show : hide : line-data}

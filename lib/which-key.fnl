@@ -6,6 +6,7 @@ echo line such as `SPC w-` underneath.
 
 (require-macros :lib.clojure)
 (local {: palette} (require :lib.theme))
+(local modeline (require :lib.modeline))
 (local {: atom
         : deref
         : reset!
@@ -175,10 +176,13 @@ echo line such as `SPC w-` underneath.
 (fn pad-right [s w]
   (.. s (string.rep " " (- w (width s)))))
 
-(fn char-width []
-  (/ (. (hs.drawing.getTextDrawingSize (string.rep :M 100)
-                                       {:font font-name :size font-size})
-        :w) 100))
+(local char-width-points (/ (. (hs.drawing.getTextDrawingSize (string.rep :M
+                                                                          100)
+                                                              {:font font-name
+                                                               :size font-size})
+                               :w) 100))
+
+(fn char-width [] char-width-points)
 
 (fn bottom-frame [screen]
   "SCREEN's usable frame stretched over the Dock: from below the menu bar to
@@ -236,12 +240,12 @@ echo line such as `SPC w-` underneath.
      : label}))
 
 (fn hide []
-  (when-let [c (deref canvas)] (c:delete) (reset! canvas nil)))
+  (when-let [c (deref canvas)] (c:hide))
+  (modeline.hide))
 
 (fn show [menu history]
   "Show MENU (a lib.modal menu) at the bottom of the screen with the focused
   window. HISTORY is the modal menu history, used for the `SPC w-` echo line."
-  (hide)
   (let [screen (or (hs.screen.mainScreen) (hs.screen.primaryScreen))
         frame (bottom-frame screen)
         max-chars (math.floor (/ (- frame.w (* 2 pad-x)) (char-width)))
@@ -249,28 +253,27 @@ echo line such as `SPC w-` underneath.
                      (echo-for menu history))
         size (hs.drawing.getTextDrawingSize text)
         h (+ (math.ceil size.h) (* 2 pad-y))
-        c (hs.canvas.new {:x frame.x
-                          :y (- (+ frame.y frame.h) h)
-                          :w frame.w
-                          : h})]
+        canvas-frame {:x frame.x :y (- (+ frame.y frame.h) h) :w frame.w : h}
+        c (or (deref canvas) (hs.canvas.new canvas-frame))
+        elements [{:type :rectangle :action :fill :fillColor {:hex palette.bg}}
+                  {:type :rectangle
+                   :action :fill
+                   :fillColor {:hex palette.border}
+                   :frame {:x 0 :y 0 :w frame.w :h 1}}
+                  {:type :text
+                   : text
+                   :frame {:x pad-x
+                           :y pad-y
+                           :w (- frame.w (* 2 pad-x))
+                           :h (+ size.h 4)}}]]
     (doto c
       (: :level hs.canvas.windowLevels.overlay)
       (: :behavior [:canJoinAllSpaces :stationary])
-      (: :appendElements [{:type :rectangle
-                           :action :fill
-                           :fillColor {:hex palette.bg}}
-                          {:type :rectangle
-                           :action :fill
-                           :fillColor {:hex palette.border}
-                           :frame {:x 0 :y 0 :w frame.w :h 1}}
-                          {:type :text
-                           : text
-                           :frame {:x pad-x
-                                   :y pad-y
-                                   :w (- frame.w (* 2 pad-x))
-                                   :h (+ size.h 4)}}])
+      (: :frame canvas-frame)
+      (: :replaceElements elements)
       (: :show))
-    (reset! canvas c)))
+    (reset! canvas c)
+    (modeline.show canvas-frame)))
 
 {: show
  : hide

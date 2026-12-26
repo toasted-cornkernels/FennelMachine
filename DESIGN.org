@@ -61,6 +61,9 @@ Everything is drawn with =hs.canvas= to look like Emacs:
 - =lib.minibuffer=: the echo area (=message=) and =completing-read=, with
   vertico/orderless-style narrowing. Pickers and prompts use it.
 - =lib.which-key=: the leader panel.
+- =lib.modeline=: a status line shown while which-key is open, with the
+  frontmost app, window title, configured app mode, clock and compact system
+  status fields.
 - =lib.help=: a =less=-like viewer for long text, such as the describe
   commands' output.
 - =lib.theme=: one shared =palette= that all of the above read when they draw.

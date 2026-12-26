@@ -947,6 +947,15 @@ open and auto-repeat while held, at the system key-repeat rate, even when they b
 another app to the front (as =t h= / =t l= do). The menu closes after 2 seconds without
 a repeatable key press.
 
+** Modeline
+
+While a which-key menu is open, a modeline above the panel shows the frontmost
+app and window title, its configured application mode (or =Global=), and the
+clock, followed by compact Wi-Fi, Bluetooth and battery status fields. It uses
+text labels rather than system-tray icons and follows the current theme. Set
+=:modeline false= in =config.fnl= to disable it. Bluetooth status is shown as
+=BT:?= when =blueutil= is not installed in a standard Homebrew location.
+
 | Mode            | Keys    | Command                      | Implementation                              |
 |-----------------+---------+------------------------------+---------------------------------------------|
 | =safari-mode=   | see below | =safari.*=                 | Safari menu items (table below)             |
