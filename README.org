@@ -636,14 +636,16 @@ and opens that pane.
 The which-key panel, minibuffer, help viewer, keyboard hints and HUDs take their
 colours from =lib/theme.fnl=, after the Emacs themes of the same names:
 
-| Theme              | Look                                                   |
-|--------------------+--------------------------------------------------------|
-| =emacs=            | follows Emacs' theme (the default)                     |
-| =batppuccin-mocha= | dark, soothing pastels (without Emacs)                 |
-| =batppuccin-latte= | light, soothing pastels                                |
-| =tron-legacy=      | dark, the Grid's cyan on black                         |
-| =auto=             | follows the macOS appearance, like Emacs' auto-dark:   |
-|                    | =tron-legacy= when dark, =batppuccin-latte= when light |
+| Theme                  | Look                                                   |
+|------------------------+--------------------------------------------------------|
+| =emacs=                | follows Emacs' theme (the default)                     |
+| =batppuccin-mocha=     | darkest, soothing pastels (without Emacs)              |
+| =batppuccin-macchiato= | dark, soothing pastels                                 |
+| =batppuccin-frappe=    | medium-dark, soothing pastels                          |
+| =batppuccin-latte=     | light, soothing pastels                                |
+| =tron-legacy=          | dark, the Grid's cyan on black                         |
+| =auto=                 | follows the macOS appearance, like Emacs' auto-dark:   |
+|                        | =tron-legacy= when dark, =batppuccin-latte= when light |
 
 =T t= picks one like Emacs' =consult-theme=: the current theme comes first, and
 moving through the candidates previews each on the minibuffer itself; =RET= keeps

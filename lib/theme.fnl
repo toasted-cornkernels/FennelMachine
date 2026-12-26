@@ -137,6 +137,40 @@ Besides the themes, two choices follow something else:
               :sky "#89dceb"
               :blue "#89b4fa"})
 
+(local macchiato {:base "#24273a"
+                  :surface0 "#363a4f"
+                  :surface1 "#494d64"
+                  :surface2 "#5b6078"
+                  :overlay2 "#939ab7"
+                  :text "#cad3f5"
+                  :rosewater "#f4dbd6"
+                  :flamingo "#f0c6c6"
+                  :mauve "#c6a0f6"
+                  :red "#ed8796"
+                  :peach "#f5a97f"
+                  :yellow "#eed49f"
+                  :green "#a6da95"
+                  :teal "#8bd5ca"
+                  :sky "#91d7e3"
+                  :blue "#8aadf4"})
+
+(local frappe {:base "#303446"
+               :surface0 "#414559"
+               :surface1 "#51576d"
+               :surface2 "#626880"
+               :overlay2 "#949cbb"
+               :text "#c6d0f5"
+               :rosewater "#f2d5cf"
+               :flamingo "#eebebe"
+               :mauve "#ca9ee6"
+               :red "#e78284"
+               :peach "#ef9f76"
+               :yellow "#e5c890"
+               :green "#a6d189"
+               :teal "#81c8be"
+               :sky "#99d1db"
+               :blue "#8caaee"})
+
 (local latte {:base "#eff1f5"
               :surface0 "#ccd0da"
               :surface1 "#bcc0cc"
@@ -174,12 +208,16 @@ Besides the themes, two choices follow something else:
              :lightblue "#A0DCFF"
              :lightgreen "#BBF0EF"})
 
-(local themes {:batppuccin-mocha {:description "dark, soothing pastels"
+(local themes {:batppuccin-mocha {:description "darkest, soothing pastels"
                                   ;; Selection and match keep the shades this config always had.
                                   :colors (catppuccin mocha
                                                       {:selection "#3a3d51"
                                                        :mode-line "#3a3d51"
                                                        :match "#4b4f6f"})}
+               :batppuccin-macchiato {:description "dark, soothing pastels"
+                                      :colors (catppuccin macchiato)}
+               :batppuccin-frappe {:description "medium-dark, soothing pastels"
+                                   :colors (catppuccin frappe)}
                :batppuccin-latte {:description "light, soothing pastels"
                                   :colors (catppuccin latte)}
                :tron-legacy {:description "dark, the Grid's cyan on black"

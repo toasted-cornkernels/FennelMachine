@@ -60,6 +60,14 @@
                                            (theme.srgb->generic "#CBECFF"))
                                    "tron-legacy's mode-line text")
                            (is.eq? (theme.current) :tron-legacy :current)
+                           (theme.show :batppuccin-macchiato)
+                           (is.ok? (close? palette.bg
+                                           (theme.srgb->generic "#24273a"))
+                                   "macchiato's base")
+                           (theme.show :batppuccin-frappe)
+                           (is.ok? (close? palette.key
+                                           (theme.srgb->generic "#ca9ee6"))
+                                   "frappe's mauve keys")
                            (theme.show :batppuccin-latte)
                            (is.eq? palette theme.palette "same table")
                            (is.ok? (close? palette.bg
