@@ -731,12 +731,79 @@
 ;; Keymaps are prefix tries: :items nodes are named prefixes, :command nodes
 ;; run a command registered by the mode's :commands table.
 
+;; browser-mode is like Emacs' prog-mode: no app has it, browsers derive from
+;; it. Its keys send shortcuts browsers share; a browser's mode overrides them.
+(local browser-mode
+       {:id :browser-mode
+        :title :Browser
+        :bundle-ids []
+        :commands (. (require :browser) :commands)
+        :keymap [{:key :l :title :address :command :browser.focus-address}
+                 {:key :f :title :find :command :browser.find}
+                 {:key "[" :title :back :command :browser.back}
+                 {:key "]" :title :forward :command :browser.forward}
+                 {:key :b
+                  :title :tabs
+                  :items [{:key :n :title :new :command :browser.tab.new}
+                          {:key :d :title :close :command :browser.tab.close}
+                          {:key "["
+                           :title :previous
+                           :command :browser.tab.previous}
+                          {:key "]" :title :next :command :browser.tab.next}
+                          {:key :u :title :reopen :command :browser.tab.reopen}]}
+                 {:key :w
+                  :title :window
+                  :items [{:key :n :title :new :command :browser.window.new}]}
+                 {:key :z
+                  :title :zoom
+                  :items [{:key :i :title :in :command :browser.zoom.in}
+                          {:key :o :title :out :command :browser.zoom.out}
+                          {:key :0 :title :reset :command :browser.zoom.reset}]}
+                 {:key :r
+                  :title :reload
+                  :items [{:key :r :title :page :command :browser.reload.page}]}
+                 {:key :m
+                  :title :bookmarks
+                  :items [{:key :a :title :add :command :browser.bookmark.add}]}]})
+
+(local firefox-mode
+       {:id :firefox-mode
+        :title :Firefox
+        :parent :browser-mode
+        :bundle-ids [:org.mozilla.firefox]
+        :commands (. (require :firefox) :commands)
+        :keymap [{:key :v
+                  :title :view
+                  :items [{:key :r
+                           :title :reader
+                           :command :firefox.view.reader}]}
+                 {:key :w
+                  :title :window
+                  :items [{:key :p
+                           :title :private
+                           :command :firefox.window.new-private}]}
+                 {:key :h
+                  :title :history
+                  :items [{:key :h :title :show :command :firefox.history.show}]}]})
+
 (local safari-mode
        {:id :safari-mode
         :title :Safari
+        :parent :browser-mode
         :bundle-ids [:com.apple.Safari]
         :commands (. (require :safari) :commands)
-        :minor-modes [{:title :Reader :on? (. (require :safari) :reader?)}]
+        ;; Like view-mode: while Reader shows, q leaves it.
+        :minor-modes [{:title :Reader
+                       :on? (. (require :safari) :reader?)
+                       :keymap [{:key :q
+                                 :title :quit-reader
+                                 :command :safari.view.reader}
+                                {:key "="
+                                 :title :text-bigger
+                                 :command :safari.zoom.text-bigger}
+                                {:key "-"
+                                 :title :text-smaller
+                                 :command :safari.zoom.text-smaller}]}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}
                  {:key "[" :title :back :command :safari.back}
@@ -1612,7 +1679,9 @@
                :exit (fn []
                        (windows.hide-display-numbers))
                : apps
-               :modes [safari-mode
+               :modes [browser-mode
+                       safari-mode
+                       firefox-mode
                        chatgpt-mode
                        facetime-mode
                        finder-mode

@@ -889,7 +889,7 @@ ones open a less-like help HUD (=lib/help.fnl=).
 | =.= | describe-element   | The focused accessibility element                                  |
 | =p= | element at pointer | The accessibility element under the mouse pointer                  |
 | ~=~ | describe-char      | The character at point, or each character of the selection         |
-| =m= | describe-mode      | The frontmost app's mode keymap                                    |
+| =m= | describe-mode      | The frontmost app's mode: parents, minor modes and keymap          |
 | =A= | describe-app       | The frontmost app: bundle, process, mode, windows, key counts      |
 | =W= | describe-window    | The focused window: frame, screen, Space and state                 |
 
@@ -935,6 +935,19 @@ Like Emacs major modes, the frontmost application selects a local keymap.
 bundle id) and opens its keymap on top of the leader menu, so the which-key style
 popup, =C-g= (back to the leader menu) and =Esc= (cancel) behave as everywhere else.
 
+Modes can derive from a =:parent=, like Emacs' =python-mode= from =prog-mode=:
+=browser-mode= belongs to no app and binds the shortcuts browsers share (=l=
+address, =[= / =]= back/forward, =b u= reopen closed tab, =z= zoom, …). Both
+=safari-mode= and =firefox-mode= derive from it. Safari overrides most keys with
+its own menu commands, and Firefox adds only what differs (=v r= Reader View).
+Prefixes merge, so a child's =b= tab keys extend its parent's =b= keys.
+
+Minor modes, like Safari's Reader, are shown in the modeline and can bring their
+own keys, which take precedence while the minor mode is on. While Safari shows
+Reader, the local leader adds =q= (leave Reader) and ~=~ / =-= (text size), as in
+Emacs' =view-mode=. =C-h m= (=describe-mode=) lists a mode's parents, its minor
+modes and whether they're on, and each key with the mode it comes from.
+
 ** Which-key panel
 
 Leader menus are drawn by =lib/which-key.fnl= as an Emacs which-key style panel along
@@ -965,7 +978,9 @@ points, as Emacs's are, so it looks equally spacious on Retina and 5K displays.
 
 | Mode            | Keys    | Command                      | Implementation                              |
 |-----------------+---------+------------------------------+---------------------------------------------|
+| =browser-mode=  | see above | =browser.*=                | Shortcuts browsers share; parent only       |
 | =safari-mode=   | see below | =safari.*=                 | Safari menu items (table below)             |
+| =firefox-mode=  | =v r= =w p= =h h= | =firefox.*=        | Reader View, private window, history        |
 | =chatgpt-mode=  | =i=     | =chatgpt.focus-input=        | Same as =Ctrl-l= (accessibility focus)      |
 |                 | =n=     | =chatgpt.new-chat=           | File › New Chat                             |
 |                 | =t=     | =chatgpt.new-temporary-chat= | File › New Temporary Chat                   |
@@ -1000,7 +1015,9 @@ items (Always Show Toolbar in Full Screen) toggle on each press.
 
 =Cmd-Shift-, t s= is only enabled in full screen; the Window items =m z f c g= are
 disabled there. The Develop group needs Settings › Advanced › "Show features for
-web developers". Run =modes["describe-mode"]("safari-mode")= for the full list.
+web developers". Safari also inherits =b u= (reopen closed tab) from
+=browser-mode=, and its Reader minor mode adds =q=, ~=~ and =-=. Run
+=modes["describe-mode"]("safari-mode")= for the full list.
 
 Emacs' keymap mirrors the =SPC= leader in ELispMachine's =init.el=, so the same keys
 work from any evil state (including insert) and from the minibuffer. A leaf
@@ -1100,7 +1117,8 @@ Behaviour:
    path; an element may be a list of alternative titles, e.g.
    =["View" ["Show Sidebar" "Hide Sidebar"]]=, for items renamed by state), =menu-item-matching= (select a menu item by Lua
    pattern, for titles that embed the selection such as Copy “a.txt” as Pathname)
-   and =press-button= (AXPress a button in the focused window).
+   =press-button= (AXPress a button in the focused window) and =key-stroke=
+   (send a shortcut to the app).
 2. Declare the mode in =config.fnl= and add it to =:modes=:
 
 #+begin_src fennel
@@ -1113,6 +1131,10 @@ Behaviour:
                  {:key :g :title :go          ; prefix: any depth of :items
                   :items [{:key :l :title :library :command :podcasts.library}]}]})
 #+end_src
+
+A mode can also name a =:parent= to inherit its keymap and minor modes, and
+list =:minor-modes=, ={:title :on? :keymap}= tables, where =:on?= takes the app
+and =:keymap= is optional.
 
 The keymap is the single source of truth for dispatch and help. Commands can be
 run without their key sequence, and both can be introspected from the console:

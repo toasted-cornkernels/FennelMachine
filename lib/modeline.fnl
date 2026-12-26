@@ -1,14 +1,7 @@
 "A small, Emacs-inspired status line for the frontmost application."
 
-(local {: atom
-        : deref
-        : reset!
-        : swap!
-        : assoc
-        : concat
-        : keep
-        : find-first
-        : includes?} (require :lib.core))
+(local {: atom : deref : reset! : swap! : assoc : concat : map : find-first}
+       (require :lib.core))
 
 (local theme (require :lib.theme))
 (local palette theme.palette)
@@ -119,21 +112,19 @@
                         :bluetooth "BT:…"
                         :battery "Bat:…"})))
 
+;; lib.modes requires which-key, which requires this, so it's required late.
 (fn mode-of [app]
-  (when app
-    (let [bundle-id (app:bundleID)
-          modes (require :lib.modes)]
-      (find-first #(includes? $1.bundle-ids bundle-id) (modes.all-modes)))))
+  ((. (require :lib.modes) :mode-for-app) app))
 
 (fn mode-title [app]
   (let [mode (mode-of app)]
     (and mode (or mode.title mode.id))))
 
 (fn minor-mode-titles [app mode]
-  "Titles of MODE's :minor-modes whose :on? is true for APP."
-  (keep #(let [(ok? on?) (pcall $1.on? app)]
-           (when (and ok? on?) $1.title))
-        (or (?. mode :minor-modes) [])))
+  "Titles of MODE's minor modes, inherited ones included, that are on in APP."
+  (if mode
+      (map #$1.title ((. (require :lib.modes) :active-minor-modes) app mode))
+      []))
 
 (fn current-minor-titles [app]
   "The cached minor modes, when they were read from APP."

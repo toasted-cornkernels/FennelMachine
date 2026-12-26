@@ -51,12 +51,22 @@ follow the same mapping:
 | a macOS window                        | window      | =windows.fnl=, =buffers.fnl=   |
 | the window's title                    | buffer name | =lib.modeline=                 |
 | an app's special mode (Safari Reader) | minor mode  | a mode's =:minor-modes=        |
+| what a family of apps shares          | parent mode | a mode's =:parent=             |
 
 So the modeline reads as Emacs' does: the window title as the buffer name,
 then the major mode followed by the minor modes that are on (=Safari Reader=).
 A mode's =:minor-modes= are ={:title :on?}= tables, where =:on?= takes the app
 and reads its state, usually from its menus. Those reads are slow, so the
 modeline caches them and refreshes the cache off the keypress path.
+
+Modes derive like Emacs' do: =browser-mode= is the =prog-mode= of browsers,
+belonging to no app, and =safari-mode= and =firefox-mode= name it as their
+=:parent=. =lib.modes= builds a mode's keymap by layering its ancestors' keymaps
+from the root down, then the keymaps of its minor modes that are on, so the
+more specific binding always wins and prefixes merge. Each node records the
+mode it came from, which =describe-mode= shows. The local leader only asks
+minor modes that have a keymap whether they're on, as each question costs a
+menu read.
 
 ** Layers of keys
 

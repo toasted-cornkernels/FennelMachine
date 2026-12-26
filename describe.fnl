@@ -594,7 +594,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
 
     (->> (modes.all-modes)
          (remove #(includes? $1.bundle-ids bundle-id))
-         (mapcat #(walk $1 (or $1.keymap []) chord)))))
+         (mapcat #(walk $1 (modes.keymap-of $1) chord)))))
 
 (fn entry-id [e]
   "What tells ENTRY's command from others: menu items and macOS shortcuts

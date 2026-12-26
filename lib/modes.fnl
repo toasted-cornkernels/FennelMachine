@@ -14,9 +14,16 @@ command in the global command registry.
             {:key :t :title :toolbar
              :items [{:key :s :title :show :command :safari.toolbar.show}]}]}
 
-A mode may list :minor-modes, {:title str :on? (fn [app] ...)} tables; the
-modeline shows the titles of those that are on after the mode's own, e.g.
-`Safari Reader`.
+A mode may name a :parent mode it derives from, like Emacs' derived modes
+(python-mode from prog-mode): it inherits the parent's keymap and minor modes,
+and its own keys win. A parent with no :bundle-ids, like browser-mode, only
+exists to be derived from.
+
+A mode may list :minor-modes, {:title str :on? (fn [app] ...) :keymap [...]}
+tables. The modeline shows the titles of those that are on after the mode's
+own, e.g. `Safari Reader`, and the local leader adds their optional :keymap
+over the mode's, as Emacs' minor-mode maps take precedence over the major
+mode's.
 
 Commands are {:title str :fn (fn [app] ...)} tables keyed by a dotted id. They
 receive the application they act on and can be run without a key sequence via
@@ -49,7 +56,11 @@ its keymap through lib.modal, which handles display, Back and Escape.
         : get
         : assoc
         : vals
-        : sort-by} (require :lib.core))
+        : sort
+        : sort-by
+        : mapcat
+        : butlast
+        : reverse} (require :lib.core))
 
 (local str (require :lib.string))
 (local modal (require :lib.modal))
@@ -74,11 +85,63 @@ its keymap through lib.modal, which handles display, Back and Escape.
   (find-first #(= $1.id id) (deref modes)))
 
 (fn mode-for-app [app]
-  (let [bundle-id (: app :bundleID)]
-    (find-first #(includes? $1.bundle-ids bundle-id) (deref modes))))
+  "The mode of APP, matched by bundle id, or nil."
+  (when app
+    (let [bundle-id (: app :bundleID)]
+      (find-first #(includes? (or $1.bundle-ids []) bundle-id) (deref modes)))))
+
+(fn lineage [mode]
+  "MODE's ancestors and MODE itself, the root first."
+  (loop [mode mode chain []]
+        (if (or (not mode) (includes? chain mode) (> (length chain) 8))
+            chain
+            (recur (and mode.parent (mode-by-id mode.parent))
+                   (concat [mode] chain)))))
+
+(fn chord-id [node]
+  (.. (str.join "-" (sort (or node.mods []))) ":" (tostring node.key)))
+
+(fn merge-keymaps [base overrides]
+  "BASE's nodes with OVERRIDES' layered over them: a node bound to the same
+  chord replaces BASE's, except that two prefixes merge; new nodes come last."
+  (let [by-chord (reduce #(assoc $1 (chord-id $2) $2) {} overrides)
+        in-base (reduce #(assoc $1 (chord-id $2) true) {} base)]
+    (concat (map (fn [node]
+                   (let [over (. by-chord (chord-id node))]
+                     (if (not over) node (and node.items over.items)
+                         (assoc over :items
+                                (merge-keymaps node.items over.items))
+                         over))) base)
+            (remove #(. in-base (chord-id $1)) overrides))))
+
+(fn tag-keymap [nodes from]
+  "NODES with each node's origin, FROM, recorded as :from."
+  (map #(assoc $1 :from from :items (and $1.items (tag-keymap $1.items from)))
+       nodes))
+
+(fn minor-modes-of [mode]
+  "MODE's minor modes, inherited ones first."
+  (mapcat #(or $1.minor-modes []) (lineage mode)))
+
+(fn active-minor-modes [app mode ?with-keymap]
+  "MODE's minor modes that are on in APP; with ?WITH-KEYMAP, only those with a
+  :keymap, sparing the cost of asking about the others."
+  (filter #(and (or (not ?with-keymap) $1.keymap)
+                (let [(ok? on?) (pcall $1.on? app)]
+                  (and ok? on?))) (minor-modes-of mode)))
+
+(fn keymap-of [mode ?minors]
+  "MODE's keymap with its ancestors' beneath and the keymaps of the minor modes
+  ?MINORS over it. Every node records where it came from as :from."
+  (reduce merge-keymaps []
+          (concat (map #(tag-keymap (or $1.keymap []) $1.id) (lineage mode))
+                  (map #(tag-keymap (or $1.keymap [])
+                                    (.. $1.title " minor mode"))
+                       (or ?minors [])))))
 
 (fn running-app [mode]
-  (some #(first (hs.application.applicationsForBundleID $1)) mode.bundle-ids))
+  (some #(first (hs.application.applicationsForBundleID $1))
+        (or (?. mode :bundle-ids) [])))
 
 (fn check-keymap [mode nodes]
   (doseq [node nodes]
@@ -98,7 +161,9 @@ its keymap through lib.modal, which handles display, Back and Escape.
                      (log.wf "Command %s from %s overrides %s" id mode.id
                              existing.mode)))
          (swap! commands assoc id (merge command {: id :mode mode.id})))
-  (check-keymap mode (or mode.keymap [])))
+  (check-keymap mode (or mode.keymap []))
+  (doseq [minor (or mode.minor-modes [])]
+         (check-keymap mode (or minor.keymap []))))
 
 (fn execute-command [id app]
   "
@@ -148,6 +213,12 @@ its keymap through lib.modal, which handles display, Back and Escape.
           (= (length found) 0)
           (notify (.. "Menu item not found: " (menu-path->string path)))
           (notify (.. "Unavailable now: " (menu-path->string path)))))))
+
+(fn key-stroke [mods key]
+  "Returns a command fn that sends the chord MODS-KEY to the app, for commands
+  that apps share by convention, such as Cmd-[ for back."
+  (fn [app]
+    (hs.eventtap.keyStroke mods key 0 app)))
 
 (fn menu-item-matching [parent pattern]
   "
@@ -301,10 +372,12 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
   no mode.
   "
   (let [app (hs.application.frontmostApplication)
-        mode (and app (mode-for-app app))]
+        mode (mode-for-app app)
+        minors (and mode (active-minor-modes app mode true))]
     (if mode
-        (keymap->menu mode app {:title mode.id :items mode.keymap} leader-path
-                      [mode.id])
+        (keymap->menu mode app {:title mode.id :items (keymap-of mode minors)}
+                      leader-path
+                      [(str.join " " (concat [mode.id] (map #$1.title minors)))])
         (when (not ?quiet)
           (notify (if app
                       (.. "No mode for " (: app :name) " ("
@@ -326,31 +399,58 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 
 (fn describe-mode [?id]
   "
-  Return a description of mode ?ID (default: the frontmost app's mode) listing
-  every key sequence, prefix name and command.
+  Return a description of mode ?ID (default: the frontmost app's mode), like
+  Emacs' describe-mode: the modes it derives from, its minor modes and whether
+  they are on, and every key sequence, prefix name and command, with the mode
+  each inherited or minor-mode key comes from.
   "
   (let [app (hs.application.frontmostApplication)
-        mode (if ?id (mode-by-id ?id) (and app (mode-for-app app)))]
+        mode (if ?id (mode-by-id ?id) (mode-for-app app))]
     (if (not mode)
         "No mode"
-        (let [rows []]
-          (walk-keymap mode.keymap []
+        (let [own-app? (and app (= mode (mode-for-app app)))
+              minors (minor-modes-of mode)
+              active (if own-app? (active-minor-modes app mode) [])
+              rows []]
+          (walk-keymap (keymap-of mode active) []
                        (fn [keys node]
                          (conj! rows
                                 [(str.join " " (concat [leader-path] keys))
                                  (if node.items (.. "+" node.title)
                                      node.command)
-                                 (if node.items
-                                     ""
-                                     (or (?. (deref commands) node.command
-                                             :title)
-                                         "(undefined command)"))])))
+                                 (.. (if node.items
+                                         ""
+                                         (or (?. (deref commands) node.command
+                                                 :title)
+                                             "(undefined command)"))
+                                     (if (= node.from mode.id) ""
+                                         (.. "  (" node.from ")")))])))
           (let [width (fn [i]
                         (reduce #(math.max $1 (length (. $2 i))) 0 rows))
                 keys-width (width 1)
-                command-width (width 2)]
+                command-width (width 2)
+                ancestors (map #$1.id (butlast (lineage mode)))]
             (str.join "\n" (concat [(.. mode.id " ("
-                                        (str.join ", " mode.bundle-ids) ")")]
+                                        (str.join ", " (or mode.bundle-ids []))
+                                        ")")]
+                                   (if (seq ancestors)
+                                       [(.. "Derived from "
+                                            (str.join " ← "
+                                                      (reverse ancestors)))]
+                                       [])
+                                   (if (seq minors)
+                                       [(.. "Minor modes: "
+                                            (str.join ", "
+                                                      (map #(.. $1.title
+                                                                (if (includes? active
+                                                                               $1)
+                                                                    " (on)"
+                                                                    (if own-app?
+                                                                        " (off)"
+                                                                        "")))
+                                                           minors)))]
+                                       [])
+                                   [""]
                                    (map (fn [[keys command title]]
                                           (.. "  " (pad keys keys-width) "  "
                                               (pad command command-width) "  "
@@ -359,7 +459,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 
 (fn describe-key [mode-id keys]
   "Return the keymap node bound to KEYS, e.g. [:t :s], in mode MODE-ID."
-  (loop [nodes (?. (mode-by-id mode-id) :keymap) node nil keys keys]
+  (loop [nodes (-?> (mode-by-id mode-id) (keymap-of)) node nil keys keys]
         (if (and nodes (seq keys))
             (let [found (find-first #(= $1.key (first keys)) nodes)]
               (recur (and found found.items) found (rest keys)))
@@ -386,6 +486,13 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
  : menu-item-matching
  : notify
  : press-button
+ : key-stroke
+ : mode-for-app
+ : lineage
+ : merge-keymaps
+ : keymap-of
+ : minor-modes-of
+ : active-minor-modes
  : describe-mode
  : describe-key
  : list-commands

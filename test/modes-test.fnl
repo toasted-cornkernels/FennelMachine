@@ -1,0 +1,63 @@
+(local is (require :lib.testing.assert))
+(local modes (require :lib.modes))
+(local {: map : find-first} (require :lib.core))
+(local str (require :lib.string))
+
+(fn keys-of [nodes]
+  (str.join " " (map #$1.key nodes)))
+
+(fn node [nodes key]
+  (find-first #(= $1.key key) nodes))
+
+(describe :Modes
+          (fn []
+            (it "layers keymaps like derived modes"
+                (fn []
+                  (let [parent [{:key :l :command :parent.l}
+                                {:key :b
+                                 :title :tabs
+                                 :items [{:key :n :command :parent.new}
+                                         {:key :u :command :parent.reopen}]}]
+                        child [{:key :l :command :child.l}
+                               {:key :b
+                                :title :tabs
+                                :items [{:key :n :command :child.new}]}
+                               {:key :q :command :child.q}]
+                        merged (modes.merge-keymaps parent child)
+                        tabs (node merged :b)]
+                    (is.eq? (keys-of merged) "l b q" "parent order, new last")
+                    (is.eq? (. (node merged :l) :command) :child.l "child wins")
+                    (is.eq? (keys-of tabs.items) "n u" "prefixes merge")
+                    (is.eq? (. (node tabs.items :n) :command) :child.new
+                            "child wins inside prefixes")
+                    (is.eq? (. (node tabs.items :u) :command) :parent.reopen
+                            "inherited inside prefixes")
+                    (is.eq? (length parent) 2 "parent untouched"))))
+            (it "tells chords apart by modifiers"
+                (fn []
+                  (let [merged (modes.merge-keymaps [{:key :t :command :plain}]
+                                                    [{:key :t
+                                                      :mods [:shift]
+                                                      :command :shifted}])]
+                    (is.eq? (length merged) 2 "both kept"))))
+            (it "derives Safari from browser-mode"
+                (fn []
+                  (let [safari (find-first #(= $1.id :safari-mode)
+                                           (modes.all-modes))
+                        keymap (modes.keymap-of safari)
+                        tabs (node keymap :b)]
+                    (is.eq? (str.join " " (map #$1.id (modes.lineage safari)))
+                            "browser-mode safari-mode" :lineage)
+                    (is.eq? (. (node keymap :l) :command) :safari.focus-address
+                            "Safari's own key")
+                    (is.eq? (. (node keymap :l) :from) :safari-mode
+                            "own key's origin")
+                    (is.eq? (. (node tabs.items :u) :command)
+                            :browser.tab.reopen "inherited key")
+                    (is.eq? (. (node tabs.items :u) :from) :browser-mode
+                            "inherited key's origin")
+                    (is.eq? (. (node (modes.keymap-of safari
+                                                      (modes.minor-modes-of safari))
+                                     :q)
+                               :command)
+                            :safari.view.reader "Reader's keys over Safari's"))))))
