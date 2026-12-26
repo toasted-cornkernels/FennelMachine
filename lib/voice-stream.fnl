@@ -7,41 +7,37 @@ each pass short. Pure: the caller does the audio and the HTTP.
 "
 
 (require-macros :lib.clojure)
-(ns lib.voice-stream
-  (:require [lib.core :refer [map filter keep some every? take drop subvec
-                              reverse range reduce assoc conj!]]
-            [lib.string :as str]))
+(local {: map : filter : keep : some : every? : take : drop : subvec : reverse
+        : range : reduce : assoc : conj!} (require :lib.core))
+(local str (require :lib.string))
 
-(def min-window 4) ; trim at a committed sentence end past this many seconds
-(def max-window 8) ; trim at any committed word past this many seconds
-(def quiet-window 3)
-(def min-buffer 2) ; whisper's VAD drops speech in shorter buffers ; with nothing heard, keep only the last second or so
+(local min-window 4) ; trim at a committed sentence end past this many seconds
+(local max-window 8) ; trim at any committed word past this many seconds
+(local quiet-window 3)
+(local min-buffer 2) ; whisper's VAD drops speech in shorter buffers ; with nothing heard, keep only the last second or so
 
-(defn new
+(fn new []
   "A fresh stream: nothing committed, the buffer starting at 0 s."
-  []
   {:committed [] :committed-end 0 :buffer-start 0 :previous [] :tentative []})
 
-(defn norm [s]
+(fn norm [s]
   (: (: s :gsub "^%s+" "") :lower))
 
-(defn punctuation? [s]
+(fn punctuation? [s]
   (not= nil (: (norm s) :match "^[%p、。？！，]+$")))
 
-(defn committed-text [st]
+(fn committed-text [st]
   (table.concat (map #$1.text st.committed)))
 
-(defn same-time
+(fn same-time [hyp i]
   "How many tokens from the Ith on start at the same instant."
-  [hyp i]
   (loop [n 1]
     (if (and (. hyp (+ i n)) (= (. hyp (+ i n) :start) (. hyp i :start)))
         (recur (+ n 1))
         n)))
 
-(defn repeat-cut
+(fn repeat-cut [hyp i k]
   "Where to cut HYP if the K tokens from the Ith on are said over and over."
-  [hyp i k]
   (let [times (if (< k 3) 4 3)]
     (when (and (<= (+ i (* k times) -1) (length hyp))
                (every? #(= (norm (. hyp (+ i $1) :text))
@@ -50,12 +46,11 @@ each pass short. Pure: the caller does the audio and the HTTP.
                (not (punctuation? (. hyp i :text))))
       (+ i k k))))
 
-(defn looping
+(fn looping [hyp]
   "HYP up to where whisper starts going round in circles: a run of 4+ tokens
 at the same instant (made up, not heard), or a run of tokens said again right
 away (1-2 tokens three more times, or 3+ tokens twice more); the first two
 go through (\"again and again\")."
-  [hyp]
   (let [cut (some (fn [i]
                     (if (>= (same-time hyp i) 4)
                         i
@@ -63,11 +58,10 @@ go through (\"again and again\")."
                   (range 1 (+ (length hyp) 1)))]
     (if cut (subvec hyp 0 (- cut 1)) hyp)))
 
-(defn after-anchor
+(fn after-anchor [st tokens]
   "TOKENS after the committed text's end, where a pass words what's committed
 differently: after the last word of it said near that time, else after that
 time (whisper's times are rough, so the anchor comes first)."
-  [st tokens]
   (let [last (. st.committed (length st.committed))
         word (and last (norm last.text))
         at (when (and word (not (punctuation? word)))
@@ -81,13 +75,12 @@ time (whisper's times are rough, so the anchor comes first)."
         (drop at tokens)
         (filter #(> $1.start (- st.committed-end 0.1)) tokens))))
 
-(defn hypothesis
+(fn hypothesis [st words]
   "The tokens in WORDS (server times, relative to the buffer) past what is
 committed already, with absolute times. A pass starts by saying again what's
 committed inside the buffer, so that's skipped by its text; where whisper words
 it differently, by its time (rough, so tokens repeating the committed tail
 go too)."
-  [st words]
   (let [tokens (keep (fn [w]
                        (when (not= (norm w.word) "")
                          {:text w.word :start (+ st.buffer-start w.start)
@@ -115,12 +108,11 @@ go too)."
                         (range (math.min 5 n (length tail)) 0 -1)))]
     (looping (drop (or repeats 0) tail))))
 
-(defn segment-words
+(fn segment-words [segment]
   "SEGMENT's tokens (verbose_json) as {: word : start : end}, whole characters:
 a token can hold part of a Korean or Japanese character, which the server sends
 as U+FFFD, so tokens with one are merged with their neighbours and given the
 segment text's bytes instead."
-  [segment]
   (let [text (or segment.text "")
         bad "\239\191\189"
         close-run (fn [{: out : p : run &as state} upto]
@@ -146,20 +138,18 @@ segment text's bytes instead."
                   (+ (length text) 1))
        :out)))
 
-(defn sentence-end
+(fn sentence-end [st]
   "The end time of the last committed token that ends a sentence, or nil."
-  [st]
   (some #(when (: $1.text :match "[.?!。？！]%s*$") $1.end)
         (reverse st.committed)))
 
-(defn commit! [st tokens]
+(fn commit! [st tokens]
   (doseq [tok tokens]
     (table.insert st.committed tok)
     (set st.committed-end (math.max st.committed-end tok.end))))
 
-(defn agreeing
+(fn agreeing [hyp prev]
   "The leading tokens of HYP that PREV has too, bar punctuation at HYP's end."
-  [hyp prev]
   (let [n (loop [i 1]
             (let [tok (. hyp i)
                   p (. prev i)]
@@ -169,13 +159,12 @@ segment text's bytes instead."
                   (- i 1))))]
     (take n hyp)))
 
-(defn update
+(fn update [st words now silent?]
   "Take a pass's WORDS ({: word : start : end}, seconds into the buffer) over the
 buffer as recorded up to NOW; SILENT? if the recording has been quiet for the
 last second (only then is unheard audio let go). Commits what this pass and the last agree on,
 holding back punctuation at the very end (whisper ends every pass with a
 period). Returns the newly committed tokens."
-  [st words now silent?]
   (let [hyp (hypothesis st words)
         agreed (agreeing hyp st.previous)]
     (commit! st agreed)
@@ -196,48 +185,43 @@ period). Returns the newly committed tokens."
       (set st.buffer-start (math.max 0 st.buffer-start)))
     agreed))
 
-(defn finish
+(fn finish [st words]
   "At the end of the recording: commit all of the last pass's WORDS (over the
 whole buffer), or the previous pass's if this one heard nothing."
-  [st words]
   (let [hyp (hypothesis st words)]
     (commit! st (if (> (length hyp) 0) hyp st.previous)))
   (set st.previous [])
   (set st.tentative []))
 
-(defn idle
+(fn idle [st now]
   "Nothing was heard since the last pass, and nothing is pending: the buffer
 can start later, up to NOW less the shortest buffer worth transcribing."
-  [st now]
   (when (= 0 (length st.previous))
     (set st.buffer-start (math.max st.buffer-start st.committed-end (- now min-buffer)))))
 
-(defn restart
+(fn restart [st at]
   "Drop what's pending and go on from AT (seconds): after a pause, whatever was
 said up to it is left out."
-  [st at]
   (set st.previous [])
   (set st.tentative [])
   (set st.buffer-start (math.max st.buffer-start at)))
 
-(defn tentative-text [st]
+(fn tentative-text [st]
   (table.concat (map #$1.text st.tentative)))
 
-(defn prompt
+(fn prompt [st]
   "The tail of the committed text before the buffer, to keep whisper in
 context across trims. (What's committed inside the buffer stays out: whisper
 would take it as already said and skip it.)"
-  [st]
   (let [t (table.concat (keep #(when (<= $1.end (+ st.buffer-start 0.05)) $1.text)
                               st.committed))]
     (if (> (length t) 200)
         (: (t:sub -200) :gsub "^[\128-\191]+" "")
         t)))
 
-(defn edit
+(fn edit [old new]
   "How to turn the text OLD into NEW at its end: {: delete : insert}, DELETE
 characters (code points) off OLD's end, then INSERT."
-  [old new]
   (let [a (icollect [_ c (utf8.codes old)] c)
         b (icollect [_ c (utf8.codes new)] c)]
     (let [i (loop [i 1]

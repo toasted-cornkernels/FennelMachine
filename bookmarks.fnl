@@ -5,40 +5,37 @@ window's title. Jumping opens the URL or file in the same app, or brings the
 app forward and focuses a window with that title. Kept in hs.settings.
 "
 (require-macros :lib.clojure)
-(ns bookmarks
-  (:require [lib.core :refer [map remove concat empty? find-first assoc]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]
-            [files]))
+(local {: map : remove : concat : empty? : find-first : assoc} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local files (require :files))
 
-(def settings-key "bookmarks")
+(local settings-key "bookmarks")
 
 ;; Chromium browsers, whose windows carry no AXDocument: their front tab's URL
 ;; comes from AppleScript.
-(def chromium-ids {"com.google.Chrome" true
-                   "com.google.Chrome.canary" true
-                   "com.brave.Browser" true
-                   "com.microsoft.edgemac" true
-                   "com.vivaldi.Vivaldi" true
-                   "company.thebrowser.Browser" true})
+(local chromium-ids {"com.google.Chrome" true
+                     "com.google.Chrome.canary" true
+                     "com.brave.Browser" true
+                     "com.microsoft.edgemac" true
+                     "com.vivaldi.Vivaldi" true
+                     "company.thebrowser.Browser" true})
 
-(defn load [] (or (hs.settings.get settings-key) []))
-(defn save [marks] (hs.settings.set settings-key marks))
+(fn load [] (or (hs.settings.get settings-key) []))
+(fn save [marks] (hs.settings.set settings-key marks))
 
-(defn without
+(fn without [name]
   "The bookmarks not called NAME."
-  [name]
   (remove (fn [m] (= m.name name)) (load)))
 
-(defn chromium-url [bundle]
+(fn chromium-url [bundle]
   (let [(ok url) (hs.osascript.applescript
                   (.. "tell application id " (hs.inspect bundle)
                       " to return URL of active tab of front window"))]
     (when (and ok (= (type url) :string) (not= url "")) url)))
 
-(defn location
+(fn location []
   "What the focused window shows, as a bookmark without a name."
-  []
   (let [win (hs.window.focusedWindow)
         app (hs.application.frontmostApplication)
         bundle (and app (app:bundleID))
@@ -46,9 +43,8 @@ app forward and focuses a window with that title. Kept in hs.settings.
         path (if (= bundle "com.apple.finder") (files.current-path)
                  (files.file-url->path document))
         url (when (not path)
-              (cond
-                (and document (document:match "^%a[%w+.-]*://")) document
-                (and bundle (. chromium-ids bundle)) (chromium-url bundle)))]
+              (if (and document (document:match "^%a[%w+.-]*://")) document
+                  (and bundle (. chromium-ids bundle)) (chromium-url bundle)))]
     (when app
       {:app (app:name)
        : bundle
@@ -56,15 +52,14 @@ app forward and focuses a window with that title. Kept in hs.settings.
        : path
        : url})))
 
-(defn describe [mark]
+(fn describe [mark]
   (or mark.url (and mark.path ((. (require :launcher) :abbreviate) mark.path))
       (and mark.title (not= mark.title "") mark.title)
       ""))
 
-(defn bookmark-set
+(fn bookmark-set []
   "Bookmark the focused window under a name (default: its title), replacing a
   bookmark of the same name, like bookmark-set."
-  []
   (if-let [loc (location)]
     (do
       (minibuffer.completing-read
@@ -80,31 +75,29 @@ app forward and focuses a window with that title. Kept in hs.settings.
       (minibuffer.set-input (or loc.title loc.app)))
     (minibuffer.message "Nothing to bookmark")))
 
-(defn open [...]
+(fn open [...]
   (: (hs.task.new "/usr/bin/open" nil [...]) :start))
 
-(defn jump-to [mark]
-  (cond
-    mark.url (if mark.bundle (open "-b" mark.bundle mark.url) (open mark.url))
-    (and mark.path (= mark.bundle "com.apple.finder"))
-    (let [attrs (hs.fs.attributes mark.path)]
-      (if (and attrs (= attrs.mode :directory)) (open mark.path) (open "-R" mark.path)))
-    mark.path (if mark.bundle (open "-b" mark.bundle mark.path) (open mark.path))
-    :else
-    (let [app (or (and mark.bundle (hs.application.get mark.bundle))
-                  (hs.application.get mark.app))]
-      (if (not app)
-          (if mark.bundle
-              (hs.application.launchOrFocusByBundleID mark.bundle)
-              (hs.application.launchOrFocus mark.app))
-          (let [win (and mark.title
-                         (find-first #(= ($1:title) mark.title) (app:allWindows)))]
-            ((. (require :buffers) :show-app) app)
-            (when win
-              (when (win:isMinimized) (win:unminimize))
-              (win:focus)))))))
+(fn jump-to [mark]
+  (if mark.url (if mark.bundle (open "-b" mark.bundle mark.url) (open mark.url))
+      (and mark.path (= mark.bundle "com.apple.finder"))
+      (let [attrs (hs.fs.attributes mark.path)]
+        (if (and attrs (= attrs.mode :directory)) (open mark.path) (open "-R" mark.path)))
+      mark.path (if mark.bundle (open "-b" mark.bundle mark.path) (open mark.path))
+      (let [app (or (and mark.bundle (hs.application.get mark.bundle))
+                    (hs.application.get mark.app))]
+        (if (not app)
+            (if mark.bundle
+                (hs.application.launchOrFocusByBundleID mark.bundle)
+                (hs.application.launchOrFocus mark.app))
+            (let [win (and mark.title
+                           (find-first #(= ($1:title) mark.title) (app:allWindows)))]
+              ((. (require :buffers) :show-app) app)
+              (when win
+                (when (win:isMinimized) (win:unminimize))
+                (win:focus)))))))
 
-(defn read-bookmark [prompt on-accept actions]
+(fn read-bookmark [prompt on-accept actions]
   (let [marks (load)]
     (if (empty? marks)
         (minibuffer.message "No bookmarks")
@@ -119,9 +112,8 @@ app forward and focuses a window with that title. Kept in hs.settings.
          {:on-accept (fn [c] (when c (on-accept c.mark)))
           : actions}))))
 
-(defn bookmark-delete
+(fn bookmark-delete [?mark]
   "Delete a bookmark, like bookmark-delete."
-  [?mark]
   (fn delete [mark]
     (save (without mark.name))
     (minibuffer.message (.. "Deleted bookmark " mark.name)))
@@ -129,9 +121,8 @@ app forward and focuses a window with that title. Kept in hs.settings.
       (delete ?mark)
       (read-bookmark "Delete bookmark: " delete)))
 
-(defn bookmark-jump
+(fn bookmark-jump []
   "Jump to a bookmark, like bookmark-jump. s-d deletes the selected one."
-  []
   (read-bookmark "Jump to bookmark: " jump-to
                  {"s-d" (fn [c]
                           (when c

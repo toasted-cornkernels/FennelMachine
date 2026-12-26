@@ -5,34 +5,32 @@ e.g. `CET`. The zones show the converted time as you type; RET shows it in the
 echo area and copies it.
 "
 (require-macros :lib.clojure)
-(ns timeconvert
-  (:require [lib.core :refer [map remove concat take distinct index-by reduce-kv
-                              assoc! count]]
-            [lib.minibuffer :as minibuffer]
-            [lib.read-date :as read-date]
-            [lib.tz :as tz]))
+(local {: map : remove : concat : take : distinct : index-by : reduce-kv
+        : assoc! : count} (require :lib.core))
+(local minibuffer (require :lib.minibuffer))
+(local read-date (require :lib.read-date))
+(local tz (require :lib.tz))
 
-(def recent-key "timeconvert.recent")
-(def max-recent 8)
+(local recent-key "timeconvert.recent")
+(local max-recent 8)
 
-(defn recent-zones []
+(fn recent-zones []
   (or (hs.settings.get recent-key) []))
 
-(defn remember [zone]
+(fn remember [zone]
   (hs.settings.set recent-key
                    (take max-recent
                          (concat [zone] (remove #(= $1 zone) (recent-zones))))))
 
-(defn ordered-zones
+(fn ordered-zones []
   "Zone ids: recently used, the local zone, the world clock's, popular, the rest."
-  []
   (distinct (concat (recent-zones)
                     [(tz.local-zone)]
                     (map (fn [[z]] z) (. (require :sysinfo) :cities))
                     tz.popular
                     (map (fn [z] z.id) (tz.zones)))))
 
-(defn zone-candidates [from]
+(fn zone-candidates [from]
   (let [info (index-by (fn [z] z.id) (tz.zones))
         names (into {} (. (require :sysinfo) :cities))
         abbreviations (reduce-kv
@@ -53,15 +51,14 @@ echo area and copies it.
                               (tz.offset-string c.offset))}))
          (ordered-zones))))
 
-(defn show-result [from zone]
+(fn show-result [from zone]
   (let [text (read-date.stamp (tz.components zone from.instant) true)]
     (remember zone)
     (hs.pasteboard.setContents text)
     (minibuffer.message (.. from.text " = " text "  (copied)"))))
 
-(defn convert
+(fn convert []
   "Read a date and time, then the zone to convert it to."
-  []
   (read-date.read-date
    {:prompt "Convert"
     :on-accept
@@ -74,11 +71,10 @@ echo area and copies it.
                        (show-result from zone)
                        (minibuffer.message (.. "Unknown time zone: " input))))}))}))
 
-(defn history-count [] (count (recent-zones)))
+(fn history-count [] (count (recent-zones)))
 
-(defn clear-history
+(fn clear-history []
   "Forget the recently used zones."
-  []
   (hs.settings.clear recent-key))
 
 {: convert : history-count : clear-history}

@@ -1,29 +1,10 @@
 (require-macros :lib.clojure)
-(ns core-test
-  (:require [lib.testing.assert :as is]
-            [lib.core :as c]
-            [lib.string :as str]))
+(local is (require :lib.testing.assert))
+(local c (require :lib.core))
+(local str (require :lib.string))
 
 (fn same? [a b]
   (= (hs.inspect a) (hs.inspect b)))
-
-(defn shout
-  "Upper-cases"
-  [s]
-  (string.upper s))
-
-(defn arities
-  ([] :none)
-  ([a] [:one a])
-  ([a b] [:two a b])
-  ([a b & more] [:many a b (length more)]))
-
-(defn opts [{:keys [a b] :or {b 2} :as all}]
-  [a b (c.count all)])
-
-(declare odd-step)
-(defn even-step [n] (if (= n 0) true (odd-step (- n 1))))
-(defn odd-step [n] (if (= n 0) false (even-step (- n 1))))
 
 (defmulti area (fn [shape] shape.kind))
 (defmethod area :square [{: side}] (* side side))
@@ -144,15 +125,8 @@
 (describe
  "Macros"
  (fn []
-   (it "defines functions"
+   (it "dispatches on defmulti"
        (fn []
-         (is.eq? (shout "a") "A" "defn")
-         (is.ok? (same? (arities) :none) "arity 0")
-         (is.ok? (same? (arities 1) [:one 1]) "arity 1")
-         (is.ok? (same? (arities 1 2) [:two 1 2]) "arity 2")
-         (is.ok? (same? (arities 1 2 3 4) [:many 1 2 2]) "variadic")
-         (is.ok? (same? (opts {:a 1}) [1 2 1]) ":keys :or :as")
-         (is.eq? (even-step 10) true "declare")
          (is.eq? (area {:kind :square :side 3}) 9 "defmethod")
          (is.eq? (area {:kind :circle}) 0 "defmethod default")))
 
@@ -162,12 +136,9 @@
          (is.eq? (if-let [x false] x :no) :no "if-let else")
          (is.eq? (if-some [x false] x :no) false "if-some keeps false")
          (is.eq? (when-let [{: a} {:a 3}] a) 3 "when-let destructures")
-         (is.eq? (cond false 1 nil 2 :else 3) 3 "cond :else")
          (is.eq? (condp #(= $1 $2) 2 1 :one 2 :two :other) :two "condp")
          (is.eq? (condp #(= $1 $2) 9 1 :one :other) :other "condp default")
          (is.eq? (cond-> 1 true c.inc false (* 10) true (* 2)) 4 "cond->")
-         (is.eq? (some-> {:a {:b 1}} (. :a) (. :b)) 1 "some->")
-         (is.eq? (some-> {:a nil} (. :a) (. :b)) nil "some-> stops at nil")
          (is.eq? (as-> 1 x (+ x 1) (* x 3)) 6 "as->")))
 
    (it "loops"
@@ -176,15 +147,12 @@
            (doseq [x [1 2 3] :when (c.odd? x) y [:a :b]]
              (table.insert seen (.. x y)))
            (is.ok? (same? seen [:1a :1b :3a :3b]) "doseq"))
+         (let [seen []]
+           (doseq [{:keys [a] :or {a 0}} [{:a 1} {}]]
+             (table.insert seen a))
+           (is.ok? (same? seen [1 0]) "doseq :keys :or"))
          (is.ok? (same? (forv [x [1 2 3 4] :let [y (* x x)] :when (c.even? x)] y) [4 16]) "forv")
          (is.ok? (same? (forv [x [1 2 3 1] :while (< x 3)] x) [1 2]) "forv :while")
          (is.ok? (same? (c.sort (forv [[k v] {:a 1 :b 2}] (.. k v))) [:a1 :b2]) "forv over map")
          (is.eq? (loop [i 0 acc 0] (if (< i 100000) (recur (+ i 1) (+ acc i)) acc))
-                 4999950000 "loop/recur keeps the stack flat")
-         (let [n []]
-           (dotimes [i 3] (table.insert n i))
-           (is.ok? (same? n [0 1 2]) "dotimes"))
-         (is.eq? (letfn [(ev? [n] (if (= n 0) true (od? (- n 1))))
-                         (od? [n] (if (= n 0) false (ev? (- n 1))))]
-                   (ev? 4))
-                 true "letfn")))))
+                 4999950000 "loop/recur keeps the stack flat")))))

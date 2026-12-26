@@ -2,26 +2,23 @@
 it, open it as a URL or path, calculate it, show it in large type, edit it in
 Emacs or ask ChatGPT about it"
 
-(require-macros :lib.clojure)
-(ns embark
-  (:require [lib.core :refer [map concat atom deref reset! swap!]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]
-            [lib.large-type :as large-type]
-            [clipboard]
-            [launcher]))
+(local {: map : concat : atom : deref : reset! : swap!} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local large-type (require :lib.large-type))
+(local clipboard (require :clipboard))
+(local launcher (require :launcher))
 
-(def copy-timeout 0.6)
-(def poll-interval 0.05)
-(def prompt-chars 40)
+(local copy-timeout 0.6)
+(local poll-interval 0.05)
+(local prompt-chars 40)
 
 ;; Kept here so that pending timers aren't garbage collected.
-(def timer (atom nil))
+(local timer (atom nil))
 
-(defn poll
+(fn poll [ready? on-ready on-timeout seconds]
   "Call ON-READY once READY? holds, checking every poll-interval, or
   ON-TIMEOUT after SECONDS."
-  [ready? on-ready on-timeout seconds]
   (let [waited (atom 0)
         stop #(: (deref timer) :stop)]
     (when (deref timer) (stop))
@@ -29,26 +26,23 @@ Emacs or ask ChatGPT about it"
                    poll-interval
                    (fn []
                      (swap! waited #(+ $1 poll-interval))
-                     (cond
-                       (ready?) (do (stop) (on-ready))
-                       (>= (deref waited) seconds) (do (stop) (on-timeout))))))))
+                     (if (ready?) (do (stop) (on-ready))
+                         (>= (deref waited) seconds) (do (stop) (on-timeout))))))))
 
 ;; Getting the selection ============================
 ;; ==================================================
 
-(defn ax-selection
+(fn ax-selection []
   "The selected text of the focused element, for apps that expose it."
-  []
   (let [system (hs.axuielement.systemWideElement)
         (_ element) (pcall #(system:attributeValue :AXFocusedUIElement))
         (_ text) (when element
                    (pcall #(element:attributeValue :AXSelectedText)))]
     (when (and (= (type text) :string) (not= text "")) text)))
 
-(defn borrow-clipboard
+(fn borrow-clipboard [f then]
   "Call F with the clipboard to use as it likes, then put back what it held
   and call THEN; the clipboard history doesn't see any of it."
-  [f then]
   (let [saved (hs.pasteboard.readAllData)]
     (clipboard.ignore-for (+ copy-timeout 1))
     (f (fn [...]
@@ -57,9 +51,8 @@ Emacs or ask ChatGPT about it"
              (hs.pasteboard.clearContents))
          (then ...)))))
 
-(defn copy-selection
+(fn copy-selection [callback]
   "Call CALLBACK with the text that Cmd-C copies from the frontmost app, or nil."
-  [callback]
   (borrow-clipboard
    (fn [restore]
      (let [count (hs.pasteboard.changeCount)]
@@ -70,9 +63,8 @@ Emacs or ask ChatGPT about it"
              copy-timeout)))
    callback))
 
-(defn selection
+(fn selection [callback]
   "Call CALLBACK with the selected text and where it came from."
-  [callback]
   (let [text (ax-selection)]
     (if text
         (callback text :selection)
@@ -86,14 +78,14 @@ Emacs or ask ChatGPT about it"
 ;; Actions ==========================================
 ;; ==================================================
 
-(defn open [...]
+(fn open [...]
   (: (hs.task.new "/usr/bin/open" nil [...]) :start))
 
-(defn path-of [text]
+(fn path-of [text]
   (let [path (: (str.trim text) :gsub "^~" (os.getenv :HOME))]
     (when (and (path:match "^/") (hs.fs.attributes path)) path)))
 
-(defn count-words [text]
+(fn count-words [text]
   (let [text (text:gsub "\r\n?" "\n")
         (_ lines) (text:gsub "\n" "")
         (_ words) (text:gsub "%S+" "")]
@@ -103,12 +95,11 @@ Emacs or ask ChatGPT about it"
                     words (if (= words 1) "" "s")
                     (utf8.len text) (if (= (utf8.len text) 1) "" "s")))))
 
-(defn elisp-string [text]
+(fn elisp-string [text]
   (.. "\"" (: (text:gsub "\\" "\\\\") :gsub "\"" "\\\"") "\""))
 
-(defn edit-in-emacs
+(fn edit-in-emacs [text]
   "Open TEXT in a new Emacs buffer."
-  [text]
   ((. (require :emacs) :emacsclient)
    ["-n" "-e"
     (.. "(progn (select-frame-set-input-focus (selected-frame))"
@@ -116,7 +107,7 @@ Emacs or ask ChatGPT about it"
         " (insert " (elisp-string text) ") (goto-char (point-min)))")])
   (hs.timer.doAfter 0.2 #(hs.application.launchOrFocus :Emacs)))
 
-(defn paste [text]
+(fn paste [text]
   (borrow-clipboard
    (fn [restore]
      (hs.pasteboard.setContents text)
@@ -125,9 +116,8 @@ Emacs or ask ChatGPT about it"
      (hs.timer.doAfter 0.3 restore))
    #nil))
 
-(defn ask-chatgpt
+(fn ask-chatgpt [text]
   "Put TEXT in the ChatGPT composer as a draft, without sending it."
-  [text]
   (let [cold? (not (hs.application.get :ChatGPT))]
     (hs.application.launchOrFocus :ChatGPT)
     (poll #(let [app (hs.application.frontmostApplication)]
@@ -138,12 +128,11 @@ Emacs or ask ChatGPT about it"
           #(minibuffer.message "ChatGPT didn't come up")
           10)))
 
-(defn action
+(fn action [title annotation f]
   "A minibuffer candidate titled TITLE which runs F."
-  [title annotation f]
   {:text title :annotation (or annotation "") :run f})
 
-(defn actions-for [text]
+(fn actions-for [text]
   (let [url (launcher.url-of text)
         path (path-of text)
         value (launcher.calculate text)
@@ -172,18 +161,17 @@ Emacs or ask ChatGPT about it"
       (action "Edit in Emacs" nil #(edit-in-emacs text))
       (action "Ask ChatGPT" "draft" #(ask-chatgpt text))])))
 
-(defn label [text]
+(fn label [text]
   (let [line (str.trim (pick-values 1 (text:gsub "%s+" " ")))]
     (if (> (utf8.len line) prompt-chars)
         (.. (line:sub 1 (- (or (utf8.offset line (+ prompt-chars 1)) 0) 1)) "…")
         line)))
 
-(defn act
+(fn act []
   "Choose an action for the selected text, or the clipboard without one."
-  []
   (selection
    (fn [text source]
-     (if-not text
+     (if (not text)
          (minibuffer.message "No selection")
          (minibuffer.completing-read
           (.. "Act on " (if (= source :clipboard) "clipboard " "")

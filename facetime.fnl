@@ -7,11 +7,9 @@ keyboard-friendly entry point. Placing a call to a particular contact is left to
 that composer rather than pressing contact tiles.
 "
 
-(require-macros :lib.clojure)
-(ns facetime
-  (:require [lib.modes :refer [menu-item press-button]]))
+(local {: menu-item : press-button} (require :lib.modes))
 
-(def commands
+(local commands
   {:facetime.new-call {:title "New FaceTime (recipient field)"
                        :fn (press-button "New")}
    :facetime.mute {:title "Mute/unmute (during a call)"

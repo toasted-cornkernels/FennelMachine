@@ -9,31 +9,29 @@ hides when nothing does; clicking it brings the real window forward. Pins
 last until the window closes or is unpinned, and survive reloads.
 "
 (require-macros :lib.clojure)
-(ns pin
-  (:require [lib.core :refer [keys vals keep find-first count get assoc dissoc update
-                              conj atom deref swap! reset!]]
-            [lib.string :as str]
-            [lib.minibuffer :as minibuffer]))
+(local {: keys : vals : keep : find-first : count : get : assoc : dissoc
+        : update : conj : atom : deref : swap! : reset!} (require :lib.core))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
 
-(def log (hs.logger.new "pin" "info"))
+(local log (hs.logger.new "pin" "info"))
 
-(def source (.. hs.configdir "/bin/pin-window.swift"))
-(def helper (.. (os.getenv "HOME") "/.cache/fennelmachine/pin-window"))
-(def setting "pin.windows")
+(local source (.. hs.configdir "/bin/pin-window.swift"))
+(local helper (.. (os.getenv "HOME") "/.cache/fennelmachine/pin-window"))
+(local setting "pin.windows")
 
 ;; Window id -> {:task :title}
-(def pins (atom {}))
-(def building (atom {:task nil :waiting []}))
+(local pins (atom {}))
+(local building (atom {:task nil :waiting []}))
 
-(defn pidfile [] (.. (hs.fs.temporaryDirectory) "pin-window.pids"))
+(fn pidfile [] (.. (hs.fs.temporaryDirectory) "pin-window.pids"))
 
-(defn pinned
+(fn pinned []
   "Ids of the pinned windows."
-  []
   ;; keys, not seq: a map with window id 1 would pass for a vector.
   (or (keys (deref pins)) []))
 
-(defn save []
+(fn save []
   (let [ids (pinned)
         pids (keep (fn [pin]
                      (when (pin.task:isRunning) (pin.task:pid)))
@@ -42,9 +40,8 @@ last until the window closes or is unpinned, and survive reloads.
     (with-open [f (io.open (pidfile) "w")]
       (f:write (table.concat pids "\n")))))
 
-(defn kill-leftovers
+(fn kill-leftovers []
   "Copies left behind by a reload would float with nobody to click through to."
-  []
   (when-let [f (io.open (pidfile))]
     (each [line (f:lines)]
       (let [pid (tonumber line)
@@ -54,15 +51,14 @@ last until the window closes or is unpinned, and survive reloads.
     (f:close)
     (os.remove (pidfile))))
 
-(defn stale? []
+(fn stale? []
   (let [built (hs.fs.attributes helper :modification)
         written (hs.fs.attributes source :modification)]
     (or (not built) (and written (< built written)))))
 
-(defn swiftc
+(fn swiftc []
   "The Swift compiler of the selected Xcode or command line tools, or nil.
   Never /usr/bin/swiftc: without the tools, that shim pops up an installer."
-  []
   (let [(dir ok) (hs.execute "/usr/bin/xcode-select -p 2>/dev/null")
         dir (and ok (str.trim dir))]
     (when (and dir (not= dir ""))
@@ -70,11 +66,11 @@ last until the window closes or is unpinned, and survive reloads.
                   [(.. dir "/usr/bin/swiftc")
                    (.. dir "/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc")]))))
 
-(defn unavailable [why quiet?]
+(fn unavailable [why quiet?]
   (log.w "can't pin windows:" why)
   (when (not quiet?) (minibuffer.message (.. "Always on top is unavailable: " why))))
 
-(defn finish-build [code stderr]
+(fn finish-build [code stderr]
   (let [{: waiting} (deref building)]
     (reset! building {:task nil :waiting []})
     (if (or (= code 0) (hs.fs.attributes helper))
@@ -84,47 +80,42 @@ last until the window closes or is unpinned, and survive reloads.
             (doseq [w waiting]
               (unavailable "the helper didn't build; see the console" w.quiet?))))))
 
-(defn with-helper
+(fn with-helper [then quiet?]
   "Call THEN once the helper is built, building it if the source is newer.
   Without a compiler (no Xcode tools, as on a managed Mac), an earlier build
   still works; with neither, say so (unless QUIET?) and do nothing."
-  [then quiet?]
   (let [compiler (and (stale?) (hs.fs.attributes source) (swiftc))]
-    (cond
-      (not (stale?)) (then)
-      (not compiler)
-      (if (hs.fs.attributes helper) (then)
-          (unavailable "it needs the Xcode command line tools (xcode-select --install)"
-                       quiet?))
-      :else
-      (do
-        (swap! building update :waiting conj {: then : quiet?})
-        (when-not (. (deref building) :task)
-          (when (not quiet?) (minibuffer.message "Building the window pinner…"))
-          (hs.fs.mkdir (helper:match "(.*)/"))
-          (let [(ok task) (pcall hs.task.new compiler #(finish-build $1 $3)
-                                 ["-O" "-swift-version" "5" "-o" helper source])]
-            (swap! building assoc :task (and ok task))
-            (when (not (and ok task (task:start)))
-              (finish-build -1 (tostring task)))))))))
+    (if (not (stale?)) (then)
+        (not compiler)
+        (if (hs.fs.attributes helper) (then)
+            (unavailable "it needs the Xcode command line tools (xcode-select --install)"
+                         quiet?))
+        (do
+          (swap! building update :waiting conj {: then : quiet?})
+          (when (not (. (deref building) :task))
+            (when (not quiet?) (minibuffer.message "Building the window pinner…"))
+            (hs.fs.mkdir (helper:match "(.*)/"))
+            (let [(ok task) (pcall hs.task.new compiler #(finish-build $1 $3)
+                                   ["-O" "-swift-version" "5" "-o" helper source])]
+              (swap! building assoc :task (and ok task))
+              (when (not (and ok task (task:start)))
+                (finish-build -1 (tostring task)))))))))
 
-(defn unpin [id]
+(fn unpin [id]
   (when-let [pin (get (deref pins) id)]
     (swap! pins dissoc id)
     (when (pin.task:isRunning) (pin.task:terminate))
     (save)))
 
-(defn on-line [id line]
-  (cond
-    (= line "click") (when-let [win (hs.window.get id)]
-                       (win:focus))
-    (line:match "^error ")
-    (do (log.w id line)
-        (minibuffer.message (.. "Couldn't pin the window: " (line:sub 7))))))
+(fn on-line [id line]
+  (if (= line "click") (when-let [win (hs.window.get id)]
+                         (win:focus))
+      (line:match "^error ")
+      (do (log.w id line)
+          (minibuffer.message (.. "Couldn't pin the window: " (line:sub 7))))))
 
-(defn start
+(fn start [id title]
   "Start the helper for window ID. Returns true if it started."
-  [id title]
   (let [pending (atom "")
         task (atom nil)
         (ok made)
@@ -150,7 +141,7 @@ last until the window closes or is unpinned, and survive reloads.
         (do (log.w "couldn't start pin-window:" (tostring made))
             false))))
 
-(defn pin-later [id title quiet?]
+(fn pin-later [id title quiet?]
   (if (not (hs.screenRecordingState))
       (unavailable "Hammerspoon needs Screen Recording (System Settings › Privacy & Security)"
                    quiet?)
@@ -162,30 +153,28 @@ last until the window closes or is unpinned, and survive reloads.
                 (unavailable "the helper didn't start; see the console" quiet?))))
         quiet?)))
 
-(defn pin [win]
+(fn pin [win]
   (let [title (or (win:title) "")]
     (pin-later (win:id) (if (= title "") (: (win:application) :name) title))))
 
-(defn toggle
+(fn toggle []
   "Pin the focused window on top of all others, or unpin it."
-  []
   (let [win (hs.window.focusedWindow)]
-    (cond (not win) (minibuffer.message "No window to pin")
-          (get (deref pins) (win:id))
-          (do (unpin (win:id))
-              (minibuffer.message "No longer on top"))
-          :else (pin win))))
+    (if (not win) (minibuffer.message "No window to pin")
+        (get (deref pins) (win:id))
+        (do (unpin (win:id))
+            (minibuffer.message "No longer on top"))
+        (pin win))))
 
-(defn unpin-all
+(fn unpin-all []
   "Unpin every pinned window."
-  []
   (let [ids (pinned)
         n (count ids)]
     (doseq [id ids] (unpin id))
     (minibuffer.message (if (= n 0) "No pinned windows"
                             (.. "Unpinned " n " window" (if (= n 1) "" "s"))))))
 
-(defn init []
+(fn init []
   (kill-leftovers)
   (doseq [id (or (hs.settings.get setting) [])]
     (when-let [win (hs.window.get id)]

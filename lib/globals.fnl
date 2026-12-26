@@ -1,6 +1,4 @@
-(require-macros :lib.clojure)
-(ns lib.globals
-  (:require [fennel]))
+(local fennel (require :fennel))
 
 (global pprint
         (fn pprint

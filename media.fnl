@@ -3,48 +3,40 @@
 ;; EMMS's own controls are in Emacs' mode keymap (Cmd-Shift-, a m e).
 
 (require-macros :lib.clojure)
-(ns media
-  (:require [lib.minibuffer :as minibuffer]
-            [lib.menu-extras :as menu-extras]))
+(local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
 
-(defn system-key [key]
+(fn system-key [key]
   (doseq [down? [true false]]
     (: (hs.eventtap.event.newSystemKeyEvent key down?) :post)))
 
-(defn play-or-pause
+(fn play-or-pause []
   "Play or pause what is playing (the play/pause media key)."
-  []
   (system-key :PLAY))
 
-(defn next-track
+(fn next-track []
   "Next track (the next-track media key)."
-  []
   (system-key :NEXT))
 
-(defn previous-track
+(fn previous-track []
   "Previous track (the previous-track media key)."
-  []
   (system-key :PREVIOUS))
 
-(defn volume-up
+(fn volume-up []
   "Raise the system volume (the volume-up key)."
-  []
   (system-key :SOUND_UP))
 
-(defn volume-down
+(fn volume-down []
   "Lower the system volume (the volume-down key)."
-  []
   (system-key :SOUND_DOWN))
 
-(defn mute
+(fn mute []
   "Mute or unmute the system volume (the mute key)."
-  []
   (system-key :MUTE))
 
-(defn now-playing
+(fn now-playing []
   "Show or hide macOS's Now Playing (art, title, controls, position), or
   Control Center when Now Playing isn't in the menu bar."
-  []
   (if-let [item (or (menu-extras.find :com.apple.menuextra.now-playing)
                     (menu-extras.find :com.apple.menuextra.controlcenter))]
     (: item :performAction :AXPress)

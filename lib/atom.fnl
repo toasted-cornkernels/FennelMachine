@@ -122,7 +122,7 @@ Example:
   Returns the atom instance
 
   Example:
-  (def x (atom 1))
+  (local x (atom 1))
   (swap! x + 1)
   (deref x)
   ;; => 2

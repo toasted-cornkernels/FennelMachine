@@ -8,13 +8,12 @@ Pure: hints.fnl does the listening and the clicking.
 "
 
 (require-macros :lib.clojure)
-(ns lib.voice-hints
-  (:require [lib.core :refer [map keep keep-indexed some every? find-first
-                              reduce range count first seq conj!]]
-            [lib.string :as str]))
+(local {: map : keep : keep-indexed : some : every? : find-first : reduce
+        : range : count : first : seq : conj!} (require :lib.core))
+(local str (require :lib.string))
 
 ;; Longer phrases first, so \"right click\" isn't taken for \"click\".
-(def action-phrases
+(local action-phrases
        [[:right ["right click" "right-click" "write click" "오른쪽 클릭" "오른쪽클릭"
                  "우클릭" "우 클릭" "右クリック"]]
         [:double ["double click" "double-click" "더블 클릭" "더블클릭" "두 번 클릭"
@@ -26,7 +25,7 @@ Pure: hints.fnl does the listening and the clicking.
         [:click ["click on" "click" "tap on" "tap" "press" "open" "select"
                  "클릭" "눌러" "선택" "クリック" "押して" "タップ" "選択"]]])
 
-(def cancel-phrases
+(local cancel-phrases
        {"cancel" true "never mind" true "nevermind" true "stop" true "exit" true
         "quit" true "취소" true "그만" true "닫기" true "キャンセル" true "やめて" true
         "やめる" true "中止" true "閉じて" true
@@ -35,13 +34,13 @@ Pure: hints.fnl does the listening and the clicking.
         "chisel" true})
 
 ;; Stop listening, but keep the hints: a phrase the text is, or ends with.
-(def stop-phrases ["stop dictation" "stop listening" "stop voice" "voice off"
-                     "받아쓰기 중지" "받아쓰기 종료" "듣기 중지" "중지" "멈춰"
-                     "音声入力を停止" "音声入力停止" "停止" "ストップ"])
+(local stop-phrases ["stop dictation" "stop listening" "stop voice" "voice off"
+                       "받아쓰기 중지" "받아쓰기 종료" "듣기 중지" "중지" "멈춰"
+                       "音声入力を停止" "音声入力停止" "停止" "ストップ"])
 
 ;; The language to listen for: whisper does better told it. (Not in the
 ;; prompts: whisper copies them out of noise.)
-(def language-names
+(local language-names
        {:auto ["auto" "automatic" "auto detect" "detect" "자동" "차동" "오토" "自動" "オート"]
         :en ["english" "영어" "잉글리시" "英語" "えいご" "イングリッシュ" "eigo"]
         :ko ["korean" "한국어" "한국말" "한글" "韓国語" "かんこくご" "hangugeo"
@@ -51,19 +50,18 @@ Pure: hints.fnl does the listening and the clicking.
         :ja ["japanese" "일본어" "일본말" "日本語" "にほんご" "にっぽんご" "nihongo"
              "nippongo" "니혼고"]})
 
-(def language-phrases
+(local language-phrases
        (into {} (forv [[lang names] language-names
                        n names]
                   [n lang])))
 
 ;; What may come with a command without being part of what's picked
-(def polite-endings ["해 주세요" "해주세요" "해 줘" "해줘" "하세요" "해요" "해"
-                       "してください" "して下さい" "して" "する" "please"])
-(def particles ["을" "를" "에" "의" "으로" "로" "を" "に" "の"])
+(local polite-endings ["해 주세요" "해주세요" "해 줘" "해줘" "하세요" "해요" "해"
+                         "してください" "して下さい" "して" "する" "please"])
+(local particles ["을" "를" "에" "의" "으로" "로" "を" "に" "の"])
 
-(defn normalize
+(fn normalize [text]
   "TEXT lowercased, full-width digits made ASCII, punctuation made spaces."
-  [text]
   (-> (or text "")
       (: :gsub "\239\188([\144-\153])" #(string.char (- (string.byte $1) 96)))
       (: :lower)
@@ -74,14 +72,14 @@ Pure: hints.fnl does the listening and the clicking.
       (: :gsub "%s+" " ")
       (str.trim)))
 
-(defn strip-end [s endings]
+(fn strip-end [s endings]
   (reduce (fn [out e]
             (if (and (> (length out) (length e)) (str.ends-with? out e))
                 (str.trim (out:sub 1 (- (length out) (length e))))
                 out))
           s endings))
 
-(defn strip-start [s starts]
+(fn strip-start [s starts]
   (reduce (fn [out e]
             (if (str.starts-with? out (.. e " "))
                 (str.trim (out:sub (+ (length e) 2)))
@@ -89,15 +87,15 @@ Pure: hints.fnl does the listening and the clicking.
           s starts))
 
 ;; English number words; to/too/for/won/ate only when they're all there is
-(def en-units {:zero 0 :one 1 :two 2 :three 3 :four 4 :five 5 :six 6 :seven 7
-                 :eight 8 :nine 9 :ten 10 :eleven 11 :twelve 12 :thirteen 13
-                 :fourteen 14 :fifteen 15 :sixteen 16 :seventeen 17 :eighteen 18
-                 :nineteen 19})
-(def en-tens {:twenty 20 :thirty 30 :forty 40 :fifty 50 :sixty 60 :seventy 70
-                :eighty 80 :ninety 90})
-(def en-sound-alikes {:to 2 :too 2 :for 4 :won 1 :ate 8})
+(local en-units {:zero 0 :one 1 :two 2 :three 3 :four 4 :five 5 :six 6 :seven 7
+                   :eight 8 :nine 9 :ten 10 :eleven 11 :twelve 12 :thirteen 13
+                   :fourteen 14 :fifteen 15 :sixteen 16 :seventeen 17 :eighteen 18
+                   :nineteen 19})
+(local en-tens {:twenty 20 :thirty 30 :forty 40 :fifty 50 :sixty 60 :seventy 70
+                  :eighty 80 :ninety 90})
+(local en-sound-alikes {:to 2 :too 2 :for 4 :won 1 :ate 8})
 
-(defn english-number [s]
+(fn english-number [s]
   (let [words (str.re-seq "%S+" (str.replace s "-" " "))
         sound-alike (when (= (count words) 1)
                       (. en-sound-alikes (first words)))]
@@ -105,15 +103,15 @@ Pure: hints.fnl does the listening and the clicking.
         (when (seq words)
           (reduce (fn [total w]
                     (when total
-                      (cond (. en-units w) (+ total (. en-units w))
-                            (. en-tens w) (+ total (. en-tens w))
-                            (= w :hundred) (* (math.max total 1) 100)
-                            (= w :and) total
-                            :else nil)))
+                      (if (. en-units w) (+ total (. en-units w))
+                          (. en-tens w) (+ total (. en-tens w))
+                          (= w :hundred) (* (math.max total 1) 100)
+                          (= w :and) total
+                          nil)))
                   0 words)))))
 
 ;; Sino-Korean and Japanese numerals: digits, and multipliers as strings
-(def cjk-numerals
+(local cjk-numerals
        [["일" 1] ["이" 2] ["삼" 3] ["사" 4] ["오" 5] ["육" 6] ["륙" 6] ["칠" 7] ["팔" 8]
         ["구" 9] ["십" :10] ["백" :100] ["영" 0] ["공" 0]
         ["一" 1] ["二" 2] ["三" 3] ["四" 4] ["五" 5] ["六" 6] ["七" 7] ["八" 8]
@@ -122,9 +120,8 @@ Pure: hints.fnl does the listening and the clicking.
         ["いち" 1] ["さん" 3] ["よん" 4] ["ろく" 6] ["なな" 7] ["しち" 7] ["はち" 8]
         ["ぜろ" 0] ["れい" 0] ["に" 2] ["し" 4] ["ご" 5] ["く" 9]])
 
-(defn numeral-tokens
+(fn numeral-tokens [s vocabulary]
   "S as a sequence of VOCABULARY's values, longest match first, or nil."
-  [s vocabulary]
   (loop [i 1
          out []]
     (if (<= i (length s))
@@ -135,26 +132,24 @@ Pure: hints.fnl does the listening and the clicking.
           (recur (+ i (length word)) (conj! out value)))
         (seq out))))
 
-(defn numeral-value
+(fn numeral-value [tokens]
   "TOKENS of digits (numbers) and multipliers (strings) as a number: 二十三 23.
 nil unless well formed."
-  [tokens]
   (loop [i 1
          total 0
          digit nil]
     (let [v (. tokens i)]
-      (cond (= v nil) (+ total (or digit 0))
-            (= (type v) :number) (when (not digit) (recur (+ i 1) total v))
-            :else (recur (+ i 1) (+ total (* (or digit 1) (tonumber v))) nil)))))
+      (if (= v nil) (+ total (or digit 0))
+          (= (type v) :number) (when (not digit) (recur (+ i 1) total v))
+          (recur (+ i 1) (+ total (* (or digit 1) (tonumber v))) nil)))))
 
-(def native-tens [["열" 10] ["스물" 20] ["스무" 20] ["서른" 30] ["마흔" 40] ["쉰" 50]])
-(def native-units [["하나" 1] ["한" 1] ["둘" 2] ["두" 2] ["셋" 3] ["세" 3]
-                     ["넷" 4] ["네" 4] ["다섯" 5] ["여섯" 6] ["일곱" 7] ["여덟" 8]
-                     ["아홉" 9]])
+(local native-tens [["열" 10] ["스물" 20] ["스무" 20] ["서른" 30] ["마흔" 40] ["쉰" 50]])
+(local native-units [["하나" 1] ["한" 1] ["둘" 2] ["두" 2] ["셋" 3] ["세" 3]
+                       ["넷" 4] ["네" 4] ["다섯" 5] ["여섯" 6] ["일곱" 7] ["여덟" 8]
+                       ["아홉" 9]])
 
-(defn native-korean
+(fn native-korean [s]
   "열두 12, 스물셋 23, 다섯 5."
-  [s]
   (let [[total more] (or (some (fn [[w v]]
                                  (when (str.starts-with? s w)
                                    [v (s:sub (+ (length w) 1))]))
@@ -165,10 +160,9 @@ nil unless well formed."
         (some (fn [[w v]] (when (= more w) (+ total v)))
               native-units))))
 
-(defn number-in
+(fn number-in [s]
   "The number S says, or nil: digits, English words, Sino-Korean, native Korean
 or Japanese numerals."
-  [s]
   (let [s (strip-end (str.trim s) ["번째" "번호" "번" "番目" "番" "号"])
         s (strip-start s ["number" "the" "item" "label" "hint"])
         compact (pick-values 1 (s:gsub "%s" ""))
@@ -184,9 +178,8 @@ or Japanese numerals."
         (let [tokens (numeral-tokens compact cjk-numerals)]
           (if tokens (numeral-value tokens) (native-korean compact))))))
 
-(defn find-action
+(fn find-action [t]
   "The first action phrase in T: [action from to], or nil."
-  [t]
   (some (fn [[action phrases]]
           (some (fn [p]
                   (when-let [at (t:find p 1 true)]
@@ -194,17 +187,16 @@ or Japanese numerals."
                 phrases))
         action-phrases))
 
-(def switch-ends ["주세요" "줘" "해" "하기" "ください" "下さい" "て" "る"])
-(def ko-switch ["전환" "바꿔" "바꾸기" "변경"])
-(def ja-switch ["切り替え" "切りかえ" "切替" "変更" "変え"])
+(local switch-ends ["주세요" "줘" "해" "하기" "ください" "下さい" "て" "る"])
+(local ko-switch ["전환" "바꿔" "바꾸기" "변경"])
+(local ja-switch ["切り替え" "切りかえ" "切替" "変更" "変え"])
 
-(defn ends-with [s e]
+(fn ends-with [s e]
   (and (> (length s) (length e)) (str.ends-with? s e)))
 
-(defn language-in
+(fn language-in [t]
   "The language T, a normalized text, switches to: \"switch to Japanese\",
 \"한국어로 전환\", \"英語に切り替えて\", \"韓国語を変更\", \"자동으로 바꿔 줘\"."
-  [t]
   (let [en (or (t:match "^switch to (.+)$") (t:match "^change to (.+)$")
                (t:match "^switch language to (.+)$"))
         rest (strip-end t switch-ends)
@@ -223,9 +215,8 @@ or Japanese numerals."
     (when name
       (. language-phrases (str.trim (strip-end name ["language" "mode" "모드" "モード"]))))))
 
-(defn once
+(fn once [text]
   "TEXT said once: whisper can loop, \"Korean, Korean, Korean...\"."
-  [text]
   (let [parts (keep (fn [p]
                       (let [p (str.trim p)]
                         (when (not= p "") p)))
@@ -236,36 +227,32 @@ or Japanese numerals."
         head
         text)))
 
-(defn parse
+(fn parse [text]
   "What TEXT, a spoken hint pick, asks for: {:action :number}, {:action :name}
 or {:cancel true}; nil if nothing. The action is :click, :right, :double, :hold
 or :hover, or nil if none was said."
-  [text]
   (let [t (normalize (once (or text "")))]
-    (cond
-      (= t "") nil
-      (. cancel-phrases t) {:cancel true}
-      (language-in t) {:language (language-in t)}
-      (some #(str.ends-with? t $1) stop-phrases) {:stop true}
-      (let [found (find-action t)
-            rest (if found
-                     (let [[_ from to] found]
-                       (str.trim (.. (t:sub 1 (- from 1)) " " (t:sub to))))
-                     t)
-            rest (strip-start (strip-end rest polite-endings) ["on" "the"])
-            name (strip-end rest particles)
-            number (or (number-in rest) (number-in name))
-            action (and found (. found 1))]
-        (cond
-          number {: action : number}
-          (> (length name) 1) {: action : name}
-          ;; \"click\" alone
-          action {: action})))))
+    (if (= t "") nil
+        (. cancel-phrases t) {:cancel true}
+        (language-in t) {:language (language-in t)}
+        (some #(str.ends-with? t $1) stop-phrases) {:stop true}
+        (let [found (find-action t)
+              rest (if found
+                       (let [[_ from to] found]
+                         (str.trim (.. (t:sub 1 (- from 1)) " " (t:sub to))))
+                       t)
+              rest (strip-start (strip-end rest polite-endings) ["on" "the"])
+              name (strip-end rest particles)
+              number (or (number-in rest) (number-in name))
+              action (and found (. found 1))]
+          (if number {: action : number}
+              (> (length name) 1) {: action : name}
+              ;; \"click\" alone
+              action {: action})))))
 
-(defn compact
+(fn compact [s]
   "S without case, spaces or punctuation, its katakana made hiragana: whisper
 writes りんご as リンゴ as it likes."
-  [s]
   (-> (: (or s "") :lower)
       (: :gsub "[%s%p]" "")
       (: :gsub "\227\131([\128-\182])"
@@ -276,12 +263,11 @@ writes りんご as リンゴ as it likes."
          #(string.char 227 129 (- (string.byte $1) 32)))
       (->> (pick-values 1))))
 
-(defn chars [s]
+(fn chars [s]
   (icollect [_ c (utf8.codes s)] c))
 
-(defn distance
+(fn distance [a b]
   "The edit distance between the code point lists A and B."
-  [a b]
   (let [columns (range 1 (+ (length b) 1))
         row (reduce (fn [row i]
                       (reduce (fn [cur j]
@@ -296,18 +282,17 @@ writes りんご as リンゴ as it likes."
                     (range 1 (+ (length a) 1)))]
     (. row (+ (length b) 1))))
 
-(defn match-name
+(fn match-name [name texts]
   "The indices of TEXTS (an element's text each) that best match the spoken
 NAME, ignoring case, spaces and punctuation (\"down loads\" is Downloads): a
 whole match beats a start, which beats a part."
-  [name texts]
   (let [n (compact name)
         scored (keep-indexed (fn [i text]
                                (let [c (compact text)]
                                  (when (> (length n) 0)
-                                   (cond (= c n) [(+ i 1) 3]
-                                         (= (c:sub 1 (length n)) n) [(+ i 1) 2]
-                                         (c:find n 1 true) [(+ i 1) 1]))))
+                                   (if (= c n) [(+ i 1) 3]
+                                       (= (c:sub 1 (length n)) n) [(+ i 1) 2]
+                                       (c:find n 1 true) [(+ i 1) 1]))))
                              texts)
         best (reduce (fn [best [_ s]] (math.max best s)) 0 scored)]
     (if (> best 0)
@@ -326,22 +311,22 @@ whole match beats a start, which beats a part."
               (keep (fn [[i d]] (when (= d least) i)) near)
               [])))))
 
-(def prompts
+(local prompts
        {:en "Click 12. Right click 23. Double click 4. Cancel."
         :ko "12번 클릭. 오른쪽 클릭 23번. 더블 클릭 4번. 취소."
         :ja "12番をクリック。右クリック23番。ダブルクリック4番。キャンセル。"
         ;; For any of them: the language is left to whisper.
         :auto "Click 12. 3번 클릭. 3番をクリック. Cancel. 취소. Stop dictation."})
 
-(def hints
+(local hints
        {:en "say a number: “12”, “right click 12”, “click Downloads”"
         :ko "번호를 말하세요: “12번”, “오른쪽 클릭 12번”, “다운로드 클릭”"
         :ja "番号を言ってください:「12番」「右クリック12番」「ダウンロードをクリック」"})
 
-(defn prompt [lang] (or (. prompts lang) prompts.en))
-(defn hint [lang] (or (. hints lang) hints.en))
+(fn prompt [lang] (or (. prompts lang) prompts.en))
+(fn hint [lang] (or (. hints lang) hints.en))
 
-(def language-labels {:auto "auto" :en "English" :ko "한국어" :ja "日本語"})
-(defn language-label [lang] (or (. language-labels lang) lang))
+(local language-labels {:auto "auto" :en "English" :ko "한국어" :ja "日本語"})
+(fn language-label [lang] (or (. language-labels lang) lang))
 
 {: parse : match-name : number-in : normalize : prompt : hint : language-label}

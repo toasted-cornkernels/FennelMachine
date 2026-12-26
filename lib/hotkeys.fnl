@@ -5,35 +5,33 @@ each hotkey's chord, callback and the code that bound it, and the helpers here
 render chords in Emacs notation and find where a function was defined.
 "
 (require-macros :lib.clojure)
-(ns lib.hotkeys
-  (:require [lib.which-key :as which-key]
-            [lib.core :refer [assoc! get keep filter map map-indexed
-                              some find-first drop seq apply fn?]]
-            [lib.string :as str]))
+(local which-key (require :lib.which-key))
+(local {: assoc! : get : keep : filter : map : map-indexed : some : find-first
+        : drop : seq : apply : fn?} (require :lib.core))
+(local str (require :lib.string))
 
 ;; Weak-keyed by hotkey, so records go with their hotkeys. Filled in place
 ;; (like a WeakHashMap), as copying it on every hotkey would cost too much.
-(def records (setmetatable {} {:__mode :k}))
+(local records (setmetatable {} {:__mode :k}))
 
-(def compiler (let [(ok c) (pcall require :fennel.compiler)] (when ok c)))
+(local compiler (let [(ok c) (pcall require :fennel.compiler)] (when ok c)))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Chords
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def mod-names [[:ctrl ["ctrl" "control" "⌃"]]
-                [:alt ["alt" "option" "⌥"]]
-                [:shift ["shift" "⇧"]]
-                [:cmd ["cmd" "command" "⌘"]]])
+(local mod-names [[:ctrl ["ctrl" "control" "⌃"]]
+                  [:alt ["alt" "option" "⌥"]]
+                  [:shift ["shift" "⇧"]]
+                  [:cmd ["cmd" "command" "⌘"]]])
 
-(def plain-keys {:space true :tab true :return true :escape true :delete true
-                 :left true :right true :up true :down true})
+(local plain-keys {:space true :tab true :return true :escape true :delete true
+                   :left true :right true :up true :down true})
 
-(defn normalize-mods
+(fn normalize-mods [mods]
   "MODS in any form hs.hotkey accepts, as an ordered subset of
   [:ctrl :alt :shift :cmd]."
-  [mods]
   (let [s (string.lower (if (= (type mods) :table)
                             (table.concat mods " ")
                             (tostring (or mods ""))))]
@@ -41,15 +39,14 @@ render chords in Emacs notation and find where a function was defined.
             (when (some #(s:find $1 1 true) names) mod))
           mod-names)))
 
-(defn key-name [key]
+(fn key-name [key]
   (if (= (type key) :number)
       (or (. hs.keycodes.map key) (tostring key))
       (let [k (tostring key)]
         (if (. hs.keycodes.map (k:lower)) (k:lower) k))))
 
-(defn chord
+(fn chord [mods key]
   "MODS + KEY in Emacs notation: s-SPC, C-<f2>, M-{, s-J."
-  [mods key]
   (let [key (key-name key)
         key (if (and (> (or (utf8.len key) (length key)) 1)
                      (not (. plain-keys key)))
@@ -57,9 +54,8 @@ render chords in Emacs notation and find where a function was defined.
                 key)]
     (which-key.emacs-key (normalize-mods mods) key)))
 
-(defn event-chord
+(fn event-chord [event]
   "The chord of a keyDown EVENT in Emacs notation."
-  [event]
   (let [flags (: event :getFlags)]
     (chord (filter #(. flags $1) [:ctrl :alt :shift :cmd])
            (: event :getKeyCode))))
@@ -69,46 +65,42 @@ render chords in Emacs notation and find where a function was defined.
 ;; Source locations and docstrings
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn lua-location
+(fn lua-location [source line]
   "Map a Lua chunk SOURCE and LINE back to the Fennel file and line, if any."
-  [source line]
   (when-let [file (and source (source:match "^@(.+)$"))]
     (if-let [entry (?. compiler :sourcemap source line)]
       {:file (. entry 1) :line (. entry 2)}
       {: file : line})))
 
-(defn fn-location
+(fn fn-location [f]
   "Where function F was defined, as {:file :line}; nil for C functions."
-  [f]
   (when (= (type f) :function)
     (let [info (debug.getinfo f "S")]
       (when (not= info.what "C")
         (lua-location info.source info.linedefined)))))
 
-(defn dedent [s]
+(fn dedent [s]
   (let [lines (str.split s "\n")
-        indent (some->> (drop 1 lines)
-                        (filter #($1:match "%S"))
-                        (map #(length ($1:match "^%s*")))
-                        (seq)
-                        (apply math.min))
+        indent (-?>> (drop 1 lines)
+                     (filter #($1:match "%S"))
+                     (map #(length ($1:match "^%s*")))
+                     (seq)
+                     (apply math.min))
         out (map-indexed (fn [i l]
                            (if (and (> i 0) indent) (l:sub (+ indent 1)) l))
                          lines)]
     (str.trim (str.join "\n" out))))
 
-(defn docstring
+(fn docstring [f]
   "The docstring of Fennel function F, dedented, or nil."
-  [f]
   (let [fennel (require :fennel)
         doc (and (= (type f) :function)
                  (fennel.metadata:get f "fnl/docstring"))]
     (when (and doc (doc:match "%S"))
       (dedent doc))))
 
-(defn caller-location
+(fn caller-location []
   "The first stack frame outside hs.hotkey and this module."
-  []
   ;; The loop is a tail call, so stack levels count as from this function.
   (loop [level 3]
     (when (< level 30)
@@ -124,10 +116,9 @@ render chords in Emacs notation and find where a function was defined.
 ;; Registry
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn install
+(fn install []
   "Wrap hs.hotkey.new so every hotkey created from now on is recorded."
-  []
-  (when-not (rawget hs.hotkey :_recorded)
+  (when (not (rawget hs.hotkey :_recorded))
     (let [original hs.hotkey.new]
       (set hs.hotkey._recorded true)
       (set hs.hotkey.new
@@ -149,16 +140,14 @@ render chords in Emacs notation and find where a function was defined.
                         :caller (caller-location)})
                hk))))))
 
-(defn active
+(fn active []
   "The hotkeys currently enabled (the topmost one per chord) as records."
-  []
   (map (fn [hk]
          (or (get records hk) {:chord hk.idx :message hk.msg}))
        (hs.hotkey.getHotkeys)))
 
-(defn lookup
+(fn lookup [chord-str]
   "The enabled hotkey record for CHORD-STR, e.g. \"s-SPC\", or nil."
-  [chord-str]
   (find-first #(= $1.chord chord-str) (active)))
 
 {: install

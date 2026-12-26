@@ -1,57 +1,51 @@
 (require-macros :lib.clojure)
-(ns lib.testing
-  (:require [lib.core :refer [atom deref reset! swap! conj assoc update update-in inc]]))
+(local {: atom : deref : reset! : swap! : conj : assoc : update : update-in
+        : inc} (require :lib.core))
 
-(def initial-state {:suite nil
-                    :before []
-                    :after []
-                    :ran 0
-                    :failed 0
-                    :passed 0})
+(local initial-state {:suite nil
+                      :before []
+                      :after []
+                      :ran 0
+                      :failed 0
+                      :passed 0})
 
-(def suites (atom []))
+(local suites (atom []))
 ;; :suite is the index of the suite being collected
-(def state (atom initial-state))
+(local state (atom initial-state))
 
 ;; 4-bit colors
 ;; https://i.stack.imgur.com/9UVnC.png
 
-(def colors {:red   "31"
-             :green "92"})
+(local colors {:red   "31"
+               :green "92"})
 
-(defn describe
-  [suite-name suite-f]
+(fn describe [suite-name suite-f]
   (swap! suites conj {:name suite-name
                       :suite suite-f
                       :before []
                       :after []
                       :tests []}))
 
-(defn it
-  [description test-f]
+(fn it [description test-f]
   (if-let [i (. (deref state) :suite)]
     (swap! suites update-in [i :tests] conj {:desc description
                                               :test test-f})
     (error "Calling it outside of a describe test suite")))
 
-(defn add-hook
+(fn add-hook [key f]
   "Adds F to the KEY (:before or :after) hooks of the current suite, or the
   global ones outside of a suite."
-  [key f]
   (if-let [i (. (deref state) :suite)]
     (swap! suites update-in [i key] conj f)
     (swap! state update key conj f)))
 
-(defn before
-  [before-f]
+(fn before [before-f]
   (add-hook :before before-f))
 
-(defn after
-  [after-f]
+(fn after [after-f]
   (add-hook :after after-f))
 
-(defn collect-tests
-  []
+(fn collect-tests []
   ;; Re-reads suites each step, as suites may describe more suites.
   (loop [i 1]
     (when-let [suite-map (. (deref suites) i)]
@@ -60,31 +54,26 @@
       (recur (+ i 1))))
   (deref suites))
 
-(defn run-live
+(fn run-live [get f]
   "Calls F on each item of the list (GET) gives and its index, reading the
   list again at every step, so items registered while running are run too."
-  [get f]
   (loop [i 1]
     (when-let [x (. (or (get) []) i)]
       (f x i)
       (recur (+ i 1)))))
 
-(defn color
-  [text color]
+(fn color [text color]
   (assert (. colors color) (.. "Color " color " could not be found"))
   (.. "\27[" (. colors color) "m" text "\27[0m"))
 
 
-(defn green
-  [text]
+(fn green [text]
   (color text :green))
 
-(defn red
-  [text]
+(fn red [text]
   (color text :red))
 
-(defn try-test
-  [f]
+(fn try-test [f]
   (let [(ok err) (xpcall f (fn [err]
                              (swap! state update :failed inc)
                              (print (.. "    " (red "[ FAIL ]") "\n"))
@@ -93,13 +82,11 @@
       (print  (.. "    " (green "[ OK ]") "\n"))
       (swap! state update :passed inc))))
 
-(defn init
-  []
+(fn init []
   (reset! suites [])
   (reset! state initial-state))
 
-(defn run-all-tests
-  []
+(fn run-all-tests []
   (print "")
   (let [start (os.clock)]
     (run-live #(. (deref state) :before) #($1))

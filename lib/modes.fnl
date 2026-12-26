@@ -22,59 +22,51 @@ execute-command.
 its keymap through lib.modal, which handles display, Back and Escape.
 "
 (require-macros :lib.clojure)
-(ns lib.modes
-  (:require [lib.core :refer [atom deref swap! reset! concat conj conj! includes?
-                              filter remove find-first map merge reduce some
-                              every? first rest seq get assoc vals sort-by]]
-            [lib.string :as str]
-            [lib.modal :as modal]
-            [lib.which-key :as which-key]))
+(local {: atom : deref : swap! : reset! : concat : conj : conj! : includes?
+        : filter : remove : find-first : map : merge : reduce : some : every?
+        : first : rest : seq : get : assoc : vals : sort-by} (require :lib.core))
+(local str (require :lib.string))
+(local modal (require :lib.modal))
+(local which-key (require :lib.which-key))
 
-(def log (hs.logger.new "modes.fnl" "info"))
+(local log (hs.logger.new "modes.fnl" "info"))
 
-(def leader-path "Cmd-Shift-,")
+(local leader-path "Cmd-Shift-,")
 
-(def modes (atom []))
-(def commands (atom {}))
+(local modes (atom []))
+(local commands (atom {}))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Registry
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn notify
+(fn notify [message]
   "Show MESSAGE after any pending modal cleanup has closed existing alerts."
-  [message]
   (hs.timer.doAfter 0 #(alert message)))
 
-(defn mode-by-id
-  [id]
+(fn mode-by-id [id]
   (find-first #(= $1.id id) (deref modes)))
 
-(defn mode-for-app
-  [app]
+(fn mode-for-app [app]
   (let [bundle-id (: app :bundleID)]
     (find-first #(includes? $1.bundle-ids bundle-id) (deref modes))))
 
-(defn running-app
-  [mode]
+(fn running-app [mode]
   (some #(first (hs.application.applicationsForBundleID $1))
         mode.bundle-ids))
 
-(defn check-keymap
-  [mode nodes]
+(fn check-keymap [mode nodes]
   (doseq [node nodes]
-    (cond
-      node.items
-      (check-keymap mode node.items)
+    (if node.items
+        (check-keymap mode node.items)
 
-      (not (get (deref commands) node.command))
-      (log.wf "%s: key %s references unknown command %s"
-              mode.id node.key (tostring node.command)))))
+        (not (get (deref commands) node.command))
+        (log.wf "%s: key %s references unknown command %s"
+                mode.id node.key (tostring node.command)))))
 
-(defn register-mode
+(fn register-mode [mode]
   "Add MODE and its commands to the registry, replacing a mode with its id."
-  [mode]
   (swap! modes #(conj (remove (fn [registered] (= registered.id mode.id)) $1)
                       mode))
   (doseq [[id command] (or mode.commands {})]
@@ -85,35 +77,31 @@ its keymap through lib.modal, which handles display, Back and Escape.
     (swap! commands assoc id (merge command {: id :mode mode.id})))
   (check-keymap mode (or mode.keymap [])))
 
-(defn execute-command
+(fn execute-command [id app]
   "
   Run the command registered as ID against APP, defaulting to the running
   application of the command's mode. Reports failures instead of raising.
   "
-  [id app]
   (let [command (get (deref commands) id)
         app (or app (and command (running-app (mode-by-id command.mode))))]
-    (cond
-      (not command)
-      (notify (.. "Unknown command: " (tostring id)))
+    (if (not command)
+        (notify (.. "Unknown command: " (tostring id)))
 
-      (not app)
-      (notify (.. id ": application is not running"))
+        (not app)
+        (notify (.. id ": application is not running"))
 
-      :else
-      (let [(ok err) (pcall command.fn app)]
-        (when-not ok
-          (log.ef "%s failed: %s" id err)
-          (notify (.. id " failed")))))))
+        (let [(ok err) (pcall command.fn app)]
+          (when (not ok)
+            (log.ef "%s failed: %s" id err)
+            (notify (.. id " failed")))))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Command helpers
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn expand-path
+(fn expand-path [path]
   "All concrete menu paths of PATH, whose elements may list alternative titles."
-  [path]
   (reduce (fn [paths part]
             (let [alternatives (if (= (type part) :table) part [part])]
               (forv [prefix paths
@@ -122,11 +110,10 @@ its keymap through lib.modal, which handles display, Back and Escape.
           [[]]
           path))
 
-(defn menu-path->string
-  [path]
+(fn menu-path->string [path]
   (str.join " → " (map #(if (= (type $1) :table) (str.join "/" $1) $1) path)))
 
-(defn menu-item
+(fn menu-item [path]
   "
   Returns a command fn that selects the menu item at PATH, e.g.
   [\"View\" \"Customize Toolbar…\"]. An element may be a list of alternative
@@ -134,29 +121,25 @@ its keymap through lib.modal, which handles display, Back and Escape.
   [\"View\" [\"Show Sidebar\" \"Hide Sidebar\"]]; whichever exists is selected,
   so such a command toggles. Checkbox items toggle as well.
   "
-  [path]
   (fn [app]
     (let [found (->> (expand-path path)
                      (map (fn [p] {:path p :item (: app :findMenuItem p)}))
                      (filter #$1.item))
           enabled (find-first #$1.item.enabled found)]
-      (cond
-        enabled
-        (: app :selectMenuItem enabled.path)
+      (if enabled
+          (: app :selectMenuItem enabled.path)
 
-        (= (length found) 0)
-        (notify (.. "Menu item not found: " (menu-path->string path)))
+          (= (length found) 0)
+          (notify (.. "Menu item not found: " (menu-path->string path)))
 
-        :else
-        (notify (.. "Unavailable now: " (menu-path->string path)))))))
+          (notify (.. "Unavailable now: " (menu-path->string path)))))))
 
-(defn menu-item-matching
+(fn menu-item-matching [parent pattern]
   "
   Like menu-item for an item under the menu PARENT whose title embeds the
   selection, e.g. Copy “notes.txt” as Pathname. Selects the first enabled item
   whose title matches the Lua PATTERN, e.g. \"^Copy “.*” as Pathname$\".
   "
-  [parent pattern]
   (fn [app]
     (let [items (reduce (fn [items title]
                           (?. (find-first #(= $1.AXTitle title) (or items []))
@@ -167,30 +150,26 @@ its keymap through lib.modal, which handles display, Back and Escape.
                           (or items []))
           enabled (find-first #$1.AXEnabled matches)
           where (.. (menu-path->string parent) " → " pattern)]
-      (cond
-        enabled
-        (: app :selectMenuItem (conj parent enabled.AXTitle))
+      (if enabled
+          (: app :selectMenuItem (conj parent enabled.AXTitle))
 
-        (= (length matches) 0)
-        (notify (.. "Menu item not found: " where))
+          (= (length matches) 0)
+          (notify (.. "Menu item not found: " where))
 
-        :else
-        (notify (.. "Unavailable now: " where))))))
+          (notify (.. "Unavailable now: " where))))))
 
-(defn find-element
+(fn find-element [root pred]
   "Depth-first search of an AX element tree. Returns the first match or nil."
-  [root pred]
   (if (pred root)
       root
       (some #(find-element $1 pred)
             (or (: root :attributeValue :AXChildren) []))))
 
-(defn press-button
+(fn press-button [description]
   "
   Returns a command fn that sends AXPress to the button whose AXDescription is
   DESCRIPTION in the app's focused window.
   "
-  [description]
   (fn [app]
     (let [window (: app :focusedWindow)
           button (and window
@@ -215,36 +194,31 @@ map, an unbound key cancels the sequence instead: plain keys are swallowed and
 Cmd chords pass through so shortcuts like Cmd-, keep working.
 "
 
-(def modifiers [:cmd :alt :shift :ctrl])
-(def cancel-keys [{:key :escape :action :cancel}
-                    {:mods [:ctrl] :key "[" :action :cancel}
-                    {:mods [:ctrl] :key :g :action :back}])
+(local modifiers [:cmd :alt :shift :ctrl])
+(local cancel-keys [{:key :escape :action :cancel}
+                      {:mods [:ctrl] :key "[" :action :cancel}
+                      {:mods [:ctrl] :key :g :action :back}])
 
-(defn event->chord
-  [event]
+(fn event->chord [event]
   (let [flags (: event :getFlags)]
     {:key (. hs.keycodes.map (: event :getKeyCode))
      :mods (filter #(. flags $1) modifiers)}))
 
-(defn same-mods?
-  [a b]
+(fn same-mods? [a b]
   (and (= (length a) (length b))
        (every? #(includes? b $1) a)))
 
-(defn bound?
-  [items chord]
+(fn bound? [items chord]
   (find-first #(and (or $1.action $1.items)
               (= (string.lower (tostring $1.key)) chord.key)
               (same-mods? (or $1.mods []) chord.mods))
         (concat items cancel-keys)))
 
-(defn format-chord
-  [{: key : mods}]
+(fn format-chord [{: key : mods}]
   (which-key.emacs-key mods key))
 
-(defn guard-undefined-keys
+(fn guard-undefined-keys [path items]
   "Returns :enter and :exit lifecycle hooks guarding a menu's key sequence."
-  [path items]
   (let [tap (atom nil)]
     {:enter (fn []
               (reset! tap
@@ -273,25 +247,22 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 ;; Keymap -> modal menu
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn pad
-  [str width]
+(fn pad [str width]
   (.. str (string.rep " " (- width (length str)))))
 
-(defn node->item
+(fn node->item [node width]
   "Title shown in the leader alert, derived from the trie and the registry."
-  [node width]
   (if node.items
       (.. "+" node.title)
       (let [command (get (deref commands) node.command)]
         (.. (pad node.title width) "  "
             (if command command.title "(undefined command)")))))
 
-(defn keymap->menu
+(fn keymap->menu [mode app node path trail]
   "
   Convert keymap NODE into a lib.modal menu. Leaves run their command against
   APP, the application resolved when the local leader was entered.
   "
-  [mode app node path trail]
   (let [width (reduce #(math.max $1 (length $2.title)) 0 node.items)
         items (map (fn [child]
                      (if child.items
@@ -315,19 +286,18 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
      :enter guard.enter
      :exit guard.exit}))
 
-(defn local-leader
+(fn local-leader [?quiet]
   "
   Menu resolver for the local leader, `Cmd-Shift-,`. Returns the frontmost application's mode
   keymap as a modal menu, or nil (after notifying, unless ?QUIET) when it has
   no mode.
   "
-  [?quiet]
   (let [app (hs.application.frontmostApplication)
         mode (and app (mode-for-app app))]
     (if mode
         (keymap->menu mode app {:title mode.id :items mode.keymap}
                       leader-path [mode.id])
-        (when-not ?quiet
+        (when (not ?quiet)
           (notify (if app
                       (.. "No mode for " (: app :name)
                           " (" (tostring (: app :bundleID)) ")")
@@ -339,24 +309,22 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 ;; Introspection
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn walk-keymap
+(fn walk-keymap [nodes keys f]
   "Call (f keys node) for every node of a keymap trie, depth-first."
-  [nodes keys f]
   (doseq [node nodes]
     (let [keys (conj keys (which-key.emacs-key node.mods node.key))]
       (f keys node)
       (when node.items
         (walk-keymap node.items keys f)))))
 
-(defn describe-mode
+(fn describe-mode [?id]
   "
   Return a description of mode ?ID (default: the frontmost app's mode) listing
   every key sequence, prefix name and command.
   "
-  [?id]
   (let [app (hs.application.frontmostApplication)
         mode (if ?id (mode-by-id ?id) (and app (mode-for-app app)))]
-    (if-not mode
+    (if (not mode)
         "No mode"
         (let [rows []]
           (walk-keymap mode.keymap []
@@ -381,9 +349,8 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
                                      "  " title))
                                rows))))))))
 
-(defn describe-key
+(fn describe-key [mode-id keys]
   "Return the keymap node bound to KEYS, e.g. [:t :s], in mode MODE-ID."
-  [mode-id keys]
   (loop [nodes (?. (mode-by-id mode-id) :keymap)
          node nil
          keys keys]
@@ -392,9 +359,8 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
           (recur (and found found.items) found (rest keys)))
         node)))
 
-(defn list-commands
+(fn list-commands []
   "Return all registered commands sorted by id."
-  []
   (sort-by #(. $1 :id) (vals (deref commands))))
 
 
@@ -402,9 +368,8 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 ;; Initialization
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn init
+(fn init [config]
   "Register the modes listed under :modes in config.fnl."
-  [config]
   (doseq [mode (or config.modes [])]
     (register-mode mode))
   nil)

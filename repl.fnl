@@ -21,33 +21,30 @@ protocol upgrade if the editor had sent one. Config loads this module so.
 ;; The hs modules are required here, as hs.socket and the like would print that
 ;; they're loading when first used, and printing inside an `hs -c` can break
 ;; hs.ipc.
-(ns repl
-  (:require [fennel]
-            [hs.fs :as fs]
-            [hs.socket :as socket]
-            [hs.timer :as timer]
-            [lib.core :refer [merge vals]]
-            [lib.string :as str]))
+(local fennel (require :fennel))
+(local fs (require :hs.fs))
+(local socket (require :hs.socket))
+(local timer (require :hs.timer))
+(local {: merge : vals} (require :lib.core))
+(local str (require :lib.string))
 
-(def connect-timeout 10)
-(def poll-interval 0.05)
-(def prefix "hs-fennel-repl-")
+(local connect-timeout 10)
+(local poll-interval 0.05)
+(local prefix "hs-fennel-repl-")
 
 ;; Open REPLs by their socket's path, so that they aren't collected.
-(def sessions {})
+(local sessions {})
 
-(defn tmp-dir []
+(fn tmp-dir []
   (: (or (os.getenv :TMPDIR) "/tmp/") :gsub "/?$" "/"))
 
-(defn alive?
+(fn alive? [id]
   "Whether the script with process ID is still running."
-  [id]
   (and (id:match "^%d+$") (os.execute (.. "kill -0 " id " 2>/dev/null")) true))
 
-(defn leave-markers
+(fn leave-markers []
   "Mark the open sessions, beside their sockets, for their scripts to wait
   for Hammerspoon to open them again; the protocol upgrade is kept in it."
-  []
   (doseq [session (vals sessions) :when (not session.closed?)]
     (case (io.open (.. session.path ".resume") :w)
       file (do (file:write (or session.upgrade ""))
@@ -58,10 +55,9 @@ protocol upgrade if the editor had sent one. Config loads this module so.
                              (leave-markers)
                              (when previous (previous)))))
 
-(defn session-env
+(fn session-env [write read-line]
   "An environment over _G: reads fall through to it and so do writes, but
   for what the REPL and its protocol keep to themselves."
-  [write read-line]
   (let [own {:___repl___ false :___replLocals___ false :_ false :__ false
              :io (merge io)}]
     ;; All set before the metatable, which would send them on to _G.
@@ -72,8 +68,8 @@ protocol upgrade if the editor had sent one. Config loads this module so.
                  "\n"))
       (values))
     (fn own.io.write [...]
-      (dotimes [i (select :# ...)]
-        (write (tostring (select (+ i 1) ...))))
+      (for [i 1 (select :# ...)]
+        (write (tostring (select i ...))))
       io.stdout)
     (fn own.io.read [?format]
       (let [line (read-line)
@@ -94,17 +90,16 @@ protocol upgrade if the editor had sent one. Config loads this module so.
                                   (tset all k v))
                                 (values next all nil)))})))
 
-(defn on-error [write]
+(fn on-error [write]
   (fn [kind message]
     (write (if (= kind :Runtime)
                (.. (fennel.traceback (tostring message) 4) "\n")
                (: "%s error: %s\n" :format kind (tostring message))))))
 
-(defn close
+(fn close [session]
   "End SESSION's REPL and close its socket; the script, its other end,
   exits too."
-  [session]
-  (when-not session.closed?
+  (when (not session.closed?)
     (set session.closed? true)
     (: session.timer :stop)
     (tset sessions session.path nil)
@@ -121,20 +116,19 @@ protocol upgrade if the editor had sent one. Config loads this module so.
                                         (disconnect)
                                         (timer.doAfter 0.5 disconnect)))))))
 
-(defn resume
+(fn resume [session]
   "Run SESSION's REPL until it waits for input."
-  [session]
   (case session.co
     co (when (= (coroutine.status co) :suspended)
          (let [(ok? err) (coroutine.resume co)]
-           (when-not ok?
+           (when (not ok?)
              (print (.. "repl: " (tostring err))))
            (when (= (coroutine.status co) :dead)
              (close session))))))
 
-(defn start-repl [session]
+(fn start-repl [session]
   (let [server session.server
-        write #(when-not (or session.closed? session.muted?)
+        write #(when (not (or session.closed? session.muted?))
                  (: server :write $))
         read-line (fn []
                     (while (= 0 (length session.lines))
@@ -172,23 +166,21 @@ protocol upgrade if the editor had sent one. Config loads this module so.
     (: server :read "\n")
     (resume session)))
 
-(defn watch
+(fn watch [session]
   "Start the REPL once the script connects, and close it once it goes."
-  [session]
   (let [started (timer.secondsSinceEpoch)]
     (set session.timer
          (timer.doEvery poll-interval
                            #(let [connections (: session.server :connections)]
-                              (cond
-                                session.co
-                                (when (= 0 connections) (close session))
-                                (> connections 0)
-                                (start-repl session)
-                                (> (- (timer.secondsSinceEpoch) started)
-                                   connect-timeout)
-                                (close session)))))))
+                              (if session.co
+                                  (when (= 0 connections) (close session))
+                                  (> connections 0)
+                                  (start-repl session)
+                                  (> (- (timer.secondsSinceEpoch) started)
+                                     connect-timeout)
+                                  (close session)))))))
 
-(defn open [id ?resumed? ?upgrade]
+(fn open [id ?resumed? ?upgrade]
   (let [path (.. (tmp-dir) prefix id)]
     (os.remove path)
     (let [server (socket.server path)
@@ -198,15 +190,13 @@ protocol upgrade if the editor had sent one. Config loads this module so.
       (watch session)
       path)))
 
-(defn listen
+(fn listen [id]
   "Open a socket for a REPL in the session ID, the script's process ID, and
   return its path."
-  [id]
   (open (tostring id)))
 
-(defn resume-sessions
+(fn resume-sessions []
   "Open again the sessions Hammerspoon left marked as it reloaded."
-  []
   (let [dir (tmp-dir)]
     (each [name (fs.dir dir)]
       (case (name:match (.. "^" (str.escape-pattern prefix) "(%d+)%.resume$"))

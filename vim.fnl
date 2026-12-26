@@ -12,22 +12,21 @@ TODO: Create another state machine system to support key chords for bindings
 "
 
 (require-macros :lib.clojure)
-(ns vim
-  (:require [lib.core :refer [atom deref reset! add-watch get-in]]
-            [lib.statemachine :as statemachine]
-            [lib.bind :refer [bind-keys]]))
+(local {: atom : deref : reset! : add-watch : get-in} (require :lib.core))
+(local statemachine (require :lib.statemachine))
+(local {: bind-keys} (require :lib.bind))
 
-(def log (hs.logger.new "vim.fnl" "debug"))
+(local log (hs.logger.new "vim.fnl" "debug"))
 
-(def fsm (atom nil))
+(local fsm (atom nil))
 
 ;; Box shapes for displaying current mode
-(def shape {:x 900
-            :y 900
-            :h 40
-            :w 180})
-(def text (hs.drawing.text shape ""))
-(def box (hs.drawing.rectangle shape))
+(local shape {:x 900
+              :y 900
+              :h 40
+              :w 180})
+(local text (hs.drawing.text shape ""))
+(local box (hs.drawing.rectangle shape))
 
 (: text :setBehaviorByLabels [:canJoinAllSpaces
                               :transient])
@@ -43,23 +42,23 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Action dispatch functions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn disable []
+(fn disable []
   (when-let [machine (deref fsm)]
     (machine.send :disable)))
 
-(defn enable []
+(fn enable []
   (when-let [machine (deref fsm)]
     (machine.send :enable)))
 
-(defn normal []
+(fn normal []
   (when-let [machine (deref fsm)]
     (machine.send :normal)))
 
-(defn visual []
+(fn visual []
   (when-let [machine (deref fsm)]
     (machine.send :visual)))
 
-(defn insert []
+(fn insert []
   (when-let [machine (deref fsm)]
     (machine.send :insert)))
 
@@ -68,17 +67,17 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Helpers, Utils & Config
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def ignore-fx (atom false))
+(local ignore-fx (atom false))
 
-(defn keystroke [target-mods target-key]
+(fn keystroke [target-mods target-key]
   (reset! ignore-fx true)
   (hs.eventtap.keyStroke (or target-mods []) target-key 10000)
   (hs.timer.doAfter 0.1 (fn [] (reset! ignore-fx false))))
 
-(defn key-fn [target-mods target-key]
+(fn key-fn [target-mods target-key]
   (fn [] (keystroke target-mods target-key)))
 
-(def bindings
+(local bindings
        {:normal [{:key :h
                   :action (key-fn [] :left)
                   :repeat true}
@@ -226,13 +225,13 @@ TODO: Create another state machine system to support key chords for bindings
                   :key :4
                   :action (key-fn [:shift :cmd] :right)}]})
 
-(defn create-screen-watcher [f]
+(fn create-screen-watcher [f]
   (let [watcher (hs.screen.watcher.newWithActiveScreen f)]
     (: watcher :start)
     (fn destroy []
       (: watcher :stop))))
 
-(defn state-box [label]
+(fn state-box [label]
   (let [frame (: (hs.screen.mainScreen) :fullFrame)
         x frame.x
         y frame.y
@@ -250,13 +249,12 @@ TODO: Create another state machine system to support key chords for bindings
     (: text :setFrame coords)
     (: box :setFrame coords)
     (: text :setText label)
-    (cond
-      (= label :Normal) (: text :setTextColor {:hex "#999"
-                                               :alpha 0.8})
-      (= label :Insert) (: text :setTextColor {:hex "#0F0"
-                                               :alpha 0.8})
-      (= label :Visual) (: text :setTextColor {:hex "#F0F"
-                                               :alpha 0.8}))
+    (if (= label :Normal) (: text :setTextColor {:hex "#999"
+                                                 :alpha 0.8})
+        (= label :Insert) (: text :setTextColor {:hex "#0F0"
+                                                 :alpha 0.8})
+        (= label :Visual) (: text :setTextColor {:hex "#F0F"
+                                                 :alpha 0.8}))
     (: text :setTextStyle {:alignment :center})
     (: box :show)
     (: text :show))
@@ -267,23 +265,23 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Side Effects
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn enter-normal-mode [state extra]
+(fn enter-normal-mode [state extra]
   (state-box "Normal")
   (bind-keys bindings.normal))
 
-(defn enter-insert-mode [state extra]
+(fn enter-insert-mode [state extra]
   (state-box "Insert")
   (bind-keys bindings.insert))
 
-(defn enter-visual-mode [state extra]
+(fn enter-visual-mode [state extra]
   (state-box "Visual")
   (bind-keys bindings.visual))
 
-(defn disable-vim-mode [state extra]
+(fn disable-vim-mode [state extra]
   (: box :hide)
   (: text :hide))
 
-(def vim-effect
+(local vim-effect
        (statemachine.effect-handler
         {:enter-normal-mode enter-normal-mode
          :enter-insert-mode enter-insert-mode
@@ -295,33 +293,33 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Transitions
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn disabled->normal [state data]
+(fn disabled->normal [state data]
   (when (get-in state [:context :config :vim :enabled])
     {:state {:current-state :normal
              :context state.context}
      :effect :enter-normal-mode}))
 
-(defn normal->insert [state data]
+(fn normal->insert [state data]
   {:state {:current-state :insert
            :context state.context}
    :effect :enter-insert-mode})
 
-(defn normal->visual [state data]
+(fn normal->visual [state data]
   {:state {:current-state :visual
            :context state.context}
    :effect :enter-visual-mode})
 
-(defn ->disabled [state data]
+(fn ->disabled [state data]
   {:state {:current-state :disabled
            :context state.context}
    :effect :disable-vim-mode})
 
-(defn insert->normal [state data]
+(fn insert->normal [state data]
   {:state {:current-state :normal
            :context state.context}
    :effect :enter-normal-mode})
 
-(defn visual->normal [state data]
+(fn visual->normal [state data]
   {:state {:current-state :normal
            :context state.context}
    :effect :enter-normal-mode})
@@ -331,7 +329,7 @@ TODO: Create another state machine system to support key chords for bindings
 ;; States
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def states
+(local states
        {:disabled {:enable  disabled->normal}
         :normal   {:insert  normal->insert
                    :visual  normal->visual
@@ -346,12 +344,12 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Watchers & Logging
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn log-updates [machine]
+(fn log-updates [machine]
   (add-watch machine.state :logger
              (fn [state]
                (log.f "Vim mode: %s" state.current-state))))
 
-(defn watch-screen [machine active-screen-changed]
+(fn watch-screen [machine active-screen-changed]
   (let [state (deref machine.state)]
     (when (not= state.current-state :disabled)
       (state-box state.current-state))))
@@ -372,7 +370,7 @@ TODO: Create another state machine system to support key chords for bindings
 ;; Initialize
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn init
+(fn init [config]
   "
   Initialize vim mode only enables it if {:vim {:enabled true}} is in config.fnl
   Takes config.fnl table
@@ -383,7 +381,6 @@ TODO: Create another state machine system to support key chords for bindings
     screen.
   Returns function to cleanup watcher resources
   "
-  [config]
   (let [template {:state {:current-state :disabled
                           :context {:config config}}
                   :states states}

@@ -5,47 +5,41 @@
 ;; can't be synthesised; the pointer is put back right after.
 
 (require-macros :lib.clojure)
-(ns notifications
-  (:require [lib.core :refer [some find-first first keep sort-by conj! atom deref
-                              reset! swap! inc]]
-            [lib.minibuffer :as minibuffer]
-            [lib.menu-extras :as menu-extras]))
+(local {: some : find-first : first : keep : sort-by : conj! : atom : deref
+        : reset! : swap! : inc} (require :lib.core))
+(local minibuffer (require :lib.minibuffer))
+(local menu-extras (require :lib.menu-extras))
 
-(defn ax [element attribute]
+(fn ax [element attribute]
   (: element :attributeValue attribute))
 
-(defn find
+(fn find [element pred ?depth]
   "Depth-first search below ELEMENT for the first element satisfying PRED."
-  [element pred ?depth]
   (let [depth (or ?depth 0)]
-    (cond
-      (pred element) element
-      (< depth 14) (some (fn [child] (find child pred (+ depth 1)))
-                         (or (ax element :AXChildren) [])))))
+    (if (pred element) element
+        (< depth 14) (some (fn [child] (find child pred (+ depth 1)))
+                           (or (ax element :AXChildren) [])))))
 
-(defn find-all [element pred]
+(fn find-all [element pred]
   (let [found []]
     (find element #(do (when (pred $1) (conj! found $1)) false))
     found))
 
-(defn window
+(fn window []
   "Notification Center's (screen-wide, transparent) window, if it is running."
-  []
   (when-let [app (hs.application.get :com.apple.notificationcenterui)]
     (?. (ax (hs.axuielement.applicationElement app) :AXWindows) 1)))
 
-(defn open? []
+(fn open? []
   (let [w (window)]
     (and w (find w #(= (ax $1 :AXIdentifier) :widget-editor-button)) true)))
 
-(defn clock
+(fn clock []
   "The menu bar clock, which toggles Notification Center."
-  []
   (menu-extras.find :com.apple.menuextra.clock))
 
-(defn wait-for
+(fn wait-for [get on-found on-timeout]
   "Call ON-FOUND with (GET)'s value once it is truthy, polling for up to 2 s."
-  [get on-found on-timeout]
   (let [tries (atom 0)
         timer (atom nil)]
     (reset! timer (hs.timer.doEvery
@@ -55,23 +49,20 @@
                      (let [value (get)]
                        (when (or value (> (deref tries) 40))
                          (: (deref timer) :stop)
-                         (cond
-                           value (on-found value)
-                           on-timeout (on-timeout)))))))))
+                         (if value (on-found value)
+                             on-timeout (on-timeout)))))))))
 
-(defn toggle
+(fn toggle []
   "Show or hide Notification Center (as clicking the menu bar clock)."
-  []
   (if-let [c (clock)]
     (: c :performAction :AXPress)
     (minibuffer.message "Can't find the clock in the menu bar")))
 
-(defn open
+(fn open []
   "Show Notification Center, or hide it when it is shown."
-  []
   (toggle))
 
-(defn press-menu-item [title on-done]
+(fn press-menu-item [title on-done]
   (wait-for #(let [w (window)]
                (and w (find w #(and (= (ax $1 :AXRole) :AXMenuItem)
                                     (or (= (ax $1 :AXTitle) title)
@@ -81,7 +72,7 @@
               (on-done))
             #(minibuffer.message (.. "Can't find \"" title "\""))))
 
-(defn clear-all-now []
+(fn clear-all-now []
   (let [was-open? (open?)
         close #(when (and (not was-open?) (open?)) (toggle))]
     (when (not was-open?) (toggle))
@@ -94,27 +85,24 @@
               #(do (minibuffer.message "Nothing to clear")
                    (close)))))
 
-(defn clear-all
+(fn clear-all []
   "Clear every notification in Notification Center, after confirmation."
-  []
   (minibuffer.y-or-n-p "Clear all notifications?" clear-all-now))
 
-(defn on-screen?
+(fn on-screen? [element]
   "Whether ELEMENT's top left corner is on a screen (not sliding in from
   beyond the edge)."
-  [element]
   (let [frame (ax element :AXFrame)]
     (and frame
          (some #(: (hs.geometry.point frame.x frame.y) :inside
                    (: $1 :fullFrame))
                (hs.screen.allScreens)))))
 
-(defn current
+(fn current []
   "The notification peeking in at the top right: the topmost banner, or the
   topmost alert (alerts stay until dismissed) when no banner is showing.
   Several notifications from one app are grouped into a stack, which counts
   as one notification."
-  []
   (let [w (and (not (open?)) (window))
         ;; Frames read once: a notification can vanish between reads.
         top-of (fn [elements]
@@ -130,17 +118,16 @@
       (or (top-of (of-kind :AXNotificationCenterBanner))
           (top-of (of-kind :AXNotificationCenterAlert))))))
 
-(defn with-current [f]
+(fn with-current [f]
   (if (open?)
       (minibuffer.message "Notification Center is open")
       (if-let [n (current)]
         (f n)
         (minibuffer.message "No notification on screen"))))
 
-(defn clear-current
+(fn clear-current []
   "Remove the notification peeking in at the top right for good (a whole
   stack, which has Clear All instead of Close)."
-  []
   (with-current
     (fn [n]
       (let [named #(= (string.match $1 "^Name:([^\n]*)") $2)
@@ -151,9 +138,8 @@
             (: n :performAction close)
             (minibuffer.message "This notification can't be closed"))))))
 
-(defn drag-away
+(fn drag-away [n]
   "Drag notification N off to the right, then put the pointer back."
-  [n]
   (let [frame (ax n :AXFrame)
         ;; Left of centre, clear of the close button and any action buttons.
         start {:x (+ frame.x (* frame.w 0.3)) :y (+ frame.y (/ frame.h 2))}
@@ -179,9 +165,8 @@
                            (hs.timer.doAfter 0.05
                                              #(hs.mouse.absolutePosition saved)))))))))))
 
-(defn settled
+(fn settled [n on-settled]
   "Call ON-SETTLED once N has finished sliding in."
-  [n on-settled]
   (let [last (atom nil)]
     (wait-for #(let [x (?. (ax n :AXFrame) :x)
                      still? (and x (= x (deref last)))]
@@ -190,10 +175,9 @@
               #(on-settled)
               #(on-settled))))
 
-(defn bury-current
+(fn bury-current []
   "Swipe the notification peeking in at the top right away into
   Notification Center, keeping it there."
-  []
   (with-current (fn [n] (settled n #(drag-away n)))))
 
 {: open

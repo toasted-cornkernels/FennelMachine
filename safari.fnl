@@ -6,26 +6,22 @@ that Safari renames when toggled (Show Sidebar/Hide Sidebar), so those commands
 toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 "
 
-(require-macros :lib.clojure)
-(ns safari
-  (:require [lib.core :refer [reduce assoc! atom deref reset! swap! inc]]
-            [lib.modes :refer [menu-item notify]]))
+(local {: reduce : assoc! : atom : deref : reset! : swap! : inc} (require :lib.core))
+(local {: menu-item : notify} (require :lib.modes))
 
-(def close-tab (menu-item ["File" "Close Tab"]))
-(def close-window (menu-item ["File" "Close Window"]))
+(local close-tab (menu-item ["File" "Close Tab"]))
+(local close-window (menu-item ["File" "Close Window"]))
 
-(defn close-tab-or-window
+(fn close-tab-or-window [app]
   "Close the current tab like Cmd-W; Safari disables Close Tab on the last tab."
-  [app]
   (if (?. (: app :findMenuItem ["File" "Close Tab"]) :enabled)
       (close-tab app)
       (close-window app)))
 
-(def tab-bar-path ["View" "Always Show Tab Bar"])
+(local tab-bar-path ["View" "Always Show Tab Bar"])
 
-(defn wait-for
+(fn wait-for [get on-found on-timeout]
   "Call ON-FOUND with (GET)'s value once it is truthy, polling for up to 2 s."
-  [get on-found on-timeout]
   (let [tries (atom 0)
         timer (atom nil)]
     (reset! timer (hs.timer.doEvery
@@ -37,43 +33,40 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
                          (: (deref timer) :stop)
                          (if value (on-found value) (on-timeout)))))))))
 
-(defn tab-bar-toggled [was-on?]
+(fn tab-bar-toggled [was-on?]
   (notify (.. "Always Show Tab Bar " (if was-on? "off" "on"))))
 
-(defn toggle-tab-bar
+(fn toggle-tab-bar [app]
   "Toggle View › Always Show Tab Bar. Safari disables it while the window has
   more than one tab, as the tab bar shows then anyway; the setting is Safari's,
   not the window's, so toggle it from a new one-tab window, closed right after."
-  [app]
   (let [item (: app :findMenuItem tab-bar-path)
         original (: app :focusedWindow)]
-    (cond
-      (not item) (notify "Menu item not found: View → Always Show Tab Bar")
-      item.enabled (do (: app :selectMenuItem tab-bar-path)
-                       (tab-bar-toggled item.ticked))
-      :else
-      (do
-        (: app :selectMenuItem ["File" "New Window"])
-        (wait-for #(let [w (: app :focusedWindow)]
-                     (and w (or (not original) (not= (: w :id) (: original :id))) w))
-                  (fn [window]
-                    (fn done [toggled-from]
-                      (: window :close)
-                      (when original (: original :focus))
-                      (if (= toggled-from nil)
-                          ;; The Compact and Vertical tab layouts have no tab bar.
-                          (notify "Always Show Tab Bar needs View → Tab Layout → Separate")
-                          (tab-bar-toggled toggled-from)))
-                    ;; Safari enables the item a moment after the window shows.
-                    (wait-for #(let [item (: app :findMenuItem tab-bar-path)]
-                                 (when (?. item :enabled) item))
-                              (fn [item]
-                                (: app :selectMenuItem tab-bar-path)
-                                (done item.ticked))
-                              #(done nil)))
-                  #(notify "Unavailable now: View → Always Show Tab Bar"))))))
+    (if (not item) (notify "Menu item not found: View → Always Show Tab Bar")
+        item.enabled (do (: app :selectMenuItem tab-bar-path)
+                         (tab-bar-toggled item.ticked))
+        (do
+          (: app :selectMenuItem ["File" "New Window"])
+          (wait-for #(let [w (: app :focusedWindow)]
+                       (and w (or (not original) (not= (: w :id) (: original :id))) w))
+                    (fn [window]
+                      (fn done [toggled-from]
+                        (: window :close)
+                        (when original (: original :focus))
+                        (if (= toggled-from nil)
+                            ;; The Compact and Vertical tab layouts have no tab bar.
+                            (notify "Always Show Tab Bar needs View → Tab Layout → Separate")
+                            (tab-bar-toggled toggled-from)))
+                      ;; Safari enables the item a moment after the window shows.
+                      (wait-for #(let [item (: app :findMenuItem tab-bar-path)]
+                                   (when (?. item :enabled) item))
+                                (fn [item]
+                                  (: app :selectMenuItem tab-bar-path)
+                                  (done item.ticked))
+                                #(done nil)))
+                    #(notify "Unavailable now: View → Always Show Tab Bar"))))))
 
-(def menu-commands
+(local menu-commands
        [;; General
         [:safari.focus-address "Focus address/search field" ["File" "Open Location…"]]
         [:safari.find "Find in page" ["Edit" "Find" "Find…"]]
@@ -150,7 +143,7 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
          ["Develop" ["Enter Responsive Design Mode" "Exit Responsive Design Mode"]]]
         [:safari.develop.empty-caches "Empty caches" ["Develop" "Empty Caches"]]])
 
-(def commands
+(local commands
   (reduce (fn [cmds [id title path]]
             (assoc! cmds id {: title :fn (menu-item path)}))
           {:safari.tab.close {:title "Close tab (window if last tab)"

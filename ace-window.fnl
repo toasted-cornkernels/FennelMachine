@@ -4,27 +4,26 @@ close it, or swap places with the focused window. Also select the Nth window
 on screen, numbered left to right like winum.
 "
 (require-macros :lib.clojure)
-(ns ace-window
-  (:require [lib.core :refer [map filter remove find-first includes? some
-                              compare sort-by range count assoc! atom deref
-                              swap! reset! assoc]]
-            [lib.minibuffer :as minibuffer]
-            [lib.which-key :refer [palette font-name]]
-            [lib.ordered-windows :refer [ordered-windows]]))
+(local {: map : filter : remove : find-first : includes? : some : compare
+        : sort-by : range : count : assoc! : atom : deref : swap! : reset!
+        : assoc} (require :lib.core))
+(local minibuffer (require :lib.minibuffer))
+(local {: palette : font-name} (require :lib.which-key))
+(local {: ordered-windows} (require :lib.ordered-windows))
 
-(def label-chars "asdfghjkl")
-(def label-size 64)
+(local label-chars "asdfghjkl")
+(local label-size 64)
 
 ;; The labels being shown: {:items [{:win :label :canvas}] :typed :tap :act}.
-(def state (atom nil))
+(local state (atom nil))
 
-(defn hide []
+(fn hide []
   (when-let [s (deref state)]
     (when s.tap (s.tap:stop))
     (doseq [item s.items] (item.canvas:delete))
     (reset! state nil)))
 
-(defn label-canvas [win label]
+(fn label-canvas [win label]
   (let [frame (win:frame)
         size (hs.drawing.getTextDrawingSize label {:font font-name :size label-size})
         w (+ size.w 48)
@@ -45,37 +44,32 @@ on screen, numbered left to right like winum.
     (canvas:show)
     canvas))
 
-(defn on-key [event]
+(fn on-key [event]
   (let [key (. hs.keycodes.map (event:getKeyCode))
         flags (event:getFlags)
         chars (event:getCharacters)
         s (deref state)]
-    (cond
-      (or (= key :escape) (and flags.ctrl (= key :g)))
-      (do (hide) (minibuffer.message "Quit"))
+    (if (or (= key :escape) (and flags.ctrl (= key :g)))
+        (do (hide) (minibuffer.message "Quit"))
 
-      flags.cmd (do (hide) false)
+        flags.cmd (do (hide) false)
 
-      :else
-      (let [typed (.. s.typed (or chars ""))
-            exact (find-first #(= $.label typed) s.items)
-            prefixed (filter #(= ($.label:sub 1 (length typed)) typed) s.items)]
-        (cond
-          exact (do (hide) (s.act exact.win))
-          (= (count prefixed) 0)
-          (do (hide) (minibuffer.message (.. "No window labelled " typed)))
-          :else
-          (do (swap! state assoc :typed typed)
-              (doseq [item s.items]
-                (item.canvas:alpha (if (includes? prefixed item) 1 0.3)))))))
+        (let [typed (.. s.typed (or chars ""))
+              exact (find-first #(= $.label typed) s.items)
+              prefixed (filter #(= ($.label:sub 1 (length typed)) typed) s.items)]
+          (if exact (do (hide) (s.act exact.win))
+              (= (count prefixed) 0)
+              (do (hide) (minibuffer.message (.. "No window labelled " typed)))
+              (do (swap! state assoc :typed typed)
+                  (doseq [item s.items]
+                    (item.canvas:alpha (if (includes? prefixed item) 1 0.3)))))))
     true))
 
-(defn standard-windows []
+(fn standard-windows []
   (filter (fn [w] (w:isStandard)) (ordered-windows)))
 
-(defn choose
+(fn choose [prompt act ?exclude-focused]
   "Label the visible windows, read a label and call ACT with its window."
-  [prompt act ?exclude-focused]
   (hide)
   (let [focused (hs.window.focusedWindow)
         wins (remove (fn [w]
@@ -95,26 +89,23 @@ on screen, numbered left to right like winum.
             (swap! state assoc :tap tap)
             (tap:start))))))
 
-(defn focus [win]
+(fn focus [win]
   (let [app (win:application)]
     (when (and app (app:isHidden)) (app:unhide))
     (win:focus)))
 
-(defn select-window
+(fn select-window []
   "Focus a window chosen by its label, like ace-window."
-  []
   (choose "Select window:" focus))
 
-(defn delete-window
+(fn delete-window []
   "Close a window chosen by its label, like ace-delete-window."
-  []
   (choose "Delete window:" #(when (not ($:close))
                               (minibuffer.message (.. "Can't close " ($:title))))))
 
-(defn swap-window
+(fn swap-window []
   "Swap the focused window's place with one chosen by its label, like
   ace-swap-window; the focused window keeps focus."
-  []
   (let [focused (hs.window.focusedWindow)]
     (if (not focused)
         (minibuffer.message "No focused window")
@@ -127,15 +118,13 @@ on screen, numbered left to right like winum.
                     (focused:focus)))
                 true))))
 
-(defn compare-each
+(fn compare-each [a b]
   "Compare the vectors A and B element by element."
-  [a b]
   (or (some #(when (not= $1 0) $1) (map compare a b)) 0))
 
-(defn numbered-windows
+(fn numbered-windows []
   "Visible standard windows, numbered by screen (left to right), then by
   their left edge, then their top."
-  []
   (sort-by (fn [w]
              (let [f (w:frame)
                    sf (: (w:screen) :frame)]
@@ -143,12 +132,12 @@ on screen, numbered left to right like winum.
            compare-each
            (standard-windows)))
 
-(defn select-window-n [n]
+(fn select-window-n [n]
   (if-let [win (. (numbered-windows) n)]
     (focus win)
     (minibuffer.message (.. "No window " n))))
 
-(def exports
+(local exports
   {: choose
    : hide
    : select-window

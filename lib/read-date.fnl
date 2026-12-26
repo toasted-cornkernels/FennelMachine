@@ -19,62 +19,55 @@ EST`, `+2d Seoul`, showing how as `=> <2026-12-25 Fri 16:00 EST>`; ESC applies
 it and returns to normal state, RET accepts it.
 "
 (require-macros :lib.clojure)
-(ns lib.read-date
-  (:require [lib.minibuffer :as minibuffer]
-            [lib.tz :as tz]
-            [lib.which-key :refer [palette font-name font-size]]
-            [lib.core :refer [atom deref swap! assoc merge map reduce range some
-                              keys take drop concat conj! index-of inc]]))
+(local minibuffer (require :lib.minibuffer))
+(local tz (require :lib.tz))
+(local {: palette : font-name : font-size} (require :lib.which-key))
+(local {: atom : deref : swap! : assoc : merge : map : reduce : range : some
+        : keys : take : drop : concat : conj! : index-of : inc} (require :lib.core))
 
-(def month-names ["January" "February" "March" "April" "May" "June" "July"
-                    "August" "September" "October" "November" "December"])
-(def day-names ["Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday"
-                  "Saturday"])
-(def short-days ["Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat"])
+(local month-names ["January" "February" "March" "April" "May" "June" "July"
+                      "August" "September" "October" "November" "December"])
+(local day-names ["Sunday" "Monday" "Tuesday" "Wednesday" "Thursday" "Friday"
+                    "Saturday"])
+(local short-days ["Sun" "Mon" "Tue" "Wed" "Thu" "Fri" "Sat"])
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Dates
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn add-months
+(fn add-months [days n]
   "DAYS moved N months, keeping the day of the month where it exists (Jan 31
   + 1 month is Feb 28 or 29), as calendar-forward-month does."
-  [days n]
   (let [(y m d) (tz.civil-from-days days)
         index (+ (* y 12) (- m 1) n)
         y (// index 12)
         m (+ (% index 12) 1)]
     (tz.days-from-civil y m (math.min d (tz.days-in-month y m)))))
 
-(defn name-index
+(fn name-index [word names]
   "The index, from 0, of the first of NAMES that WORD begins."
-  [word names]
   (index-of #(= (: ($1:lower) :sub 1 (length word)) word) names))
 
-(defn month-of
+(fn month-of [word]
   "1-12 for a month name or its abbreviation (3 letters or more), else nil."
-  [word]
   (when (>= (length word) 3)
     (when-let [i (name-index word month-names)]
       (inc i))))
 
-(defn weekday-of
+(fn weekday-of [word]
   "0-6 (Sunday-Saturday) for a weekday name or its abbreviation, else nil."
-  [word]
   (when (>= (length word) 2)
     (name-index word day-names)))
 
-(defn stamp
+(fn stamp [c ?zone?]
   "2026-12-25 Fri 16:00, with the zone's abbreviation if ?ZONE?."
-  [c ?zone?]
   (.. (string.format "%04d-%02d-%02d %s %02d:%02d" c.year c.month c.day
                      (. short-days (+ c.wday 1)) c.hour c.min)
       (if ?zone? (.. " " c.abbr) "")))
 
-(defn long-date
+(fn long-date [days]
   "Friday, November 20, 2026"
-  [days]
   (let [(y m d) (tz.civil-from-days days)]
     (string.format "%s, %s %d, %d" (. day-names (+ (tz.weekday days) 1))
                    (. month-names m) d y)))
@@ -84,11 +77,10 @@ it and returns to normal state, RET accepts it.
 ;; Reading the input
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(def fillers {:at true :on true :in true :the true :of true :from true})
+(local fillers {:at true :on true :in true :the true :of true :from true})
 
-(defn take-zone
+(fn take-zone [s]
   "The zone named by up to three consecutive words of S, and S without them."
-  [s]
   (let [words (icollect [w (s:gmatch "%S+")] w)
         zone-at (fn [n i]
                   (let [phrase (table.concat words " " i (+ i n -1))]
@@ -108,32 +100,28 @@ it and returns to normal state, RET accepts it.
                               " "))
         (values nil (table.concat words " ")))))
 
-(defn take-match
+(fn take-match [s pattern]
   "The captures of the first match of PATTERN in S ([true] without captures)
   and S without the match, or nil."
-  [s pattern]
   (let [found [(s:find pattern)]]
     (when (. found 1)
       [(if (> (length found) 2) [(table.unpack found 3)] [true])
        (.. (s:sub 1 (- (. found 1) 1)) " " (s:sub (+ (. found 2) 1)))])))
 
-(defn without
+(fn without [s pattern]
   "S without the first match of PATTERN, if any."
-  [s pattern]
   (if-let [[_ left] (take-match s pattern)] left s))
 
-(defn take-first
+(fn take-first [s readers]
   "For the first of READERS, [pattern read] pairs, whose pattern matches in S:
   its read function, the captures and S without the match."
-  [s readers]
   (some (fn [[pattern read]]
           (when-let [[captures left] (take-match s pattern)]
             {: read : captures :s left}))
         readers))
 
-(defn matches
+(fn matches [s pattern]
   "The captures of every match of PATTERN in S, each as a vector."
-  [s pattern]
   (let [next-match (s:gmatch pattern)]
     (loop [found []]
       (let [m [(next-match)]]
@@ -141,15 +129,14 @@ it and returns to normal state, RET accepts it.
             (recur (conj! found m))
             found)))))
 
-(defn year-of [y]
+(fn year-of [y]
   (let [y (tonumber y)]
-    (cond (not y) nil
-          (< y 100) (+ 2000 y)
-          :else y)))
+    (if (not y) nil
+        (< y 100) (+ 2000 y)
+        y)))
 
-(defn ymd
+(fn ymd [today y m d]
   "The date Y-M-D; without Y, the next one from TODAY (org's prefer-future)."
-  [today y m d]
   (let [m (tonumber m) d (tonumber d)]
     (when (and m d (<= 1 m 12) (>= d 1))
       (let [(this-year) (tz.civil-from-days today)
@@ -159,25 +146,25 @@ it and returns to normal state, RET accepts it.
             (tz.days-from-civil (+ year 1) m (math.min d (tz.days-in-month (+ year 1) m)))
             date)))))
 
-(defn time-of [h m ampm]
+(fn time-of [h m ampm]
   (let [h (tonumber h) m (tonumber (or m 0))]
     (when (and h (<= 0 h 23) (<= 0 m 59))
-      {:hour (cond (= ampm "p") (+ (% h 12) 12)
-                   (= ampm "a") (% h 12)
-                   :else h)
+      {:hour (if (= ampm "p") (+ (% h 12) 12)
+                 (= ampm "a") (% h 12)
+                 h)
        :min m})))
 
 ;; The stages of `parse` take and return {:s :days :hour :min}, S being the
 ;; input still to be read.
 
-(def time-readers
+(local time-readers
   [["%f[%d](%d%d?):(%d%d)%s*([ap])%.?m?%.?%f[%s]" (fn [[h m ap]] (time-of h m ap))]
    ["%f[%d](%d%d?):(%d%d)%f[%D]" (fn [[h m]] (time-of h m))]
    ["%f[%d](%d%d?)%s*([ap])%.?m?%.?%f[%s]" (fn [[h ap]] (time-of h 0 ap))]
    ["%f[%a]noon%f[%A]" (fn [] (time-of 12 0))]
    ["%f[%a]midnight%f[%A]" (fn [] (time-of 0 0))]])
 
-(def date-readers
+(local date-readers
   [["%f[%d](%d%d%d%d)%-(%d%d?)%-(%d%d?)%f[%D]"
     (fn [today [y m d]] (ymd today (tonumber y) m d))]
    ["%f[%d](%d%d?)/(%d%d?)/(%d%d%d?%d?)%f[%D]"
@@ -187,27 +174,26 @@ it and returns to normal state, RET accepts it.
    ["%f[%d](%d%d?)%.(%d%d?)%.(%d*)"
     (fn [today [d m y]] (ymd today (year-of y) m d))]])
 
-(defn read-time [st]
+(fn read-time [st]
   (if-let [{: s : read : captures} (take-first st.s time-readers)]
     (merge st {: s} (read captures))
     st))
 
-(defn read-now [st now]
+(fn read-now [st now]
   (if-let [[_ s] (take-match st.s "%f[%a]now%f[%A]")]
     (merge st {: s :days now.days}
            (when (not st.hour) (time-of now.hour now.min)))
     st))
 
-(defn read-numeric-date [st today]
+(fn read-numeric-date [st today]
   (if-let [{: s : read : captures} (take-first st.s date-readers)]
     ;; An impossible date clears the day.
     (assoc st :s s :days (read today captures))
     st))
 
-(defn find-named-date
+(fn find-named-date [s year base today]
   "[days pattern] for a date in S written with a month's name, or nil; PATTERN
   matches what was read."
-  [s year base today]
   (let [named (fn [m d]
                 (when-let [mo (month-of m)]
                   (ymd today year mo d)))]
@@ -225,7 +211,7 @@ it and returns to normal state, RET accepts it.
                     [(ymd today year mo d) (.. "%f[%a]" word "%f[%A]")])))
               (matches s "%a+")))))
 
-(defn read-named-date [st base today]
+(fn read-named-date [st base today]
   (if st.days
       st
       (let [[[year] s] (or (take-match st.s "%f[%d](%d%d%d%d)%f[%D]") [[] st.s])
@@ -238,7 +224,7 @@ it and returns to normal state, RET accepts it.
                                   year m (math.min d (tz.days-in-month year m)))))
           st))))
 
-(defn read-day-word [st today]
+(fn read-day-word [st today]
   (reduce (fn [st [word offset]]
             (if-let [[_ s] (take-match st.s (.. "%f[%a]" word "%f[%A]"))]
               (assoc st :s s :days (+ today offset))
@@ -246,9 +232,8 @@ it and returns to normal state, RET accepts it.
           st
           [[:today 0] [:tomorrow 1] [:yesterday -1]]))
 
-(defn read-relative
+(fn read-relative [st base today]
   "Relative dates: +3d +2w -1m +1y +2tue from today, ++3d from the calendar."
-  [st base today]
   (if-let [[[sign n unit] s] (take-match st.s "%f[%S]([%+%-][%+%-]?)(%d*)(%a*)%f[%s]")]
     (let [back? (= (sign:sub 1 1) "-")
           k (or (tonumber n) (if (= unit "") 0 1))
@@ -256,24 +241,24 @@ it and returns to normal state, RET accepts it.
           from (if (= (length sign) 2) base (or st.days today))
           wd (weekday-of unit)]
       (assoc st :s s :days
-             (cond (or (= unit "") (= unit "d")) (+ from n)
-                   (= unit "w") (+ from (* 7 n))
-                   (= unit "m") (add-months from n)
-                   (= unit "y") (add-months from (* 12 n))
-                   ;; As org: +tue is the next Tuesday after today, -tue the last.
-                   wd (let [ahead (% (- wd (tz.weekday from)) 7)
-                            delta (if (= ahead 0) 7 ahead)
-                            delta (if back? (let [d (- delta 7)] (if (= d 0) -7 d)) delta)]
-                        (+ from delta (* (math.max 0 (- k 1)) (if back? -7 7))))
-                   :else from)))
+             (if (or (= unit "") (= unit "d")) (+ from n)
+                 (= unit "w") (+ from (* 7 n))
+                 (= unit "m") (add-months from n)
+                 (= unit "y") (add-months from (* 12 n))
+                 ;; As org: +tue is the next Tuesday after today, -tue the last.
+                 wd (let [ahead (% (- wd (tz.weekday from)) 7)
+                          delta (if (= ahead 0) 7 ahead)
+                          delta (if back? (let [d (- delta 7)] (if (= d 0) -7 d)) delta)]
+                      (+ from delta (* (math.max 0 (- k 1)) (if back? -7 7))))
+                 from)))
     st))
 
-(defn read-dot [st today]
+(fn read-dot [st today]
   (if-let [[_ s] (take-match st.s "%f[%S]%.%f[%s]")]
     (assoc st :s s :days today)
     st))
 
-(defn read-weekday [st today]
+(fn read-weekday [st today]
   (if-let [[word wd] (and (not st.days)
                           (some (fn [[word]]
                                   (when-let [wd (weekday-of word)]
@@ -284,10 +269,9 @@ it and returns to normal state, RET accepts it.
            :s (without st.s (.. "%f[%a]" word "%f[%A]")))
     st))
 
-(defn read-day-of-month
+(fn read-day-of-month [st base today ?picker-today]
   "A bare day of the calendar's month. From an untouched calendar (BASE is
   ?PICKER-TODAY), a day that has passed TODAY is next month's."
-  [st base today ?picker-today]
   (if-let [[[d] s] (and (not st.days) (take-match st.s "%f[%d](%d%d?)%f[%D]"))]
     (let [d (tonumber d)
           (y m) (tz.civil-from-days base)
@@ -302,12 +286,11 @@ it and returns to normal state, RET accepts it.
                  date)))
     st))
 
-(defn parse
+(fn parse [input ctx]
   "Read INPUT like org-read-date. CTX: {:cursor :hour :min :zone :now
   :touched?}, the picker's date (days), time and zone, the current instant and
   whether the picker was changed (without :hour and :min, the current time).
   Returns {:days :hour :min :zone :rest}, REST being what could not be read."
-  [input ctx]
   (let [(typed-zone text) (take-zone (: (input:lower) :gsub "," " "))
         zone (or typed-zone ctx.zone)
         now (tz.components zone ctx.now)
@@ -337,9 +320,8 @@ it and returns to normal state, RET accepts it.
      :time? (not= hour nil)
      :rest (when (not= rest "") rest)}))
 
-(defn resolve
+(fn resolve [read]
   "The instant and wall clock components of a `parse` result."
-  [read]
   (let [wall (+ (* read.days 86400) (* read.hour 3600) (* read.min 60))
         instant (tz.wall->instant read.zone wall)]
     {: instant :zone read.zone :wall (tz.components read.zone instant)}))
@@ -349,27 +331,25 @@ it and returns to normal state, RET accepts it.
 ;; Calendar
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn style [s color ?bg ?underline]
+(fn style [s color ?bg ?underline]
   (hs.styledtext.new s {:font {:name font-name :size font-size}
                         :color {:hex color}
                         :backgroundColor (when ?bg {:hex ?bg})
                         :underlineStyle (when ?underline 1)}))
 
-(defn day-cell
+(fn day-cell [state first n d]
   "The calendar's cell for day D of a month of N days starting on day FIRST."
-  [state first n d]
   (let [days (+ first d -1)
         today? (= days state.today)]
-    (cond (or (< d 1) (> d n)) (style "  " palette.fg)
-          (= days state.cursor) (style (string.format "%2d" d) palette.bg palette.key
-                                       today?)
-          (= days state.read) (style (string.format "%2d" d) palette.fg palette.selection
+    (if (or (< d 1) (> d n)) (style "  " palette.fg)
+        (= days state.cursor) (style (string.format "%2d" d) palette.bg palette.key
                                      today?)
-          :else (style (string.format "%2d" d) palette.fg nil today?))))
+        (= days state.read) (style (string.format "%2d" d) palette.fg palette.selection
+                                   today?)
+        (style (string.format "%2d" d) palette.fg nil today?))))
 
-(defn month-lines
+(fn month-lines [y m state]
   "The 8 lines (title, weekdays, 6 weeks) of month Y-M, each 20 columns."
-  [y m state]
   (let [first (tz.days-from-civil y m 1)
         lead (tz.weekday first)
         n (tz.days-in-month y m)
@@ -388,7 +368,7 @@ it and returns to normal state, RET accepts it.
                  (style "Sa" palette.dim))]
             (map week-line (range 6)))))
 
-(defn hints [state]
+(fn hints [state]
   (if state.insert?
       (.. "type a date, time or zone: 16:00  4pm  fri  12/25  dec 25  +2d  ++1w  "
           "EST  Seoul  ·  ESC calendar  RET accept")
@@ -396,9 +376,8 @@ it and returns to normal state, RET accepts it.
           "M-H M-L 30 min  C-h C-l minute  . today  "
           "i type  RET accept  ESC quit")))
 
-(defn normal-prompt
+(fn normal-prompt [state prompt]
   "The prompt line of normal state: the picked time as a block, the count."
-  [state prompt]
   (let [{: session} (minibuffer.current)
         flash (and session session.flash)]
     (.. (style prompt palette.prefix)
@@ -406,7 +385,7 @@ it and returns to normal state, RET accepts it.
         (style (if state.count (.. "  " state.count "-") "") palette.dim)
         (style (if flash (.. " [" flash "]") "") palette.dim))))
 
-(defn calendar-lines [state prompt prompt-line]
+(fn calendar-lines [state prompt prompt-line]
   (let [chars (minibuffer.max-chars)
         width 66
         pad (string.rep " " (math.max 0 (// (- chars width) 2)))
@@ -437,12 +416,11 @@ it and returns to normal state, RET accepts it.
 ;; Reading a date
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defn read-date
+(fn read-date [opts]
   "Read a date and time in the minibuffer with a calendar, like org-read-date
   with evil keys. OPTS: :prompt (default \"Date+time\"), :zone (default the
   local zone), :on-accept (fn [result]) with {:instant :zone :wall :text},
   :on-cancel."
-  [opts]
   (let [now (os.time)
         prompt (.. (or opts.prompt "Date+time") ": ")
         zone (or opts.zone (tz.local-zone))
@@ -509,30 +487,30 @@ it and returns to normal state, RET accepts it.
                      (let [f (. normal desc)
                            digit (and chars (chars:match "^%d$"))
                            pending (picked :count)]
-                       (cond f (do (f (or pending 1))
-                                   (swap! state assoc :count nil)
-                                   true)
-                             (and digit (or pending (not= digit "0")))
-                             (do (swap! state assoc :count
-                                        (math.min 9999 (+ (* 10 (or pending 0))
-                                                          (tonumber digit))))
+                       (if f (do (f (or pending 1))
+                                 (swap! state assoc :count nil)
                                  true)
-                             (and (= desc "ESC") pending)
-                             (do (swap! state assoc :count nil) true)
-                             ;; Pasting types the date.
-                             (= desc "s-v") (do (insert) false)
-                             ;; RET, ESC, C-g and the other modified keys keep their meaning.
-                             (or (= desc "RET") (= desc "ESC") (desc:match "^[CMs]%-")) false
-                             :else (do (minibuffer.message (.. desc " is undefined, i types"))
-                                       true))))]
+                           (and digit (or pending (not= digit "0")))
+                           (do (swap! state assoc :count
+                                      (math.min 9999 (+ (* 10 (or pending 0))
+                                                        (tonumber digit))))
+                               true)
+                           (and (= desc "ESC") pending)
+                           (do (swap! state assoc :count nil) true)
+                           ;; Pasting types the date.
+                           (= desc "s-v") (do (insert) false)
+                           ;; RET, ESC, C-g and the other modified keys keep their meaning.
+                           (or (= desc "RET") (= desc "ESC") (desc:match "^[CMs]%-")) false
+                           (do (minibuffer.message (.. desc " is undefined, i types"))
+                               true))))]
     (minibuffer.completing-read
      prompt nil
      {:keys (fn [desc chars]
-              (cond (not (picked :insert?)) (normal-key desc chars)
-                    (= desc "ESC") (do (commit)
-                                       (swap! state assoc :insert? false)
-                                       true)
-                    :else false))
+              (if (not (picked :insert?)) (normal-key desc chars)
+                  (= desc "ESC") (do (commit)
+                                     (swap! state assoc :insert? false)
+                                     true)
+                  false))
       :suffix (fn [input]
                 (let [result (current input)]
                   (swap! state assoc :read (when (and (picked :insert?) (not= input ""))
