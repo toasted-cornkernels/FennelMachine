@@ -28,7 +28,7 @@ hs -c 'dofile("<this folder>/tour.lua")'
 ## Chapters
 
 Welcome · files (`f j`, `SPC TAB`) · rename (`f R`) · bookmarks (`f b m`, `f b b`) ·
-app switcher and ibuffer (`b b`, `b B`) · new window and ace-window (`b c`, `w a`) ·
+app switcher and ibuffer (`b a`, `b B`) · new window and ace-window (`b c`, `w a`) ·
 ace swap/delete (`w S`, `w D`) · menu search (`s j`) · keyboard macros
 (`K (`, `K )`, `K e`) · shell command (`!`) · resume (`r l`) · link hints in
 Safari (`j l`) · window numbers and the launcher (`1`, `SPC SPC`) · the end.

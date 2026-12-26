@@ -1,7 +1,8 @@
-"Apps as Emacs buffers, their windows as the buffer's windows: switch to an
-app or any window or tab by name, cycle the windows of the frontmost app, return to
-the last app or window, hide (bury) an app, list the apps ibuffer-style; kill
-the buffer (quit the app), force quit it or relaunch it (revert)"
+"Buffers, windows and apps, as in Emacs: a buffer is a tab, or a window
+without tabs, and a window is a macOS window showing one of its tabs. Switch to
+a buffer, a window or an app by name, cycle the focused window's tabs, return
+to the last app or window, hide (bury) an app, list the apps ibuffer-style,
+and quit, force quit or relaunch an app."
 
 (require-macros :lib.clojure)
 (local minibuffer (require :lib.minibuffer))
@@ -145,31 +146,50 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
         (and ok? closed))
       (win:close)))
 
-(fn switch-to-window []
-  "Read a window or tab in the minibuffer, like switch-to-buffer: the buffer
-  each window shows, most recent first, then the tabs behind them, the current
-  window last. s-w closes the selected tab or window."
-  (let [current (hs.window.focusedWindow)
-        wins (cond-> (remove #(same? $1 current) (windows)) current
-                     (conj current))
+(fn read-entry [prompt entries reopen]
+  "Read one of ENTRIES with PROMPT and show it; s-w closes the selected one and
+  calls REOPEN."
+  (minibuffer.completing-read prompt (map entry-candidate entries)
+                              {:on-accept (fn [c]
+                                            (when c (show-entry c)))
+                               :actions {:s-w (fn [c]
+                                                (when c
+                                                  (if (close-entry c)
+                                                      ;; Give the filter a moment to drop it.
+                                                      (hs.timer.doAfter 0.2
+                                                                        reopen)
+                                                      (minibuffer.message (.. "Can't close "
+                                                                              c.text)))))}}))
+
+(fn windows-current-last []
+  (let [current (hs.window.focusedWindow)]
+    (values (cond-> (remove #(same? $1 current) (windows)) current
+                    (conj current)) current)))
+
+(fn switch-to-buffer []
+  "Read a buffer in the minibuffer, like switch-to-buffer: a tab, or a window
+  without tabs. The buffer each window shows comes first, most recent first,
+  then the tabs behind them, the current window's last. s-w kills the selected
+  buffer: it closes the tab, or the window."
+  (let [(wins current) (windows-current-last)
         entries (buffer-entries (map #{:window $1
                                        :tabs (window-tabs $1)
                                        :current? (same? $1 current)}
                                      wins))]
     (if (empty? entries)
+        (minibuffer.message "No buffers")
+        (read-entry "Switch to buffer: " entries switch-to-buffer))
+    nil))
+
+(fn switch-to-window []
+  "Read a window in the minibuffer and select it, whatever tab it shows: most
+  recent first, the current window last. s-w closes the selected window."
+  (let [wins (windows-current-last)]
+    (if (empty? wins)
         (minibuffer.message "No windows")
-        (minibuffer.completing-read "Switch to window: "
-                                    (map entry-candidate entries)
-                                    {:on-accept (fn [c]
-                                                  (when c (show-entry c)))
-                                     :actions {:s-w (fn [c]
-                                                      (when c
-                                                        (if (close-entry c)
-                                                            ;; Give the filter a moment to drop it.
-                                                            (hs.timer.doAfter 0.2
-                                                                              switch-to-window)
-                                                            (minibuffer.message (.. "Can't close "
-                                                                                    c.text)))))}}))))
+        (read-entry "Switch to window: " (map #{:window $1} wins)
+                    switch-to-window))
+    nil))
 
 (fn app-windows [app]
   "The standard, unminimized windows of APP in a stable order."
@@ -193,6 +213,22 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
 
 (fn next-window [] (cycle 1))
 (fn previous-window [] (cycle -1))
+
+(fn cycle-buffer [step]
+  "Show the next (STEP 1) or previous (STEP -1) tab of the focused window, like
+  next-buffer / previous-buffer; a window without tabs cycles the app's
+  windows instead."
+  (let [tabs (-?> (hs.window.focusedWindow) window-tabs)
+        n (count (or tabs []))]
+    (if (< n 2)
+        (cycle step)
+        (let [index (or (index-of #$1.selected? tabs) 0)
+              tab (nth tabs (% (+ index step) n))]
+          (tab.element:performAction :AXPress)))
+    nil))
+
+(fn next-buffer [] (cycle-buffer 1))
+(fn previous-buffer [] (cycle-buffer -1))
 
 (fn last-window []
   "Switch to the previously focused window, like evil-switch-to-windows-last-buffer."
@@ -385,7 +421,10 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
  : window-tabs
  : windows
  : candidate
+ : switch-to-buffer
  : switch-to-window
+ : next-buffer
+ : previous-buffer
  : next-window
  : previous-window
  : last-window

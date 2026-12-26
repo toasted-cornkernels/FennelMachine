@@ -128,6 +128,9 @@
                         {:key :a
                          :title "Ace Window"
                          :action "ace-window:select-window"}
+                        {:key :o
+                         :title "Switch Window"
+                         :action "buffers:switch-to-window"}
                         {:key :f
                          :title "Full Screen"
                          :action "windows:toggle-fullscreen"}
@@ -320,14 +323,15 @@
          :title "Toggle Recording"
          :action "clipboard:toggle-pause"}])
 
-;; Apps are buffers and their windows the buffer's windows: killing the
-;; buffer quits the app, reverting it relaunches the app.
+;; Buffers are tabs, or windows without tabs (buffers.fnl); the app commands
+;; live here too: quitting is killing every buffer of the app, relaunching is
+;; reverting them.
 (local buffer-bindings [{:key :b
+                         :title "Switch Buffer"
+                         :action "buffers:switch-to-buffer"}
+                        {:key :a
                          :title "Switch App"
                          :action "buffers:switch-to-app"}
-                        {:key :w
-                         :title "Switch Window"
-                         :action "buffers:switch-to-window"}
                         {:mods [:shift]
                          :key :b
                          :title "List Apps"
@@ -346,12 +350,12 @@
                          :title "New Window"
                          :action "buffers:new-window"}
                         {:key :n
-                         :title "Next App Window"
-                         :action "buffers:next-window"
+                         :title "Next Buffer"
+                         :action "buffers:next-buffer"
                          :repeatable true}
                         {:key :p
-                         :title "Previous App Window"
-                         :action "buffers:previous-window"
+                         :title "Previous Buffer"
+                         :action "buffers:previous-buffer"
                          :repeatable true}
                         {:key :tab
                          :title "Last Window"

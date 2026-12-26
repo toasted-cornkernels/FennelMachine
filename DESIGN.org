@@ -89,6 +89,13 @@ keeps the switcher quick (about 15 ms for every window). The pure
 =buffer-entries= orders them: each window's shown tab where the window was,
 then the tabs behind them, the current window's last.
 
+Switching buffers and switching windows are kept apart as in Emacs:
+=switch-to-buffer= (=b b=) changes what a window shows and lists tabs,
+=switch-to-window= (=w o=) and ace-window (=w a=) change which window is
+selected and list only windows. =next-buffer= (=b n=) cycles the focused
+window's tabs, the app's windows standing in for tabs when it has none. Apps
+are major modes rather than buffers, so =switch-to-app= is =b a=.
+
 Modes derive like Emacs' do: =browser-mode= is the =prog-mode= of browsers,
 belonging to no app, and =safari-mode= and =firefox-mode= name it as their
 =:parent=. =lib.modes= builds a mode's keymap by layering its ancestors' keymaps
