@@ -8,9 +8,13 @@
 
 (defmulti area (fn [shape] shape.kind))
 (defmethod area
-  :square [{: side}] (* side side))
+  :square
+  [{: side}]
+  (* side side))
+
 (defmethod area
-  :default [_]
+  :default
+  [_]
   0)
 
 (describe :Core

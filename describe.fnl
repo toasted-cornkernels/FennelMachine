@@ -545,7 +545,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                        (let [desc (or e.title e.name)
                              extra (if (and e.title e.name
                                             (not= e.title e.name))
-                                       e.name nil)]
+                                       e.name
+                                       nil)]
                          [[(.. "  " (pad e.keys key-width) "  ") :key]
                           [desc :fg]
                           [(if extra (.. "  " extra) "") :dim]]))
@@ -1256,7 +1257,8 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
               lines (concat [[[name :heading]
                               [(.. "  " (or info.CFBundleShortVersionString "")
                                    (if info.CFBundleVersion
-                                       (.. " (" info.CFBundleVersion ")") ""))
+                                       (.. " (" info.CFBundleVersion ")")
+                                       ""))
                                :dim]]
                              ""
                              (field "Bundle ID" (tostring bundle-id))

@@ -79,7 +79,8 @@
                     (fn [code stdout]
                       (swap! pending dissoc task)
                       (callback (mpv-instances (if (= code 0)
-                                                   (parse-processes stdout) {}))))
+                                                   (parse-processes stdout)
+                                                   {}))))
                     ;; Filtered in the shell: hs.task stalls on ps's full output.
                     [:-c
                      "/bin/ps -axo pid=,ppid=,etime=,args= | /usr/bin/grep -i -e mpv -e emacs"]))
@@ -223,7 +224,8 @@
                               (minibuffer.message "mpv isn't responding")
                               (not= seeked.error :success)
                               (minibuffer.message "Nothing to seek in")
-                              (now-playing.visible?) (show-hud instance)
+                              (now-playing.visible?)
+                              (show-hud instance)
                               ;; mpv seeks asynchronously; time-pos is stale right after.
                               (hs.timer.doAfter 0.15 report)))))))
 

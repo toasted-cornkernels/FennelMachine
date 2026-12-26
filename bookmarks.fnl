@@ -8,6 +8,7 @@ app forward and focuses a window with that title. Kept in hs.settings.
 (require-macros :lib.clojure)
 (local {: map : remove : concat : empty? : find-first : assoc}
        (require :lib.core))
+
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 (local files (require :files))

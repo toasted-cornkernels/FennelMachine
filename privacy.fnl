@@ -9,6 +9,7 @@ they are things you keep on purpose, and their own commands delete them.
 
 (local {: assoc : map : keep : reduce : concat : count : empty?}
        (require :lib.core))
+
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 

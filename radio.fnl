@@ -4,6 +4,7 @@ play it in a background mpv, which the Media keys also control"
 (require-macros :lib.clojure)
 (local {: some : map : not-empty : empty? : atom : deref : reset!}
        (require :lib.core))
+
 (local minibuffer (require :lib.minibuffer))
 (local emacs (require :emacs))
 (local mpv (require :mpv))

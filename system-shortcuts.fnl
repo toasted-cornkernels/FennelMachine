@@ -280,8 +280,10 @@ function set(id, v) {
                               (let [value (. current (+ i 1))
                                     binding (describe-binding value)
                                     shortcut (if (and binding value.enabled)
-                                                 binding binding
-                                                 (.. binding " (off)") "")]
+                                                 binding
+                                                 binding
+                                                 (.. binding " (off)")
+                                                 "")]
                                 {:text c.name
                                  :annotation (.. c.category
                                                  (if (= shortcut "") "" "  ")

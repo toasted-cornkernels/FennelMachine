@@ -417,7 +417,8 @@ segmented ones with a hanging indent under their second segment.
              : w
              : h
              :top (if opts.at-end
-                      (math.max 1 (+ (- (length rows) page-size) 1)) 1)
+                      (math.max 1 (+ (- (length rows) page-size) 1))
+                      1)
              :title (or opts.title :Help)
              :source opts.source
              :tap (hs.eventtap.new [hs.eventtap.event.types.keyDown] on-key)})

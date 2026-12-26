@@ -425,7 +425,7 @@ The items you pick most often move to the top.
             (ok value) (when f (pcall f))]
         (when (and ok (= (type value) :number) (= value value))
           (if (and (= (math.type value) :float) (= value (math.floor value))
-                   (< (math.abs value) 1e15))
+                   (< (math.abs value) 1e+15))
               (string.format "%d" value)
               (= (math.type value) :integer)
               (tostring value)
@@ -633,7 +633,8 @@ do script " (hs.inspect script)
 
 (fn large-type-of [candidate input]
   (large-type.show (if (and candidate (not= candidate.kind :none))
-                       (value-of candidate) input)))
+                       (value-of candidate)
+                       input)))
 
 (fn action-item [text key f]
   {: text :annotation key :run f})

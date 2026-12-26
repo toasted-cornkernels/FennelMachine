@@ -30,6 +30,7 @@ build a table in place where copying would cost too much.
 
 (fn int? [x]
   (and (number? x) (= x (math.floor x))))
+
 (fn zero? [x] (= x 0))
 (fn pos? [x] (> x 0))
 (fn neg? [x] (< x 0))
@@ -153,6 +154,7 @@ build a table in place where copying would cost too much.
 (fn second [coll] (. (items coll) 2))
 (fn last [coll]
   (let [xs (items coll)] (. xs (length xs))))
+
 (fn ffirst [coll] (first (first coll)))
 
 (fn nth [coll i ?not-found]

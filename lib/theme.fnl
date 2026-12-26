@@ -20,6 +20,7 @@ Besides the themes, two choices follow something else:
 (require-macros :lib.clojure)
 (local {: atom : deref : reset! : map : keys : merge : sort}
        (require :lib.core))
+
 (local str (require :lib.string))
 
 (local setting :theme)
@@ -55,8 +56,8 @@ Besides the themes, two choices follow something else:
 ;; RGB's transfer curve is a plain 1.8 gamma. Matches macOS' own conversion
 ;; (NSColorSpace) to within a hundredth of a step.
 (local srgb->generic-matrix
-       [[0.974850 0.027295 -0.002145]
-        [-0.020000 1.054209 -0.034209]
+       [[0.97485 0.027295 -0.002145]
+        [-0.02 1.054209 -0.034209]
         [0.001691 0.001564 0.996745]])
 
 (fn srgb->generic [hex]

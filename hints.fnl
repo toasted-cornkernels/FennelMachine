@@ -667,8 +667,8 @@ M-RET hovers.
         dock (hs.application.get :com.apple.dock)]
     (values (c.concat (if menubar [(root menubar)] []) (c.keep #$.root items)
                       (if dock
-                          [(root (hs.axuielement.applicationElement dock))] []))
-            (c.keep #$.hidden items))))
+                          [(root (hs.axuielement.applicationElement dock))]
+                          [])) (c.keep #$.hidden items))))
 
 (fn dedupe [candidates]
   "Drop candidates that would put a second label on the same spot, such as a
@@ -1147,6 +1147,7 @@ M-RET hovers.
                      :v :caret
                      :g :drag
                      :y :copy})
+
 (local action-names {:right "right click"
                      :double "double click"
                      :hold "press and hold"
@@ -1627,7 +1628,8 @@ M-RET hovers.
   (case action
     :copy :text
     :caret :text
-    :drag :drag _ :click))
+    :drag :drag
+    _ :click))
 
 (fn candidates-for [action]
   "What ACTION labels: text to copy, things to drag, or what can be clicked."
@@ -1878,7 +1880,8 @@ them up from noise.)"
              voice (require :voice)
              lang (voice-language)
              result (voice.hear {:hint (vh.hint (if (= lang :auto)
-                                                    (voice.language) lang))
+                                                    (voice.language)
+                                                    lang))
                                  :language lang
                                  :prompt (vh.prompt lang)}
                                 #(heard shown ear $1 $2 $3))]
@@ -1969,7 +1972,8 @@ them up from noise.)"
                                 :annotation (annotation (shortcut item)
                                                         "menu item" app-name)
                                 :kind :menu
-                                :element item}] []))
+                                :element item}]
+                              []))
                         []))) (or (attr menu :AXChildren) [])))
 
     (let [bar (attr (hs.axuielement.applicationElement app) :AXMenuBar)]
@@ -2116,10 +2120,12 @@ them up from noise.)"
           (hide-hints) false)
         (and (= key "/") flags.shift (not (or flags.cmd flags.ctrl flags.alt)))
         (do
-          (toggle-hud) (render) true)
+          (toggle-hud)
+          (render) true)
         (= key "/")
         (do
-          (hide-hints) (search) true)
+          (hide-hints)
+          (search) true)
         (and plain? (= key :x))
         (do
           (clear-selections state.hints) true)
@@ -2536,7 +2542,8 @@ them up from noise.)"
           (show-hints) true)
         (and (= key "/") flags.shift (not (or flags.ctrl flags.alt)))
         (do
-          (toggle-hud) (render-scroll) true)
+          (toggle-hud)
+          (render-scroll) true)
         (and key (= (length key) 1) (not flags.shift)
              (scroll-label-chars:find key 1 true))
         (do
@@ -3175,7 +3182,8 @@ them up from noise.)"
       (let [frame (attr e :AXFrame)]
         (if (and frame (< frame.h (/ view.h 3)))
             (do
-              (set box frame) (set e (attr e :AXParent)))
+              (set box frame)
+              (set e (attr e :AXParent)))
             (set e nil))))
     (or (and box (< (- (+ view.y view.h) (+ box.y box.h)) (/ view.h 10))
              (> box.y (+ view.y (/ view.h 2))) box.y) false))
@@ -3324,7 +3332,8 @@ them up from noise.)"
                                               :AXStringForTextMarkerRange range)))]
                      ;; Lines end with one line break, however far apart blocks are.
                      (if (and text (= state.visual :line))
-                         (pick-values 1 (text:gsub "\n+$" "\n")) text)))
+                         (pick-values 1 (text:gsub "\n+$" "\n"))
+                         text)))
         (c.assoc! state :index start)
         (when state.tape?
           (c.assoc! state :cursor (caret-marker start)))
@@ -3411,7 +3420,8 @@ them up from noise.)"
                     next-bounds (and next (caret-stop state.web next))]
                 (if next-bounds
                     (do
-                      (set i next) (set at next-bounds))
+                      (set i next)
+                      (set at next-bounds))
                     (set at nil))))
             (when (not= i state.index)
               (move-caret i goal true))
@@ -3494,30 +3504,39 @@ them up from noise.)"
           (c.assoc! state :lost false))
         (if (and flags.ctrl (= key :g))
             (do
-              (hide-hints) true) motion
+              (hide-hints) true)
+            motion
             (do
               (move-caret (motion state.web state.index)) true)
             ;; Any other key after a prefix only cancels it, as in Vim.
-            pending (do
-                     (render-caret) true)
+            pending
+            (do
+              (render-caret) true)
             (and typed (. caret-prefixes typed))
             (do
-              (c.assoc! state :pending typed) (render-caret)
-              true) (= key :escape)
+              (c.assoc! state :pending typed)
+              (render-caret)
+              true)
+            (= key :escape)
             (do
               (if state.visual (set-visual nil) (hide-hints))
-              true) (= typed :q)
+              true)
+            (= typed :q)
             (do
-              (hide-hints) true) (= typed :v)
+              (hide-hints) true)
+            (= typed :v)
             (do
-              (set-visual :char) true) (= typed :V)
+              (set-visual :char) true)
+            (= typed :V)
             (do
               (set-visual :line) true)
             (and (= typed :y) state.visual)
             (do
-              (yank-selection) true) (and (= typed :o) state.visual)
+              (yank-selection) true)
+            (and (= typed :o) state.visual)
             (do
-              (swap-caret-ends) true) (and flags.ctrl (= key :e))
+              (swap-caret-ends) true)
+            (and flags.ctrl (= key :e))
             (do
               (scroll-caret 1 :line) true)
             (and flags.ctrl (= key :y))
@@ -3534,21 +3553,28 @@ them up from noise.)"
               (scroll-caret 1 :page) true)
             (and flags.ctrl (= key :b))
             (do
-              (scroll-caret -1 :page) true) (= typed :j)
+              (scroll-caret -1 :page) true)
+            (= typed :j)
             (do
-              (caret-vertical 1) true) (= typed :k)
+              (caret-vertical 1) true)
+            (= typed :k)
             (do
-              (caret-vertical -1) true) (= typed :0)
+              (caret-vertical -1) true)
+            (= typed :0)
             (do
-              (caret-line-end false) true) (= typed "$")
+              (caret-line-end false) true)
+            (= typed "$")
             (do
-              (caret-line-end true) true) (= typed "?")
+              (caret-line-end true) true)
+            (= typed "?")
             (do
-              (toggle-hud) (render-caret) true)
+              (toggle-hud)
+              (render-caret) true)
             ;; Chromium's selection is only drawn, so Cmd-c can't copy it.
             (and flags.cmd (= key :c) state.visual state.tape?)
             (do
-              (yank-selection) (hide-hints) true)
+              (yank-selection)
+              (hide-hints) true)
             (do
               (hide-hints) false)))))
 

@@ -71,7 +71,8 @@ on screen, numbered left to right like winum.
         s (deref state)]
     (if (or (= key :escape) (and flags.ctrl (= key :g)))
         (do
-          (hide) (minibuffer.message :Quit))
+          (hide)
+          (minibuffer.message :Quit))
         flags.cmd
         (do
           (hide) false)
@@ -80,7 +81,8 @@ on screen, numbered left to right like winum.
               prefixed (filter #(= ($.label:sub 1 (length typed)) typed)
                                s.items)]
           (if exact (do
-                      (hide) (s.act exact.win))
+                      (hide)
+                      (s.act exact.win))
               (= (count prefixed) 0)
               (do
                 (hide)

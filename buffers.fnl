@@ -124,7 +124,8 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
 (fn frontmost []
   (if-let [app (hs.application.frontmostApplication)] app
           (do
-            (minibuffer.message "No frontmost app") nil)))
+            (minibuffer.message "No frontmost app")
+            nil)))
 
 (fn regular? [app]
   (and app (= (app:kind) 1)))

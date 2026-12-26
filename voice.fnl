@@ -719,19 +719,23 @@ another language."
     (when (and spoke? (not h.heard-from)) (set h.heard-from now))
     (if (or (not rec) (not= rec h.rec))
         (do
-          (stop-hearing) (h.callback nil :gone))
+          (stop-hearing)
+          (h.callback nil :gone))
         (and spoke? (or rec.ended? (> (- now rec.loud-at) heard-quiet)
                         (> (- now h.heard-from) hear-max)))
         (let [path (stop true)]
           (h.timer:stop)
           (if (path:match "^error:")
               (do
-                (reset! hearing nil) (hud.hide)
+                (reset! hearing nil)
+                (hud.hide)
                 (h.callback nil))
               (heard h path)))
         (and (not spoke?) (or rec.ended? (> (- now h.started) hear-timeout)))
         (do
-          (stop-hearing) (cancel) (h.callback nil :timeout)))))
+          (stop-hearing)
+          (cancel)
+          (h.callback nil :timeout)))))
 
 (fn hear [{: hint : prompt : language} callback]
   "Record one short utterance, showing HINT, and once it's over call CALLBACK
@@ -921,7 +925,8 @@ curl task, or nil if it couldn't start."
     (if (task:start)
         task
         (do
-          (os.remove path) nil))))
+          (os.remove path)
+          nil))))
 
 (fn markers [text]
   "TEXT's spoken dictation markers carried out (\"new line\", \"question
@@ -954,7 +959,8 @@ on its own, if it's still there and that app is in front. Whether it was."
                             (finish)
                             (if (not text)
                                 (say (.. "Voice: transcription failed: " err))
-                                (= text "") (say "Voice: heard nothing")
+                                (= text "")
+                                (say "Voice: heard nothing")
                                 (let [(text _ scratch-previous) (vt.markers text)
                                       took-back (and scratch-previous
                                                      (take-back))]

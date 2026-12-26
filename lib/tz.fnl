@@ -155,8 +155,12 @@ Instants are seconds since the epoch (UTC). Days are days since 1970-01-01.
         after (offset (+ wall 86400))
         valid? #(= (offset (- wall $1)) $1)]
     (if (and (valid? before) (valid? after))
-        (math.min (- wall before) (- wall after)) (valid? before)
-        (- wall before) (valid? after) (- wall after) (- wall before))))
+        (math.min (- wall before) (- wall after))
+        (valid? before)
+        (- wall before)
+        (valid? after)
+        (- wall after)
+        (- wall before))))
 
 (fn components [zone t]
   "The wall clock in ZONE at instant T: {:year :month :day :hour :min :wday

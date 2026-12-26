@@ -171,6 +171,7 @@ echo line such as `SPC w-` underneath.
 
 (fn pad-left [s w]
   (.. (string.rep " " (- w (width s))) s))
+
 (fn pad-right [s w]
   (.. s (string.rep " " (- w (width s)))))
 

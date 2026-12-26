@@ -2,6 +2,7 @@
 
 (local {: some : reverse : atom : deref : reset! : swap! : inc}
        (require :lib.core))
+
 (local {: menu-item} (require :lib.modes))
 
 (local log (hs.logger.new :chatgpt.fnl :info))

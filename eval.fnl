@@ -82,7 +82,8 @@ or one that looks like it holds a secret (see clipboard.fnl), isn't kept.
                               {:on-accept (fn [candidate input]
                                             (when-let [code
                                                        (if (input:match "%S")
-                                                           input candidate
+                                                           input
+                                                           candidate
                                                            candidate.text)]
                                                       (eval-code code
                                                                  (not= nil

@@ -162,9 +162,11 @@ if (not cond), -?> (not some->), for (not dotimes), (when (not ...)).
           (let [[b v] (. steps i)]
             (if (keyword? b :let)
                 `(let ,v
-                   ,(build (+ i 1))) (keyword? b :when)
+                   ,(build (+ i 1)))
+                (keyword? b :when)
                 `(when ,v
-                   ,(build (+ i 1))) (keyword? b :while)
+                   ,(build (+ i 1)))
+                (keyword? b :while)
                 `(when ,v
                    ,(build (+ i 1)))
                 (let [defaults []

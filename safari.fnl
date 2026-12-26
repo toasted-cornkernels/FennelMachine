@@ -8,6 +8,7 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 
 (local {: reduce : assoc! : atom : deref : reset! : swap! : inc}
        (require :lib.core))
+
 (local {: menu-item : notify} (require :lib.modes))
 
 (local close-tab (menu-item [:File "Close Tab"]))

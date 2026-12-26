@@ -172,7 +172,8 @@ half of listening: macOS withholding it, or a muted input."
                              :h 22}}
                     {:type :text
                      :text (text (if (= phase :transcribing)
-                                     (or cancel-hint "") (= phase :paused)
+                                     (or cancel-hint "")
+                                     (= phase :paused)
                                      (.. "say "
                                          (or (. resume-phrases language)
                                              (. resume-phrases :en))

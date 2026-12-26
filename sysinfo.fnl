@@ -5,6 +5,7 @@ System information, a world clock and a process list, like Emacs'
 
 (local {: map : map-indexed : keep : sort-by : reduce : concat : nth}
        (require :lib.core))
+
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
 (local help (require :lib.help))

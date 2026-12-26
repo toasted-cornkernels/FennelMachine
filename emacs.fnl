@@ -137,11 +137,11 @@
   "Creates vertical split with Emacs window sitting next to the current app"
   (let [windows (require :windows)
         cur-app (-?> (hs.window.focusedWindow) (: :application) (: :name))
-        rect-left [0 0 .5 1]
-        rect-right [.5 0 .5 1]]
+        rect-left [0 0 0.5 1]
+        rect-right [0.5 0 0.5 1]]
     ;; A fullscreen (fullboth) frame snaps back when resized, so release it first.
     (run-emacs-fn "(set-frame-parameter nil 'fullscreen nil)")
-    (hs.timer.doAfter .2
+    (hs.timer.doAfter 0.2
                       (fn []
                         (if (= cur-app :Emacs)
                             (do

@@ -392,6 +392,7 @@ in any order, anywhere in a candidate.
 
 (fn page-up [{: selected}]
   (select (math.max 1 (- selected max-rows))))
+
 (fn delete-forward [{: input : point}]
   (delete-region point (next-char input point)))
 
@@ -496,16 +497,17 @@ in any order, anywhere in a candidate.
         (do
           (cancel) true) command
         (do
-          (command (deref session)) (render) true)
-        (or flags.ctrl flags.alt) (do
-                                   ;; Ignore the auto-repeat of a still-held hotkey.
-                                   (when (not autorepeat?)
-                                     (flash (.. desc " is undefined"))
-                                     (render))
-                                   true)
-        (and chars (not= chars "") (not (chars:match "%c")))
+          (command (deref session))
+          (render) true) (or flags.ctrl flags.alt)
         (do
-          (insert chars) (render) true) true)))
+          ;; Ignore the auto-repeat of a still-held hotkey.
+          (when (not autorepeat?)
+            (flash (.. desc " is undefined"))
+            (render))
+          true) (and chars (not= chars "") (not (chars:match "%c")))
+        (do
+          (insert chars)
+          (render) true) true)))
 
 (fn completing-read [prompt collection opts]
   "Read a line in the minibuffer, narrowing COLLECTION as you type.
@@ -591,7 +593,8 @@ in any order, anywhere in a candidate.
     (when (not unlogged?) (print (.. "message: " text)))
     (if (deref session)
         (do
-          (flash text) (render))
+          (flash text)
+          (render))
         (do
           (draw (map (fn [line]
                        {:left (styled (truncate line (max-chars)) palette.fg)})

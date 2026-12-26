@@ -55,7 +55,8 @@ WAV at OUT; OUT, or nil."
             size (f:seek :end)]
         (if (not offset)
             (do
-              (f:close) nil)
+              (f:close)
+              nil)
             (let [have (- size offset (% (- size offset) 2))
                   n (math.min have
                               (* 2
@@ -74,7 +75,8 @@ its samples (to nil: the end), joined as a WAV at OUT; OUT, or nil."
             size (f:seek :end)]
         (if (not offset)
             (do
-              (f:close) nil)
+              (f:close)
+              nil)
             (let [have (- size offset)
                   parts (keep (fn [[from to]]
                                 (let [a (math.max 0 (math.min from have))

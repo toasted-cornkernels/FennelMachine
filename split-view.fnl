@@ -512,7 +512,8 @@ window shares with a window beside it.
            (hs.timer.usleep 30000))
     ;; Let Split View make room before dropping.
     (after 1 #(do
-                (post types.leftMouseUp to) (k)))))
+                (post types.leftMouseUp to)
+                (k)))))
 
 (fn swap []
   "Swap the two windows of the focused Split View, the way a user would:
