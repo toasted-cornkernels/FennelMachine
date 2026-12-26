@@ -83,6 +83,26 @@ A holder can pass a callback for when traffic flows, which isn't when
 Safari's networking process and reloads: connections made before a tunnel
 keep going around it.
 
+Laftel is the only hook so far. Other places where hooks would fit, each a
+minor mode whose hooks hand a shared resource to the mode while it's on and
+give it back when it's off:
+
+| Minor mode                              | :on-enable / :on-disable                                    | Builds on                         |
+|-----------------------------------------+-------------------------------------------------------------+-----------------------------------|
+| A site that needs a VPN region          | hold / release the VPN, as Laftel does                      | =vpn.fnl=, =safari.on-site?=      |
+| A private browsing window               | pause / resume clipboard history                            | =clipboard.fnl= =set-paused=      |
+| A call in Zoom, FaceTime or Teams       | turn Do Not Disturb on / back off                           | =toggles.fnl= =do-not-disturb?=   |
+| A slideshow playing (Keynote, Preview)  | keep the display awake and turn on Do Not Disturb / restore | =hs.caffeinate=, =toggles.fnl=    |
+| A Korean or Japanese site or document   | switch the input source / switch back                       | =hs.keycodes.currentSourceID=     |
+| Video playing full screen (mpv, Safari) | keep the display awake / let it sleep                       | =hs.caffeinate=, =mpv.fnl=        |
+
+They follow the same rules as Laftel's. A hook that changes something
+should undo only what it changed, like the VPN, which disconnects only
+connections it made. A resource more than one mode can want, such as Do Not
+Disturb or keeping the display awake, needs holders like =vpn.fnl='s, so it is
+released only when the last mode lets go. Turning something off should wait a
+grace period when a brief switch away shouldn't undo it.
+
 ** Layers of keys
 
 - *Leader menus* (=Cmd-SPC=): =lib.modal= runs a small state machine
