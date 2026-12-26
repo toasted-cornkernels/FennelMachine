@@ -23,7 +23,10 @@ A mode may list :minor-modes, {:title str :on? (fn [app] ...) :keymap [...]}
 tables. The modeline shows the titles of those that are on after the mode's
 own, e.g. `Safari Reader`, and the local leader adds their optional :keymap
 over the mode's, as Emacs' minor-mode maps take precedence over the major
-mode's.
+mode's. Optional :on-enable and :on-disable hooks, (fn [app] ...), run when a
+minor mode turns on or off in its app, whether or not the app is frontmost:
+they're checked when apps launch, quit or switch, and when an app's window
+titles change, which is how a browser shows that it navigated.
 
 Commands are {:title str :fn (fn [app] ...)} tables keyed by a dotted id. They
 receive the application they act on and can be run without a key sequence via
@@ -60,7 +63,9 @@ its keymap through lib.modal, which handles display, Back and Escape.
         : sort-by
         : mapcat
         : butlast
-        : reverse} (require :lib.core))
+        : reverse
+        : keep
+        : reduce-kv} (require :lib.core))
 
 (local str (require :lib.string))
 (local modal (require :lib.modal))
@@ -473,10 +478,116 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 ;; Initialization
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; Minor-mode hooks
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+;; :active holds the hooked minor modes that are on, keyed by "mode-id/title";
+;; :observers the AX observers watching hooked apps' titles, keyed by pid.
+(local hooks (atom {:active {} :observers {} :watcher nil :timer nil}))
+
+(local title-notifications [:AXTitleChanged
+                            :AXFocusedWindowChanged
+                            :AXMainWindowChanged])
+
+(fn hooked-minor-modes [mode]
+  (filter #(or $1.on-enable $1.on-disable) (minor-modes-of mode)))
+
+(fn hooked-modes []
+  (filter #(and (seq (or $1.bundle-ids [])) (seq (hooked-minor-modes $1)))
+          (deref modes)))
+
+(fn run-hook [minor hook app]
+  (when-let [f (. minor hook)]
+            (let [(ok err) (pcall f app)]
+              (when (not ok)
+                (log.ef "%s %s hook failed: %s" minor.title hook err)))))
+
+(fn minor-states []
+  "Each hooked minor mode of a running app, with whether it is on."
+  (mapcat (fn [mode]
+            (let [app (running-app mode)]
+              (map (fn [minor]
+                     {:key (.. mode.id "/" minor.title)
+                      : minor
+                      : app
+                      :on? (and app
+                                (let [(ok? on?) (pcall minor.on? app)]
+                                  (and ok? on?)))})
+                   (hooked-minor-modes mode)))) (hooked-modes)))
+
+(fn schedule-hooks []
+  (when-let [timer (. (deref hooks) :timer)] (: timer :start)))
+
+(fn observe-apps [apps]
+  "Watch the window titles of APPS, and stop watching apps no longer in it."
+  (let [pids (reduce #(assoc $1 (: $2 :pid) $2) {} apps)
+        observers (. (deref hooks) :observers)]
+    (each [pid observer (pairs observers)]
+      (when (not (. pids pid)) (: observer :stop)))
+    (swap! hooks assoc :observers
+           (reduce-kv (fn [acc pid app]
+                        (assoc acc pid
+                               (or (. observers pid)
+                                   (let [observer (hs.axuielement.observer.new pid)
+                                         element (hs.axuielement.applicationElement app)]
+                                     (: observer :callback schedule-hooks)
+                                     (doseq [n title-notifications]
+                                            (pcall #(: observer :addWatcher
+                                                       element n)))
+                                     (: observer :start)))))
+                      {} pids))))
+
+(fn hook-transitions [active states]
+  "The hooks to run as [hook minor app] when minor modes go from ACTIVE, a map
+  of keys to the minor modes that were on, to STATES, from `minor-states`. A
+  minor mode that was on but has no state, its mode being gone, turns off."
+  (concat (keep (fn [{: key : minor : app : on?}]
+                  (if (and on? (not (. active key))) [:on-enable minor app]
+                      (and (not on?) (. active key)) [:on-disable minor app]))
+                states)
+          (keep (fn [[key minor]]
+                  (when (not (some #(= $1.key key) states))
+                    [:on-disable minor nil])) active)))
+
+(fn update-hooks []
+  "Run the :on-enable or :on-disable hooks of minor modes that turned on or off."
+  (let [states (minor-states)]
+    (observe-apps (keep running-app (hooked-modes)))
+    (doseq [[hook minor app]
+            (hook-transitions (. (deref hooks) :active) states)]
+           (run-hook minor hook app))
+    (swap! hooks assoc :active
+           (reduce #(if $2.on? (assoc $1 $2.key $2.minor) $1) {} states))
+    nil))
+
+(fn stop-hooks []
+  (let [{: watcher : timer : observers} (deref hooks)]
+    (when watcher (: watcher :stop))
+    (when timer (: timer :stop))
+    (each [_ observer (pairs observers)] (: observer :stop))
+    (swap! hooks assoc :watcher nil :timer nil :observers {})
+    nil))
+
+(fn start-hooks []
+  (stop-hooks)
+  (when (seq (hooked-modes))
+    (swap! hooks assoc :timer (hs.timer.delayed.new 0.5 update-hooks) :watcher
+           (doto (hs.application.watcher.new (fn [_ event _]
+                                               (when (includes? [hs.application.watcher.launched
+                                                                 hs.application.watcher.terminated
+                                                                 hs.application.watcher.activated]
+                                                                event)
+                                                 (schedule-hooks))))
+             (: :start)))
+    (schedule-hooks)))
+
 (fn init [config]
-  "Register the modes listed under :modes in config.fnl."
+  "Register the modes listed under :modes in config.fnl and start watching
+  the minor modes that have hooks; return the cleanup."
   (doseq [mode (or config.modes [])] (register-mode mode))
-  nil)
+  (start-hooks)
+  stop-hooks)
 
 {: init
  : register-mode
@@ -493,6 +604,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
  : keymap-of
  : minor-modes-of
  : active-minor-modes
+ : hook-transitions
  : describe-mode
  : describe-key
  : list-commands

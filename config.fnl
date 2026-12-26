@@ -803,7 +803,14 @@
                                  :command :safari.zoom.text-bigger}
                                 {:key "-"
                                  :title :text-smaller
-                                 :command :safari.zoom.text-smaller}]}]
+                                 :command :safari.zoom.text-smaller}]}
+                      ;; Laftel streams only in Korea: hold Proton VPN while
+                      ;; Safari shows it. Proton connects to the server last
+                      ;; chosen in its app, so choose a Korean one there.
+                      {:title :Laftel
+                       :on? ((. (require :safari) :on-site?) :laftel.net)
+                       :on-enable #((. (require :vpn) :hold) :Laftel)
+                       :on-disable #((. (require :vpn) :release) :Laftel)}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}
                  {:key "[" :title :back :command :safari.back}

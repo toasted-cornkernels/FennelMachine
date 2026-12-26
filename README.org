@@ -948,6 +948,15 @@ Reader, the local leader adds =q= (leave Reader) and ~=~ / =-= (text size), as i
 Emacs' =view-mode=. =C-h m= (=describe-mode=) lists a mode's parents, its minor
 modes and whether they're on, and each key with the mode it comes from.
 
+Minor modes can also run hooks, like Emacs' mode hooks. Safari's =Laftel= minor
+mode is on while Safari's focused window shows [[https://laftel.net][laftel.net]], a streaming service
+available only in Korea, and holds [[https://protonvpn.com][Proton VPN]] while it's on: the VPN connects
+when you open Laftel and disconnects 30 seconds after you leave, unless it was
+already connected. =vpn.fnl= drives the Proton VPN app's macOS network service
+(=scutil --nc start ProtonVPN=), which connects to the server last chosen in
+the app, so pick a Korean server there once. The app is started hidden when it
+isn't running, because the tunnel passes no traffic without it.
+
 ** Which-key panel
 
 Leader menus are drawn by =lib/which-key.fnl= as an Emacs which-key style panel along
@@ -1133,8 +1142,19 @@ Behaviour:
 #+end_src
 
 A mode can also name a =:parent= to inherit its keymap and minor modes, and
-list =:minor-modes=, ={:title :on? :keymap}= tables, where =:on?= takes the app
-and =:keymap= is optional.
+list =:minor-modes=, ={:title :on? :keymap :on-enable :on-disable}= tables,
+where =:on?= takes the app and the rest are optional. The hooks take the app
+(=nil= once it has quit) and run when the minor mode turns on or off, whether or
+not the app is frontmost: =lib.modes= checks hooked minor modes when apps
+launch, quit or switch and when a hooked app's window titles change.
+=safari.on-site?= makes an =:on?= for a site:
+
+#+begin_src fennel
+{:title :Laftel
+ :on? (safari.on-site? :laftel.net)
+ :on-enable #(vpn.hold :Laftel)
+ :on-disable #(vpn.release :Laftel)}
+#+end_src
 
 The keymap is the single source of truth for dispatch and help. Commands can be
 run without their key sequence, and both can be introspected from the console:

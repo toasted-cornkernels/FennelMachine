@@ -6,8 +6,10 @@ that Safari renames when toggled (Show Sidebar/Hide Sidebar), so those commands
 toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 "
 
-(local {: reduce : assoc! : atom : deref : reset! : swap! : inc}
+(local {: reduce : assoc! : atom : deref : reset! : swap! : inc : some}
        (require :lib.core))
+
+(local str (require :lib.string))
 
 (local {: menu-item : notify} (require :lib.modes))
 
@@ -23,6 +25,35 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 (fn reader? [app]
   "Whether Reader is showing in APP, Safari: its View menu offers Hide Reader."
   (not= nil (: app :findMenuItem [:View "Hide Reader"])))
+
+(local address-field-id :WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD)
+
+(fn find-address-field [element depth]
+  (if (= (: element :attributeValue :AXIdentifier) address-field-id) element
+      (< depth 6)
+      (some #(find-address-field $1 (inc depth))
+            (or (: element :attributeValue :AXChildren) []))))
+
+(fn url [app]
+  "The address in the toolbar of APP's, Safari's, focused window, or nil."
+  (-?> (hs.axuielement.applicationElement app)
+       (: :attributeValue :AXFocusedWindow)
+       (find-address-field 0)
+       (: :attributeValue :AXValue)))
+
+(fn host [address]
+  "The lowercased host of ADDRESS, with or without a scheme."
+  (-?> (or (string.match address "^%a[%w+.-]*://([^/?#]+)")
+           (string.match address "^([^/?#%s]+)"))
+       (string.gsub ":%d+$" "")
+       (string.lower)))
+
+(fn on-site? [domain]
+  "An :on? predicate for a minor mode: whether Safari's focused window shows
+  DOMAIN or one of its subdomains."
+  (fn [app]
+    (let [h (-?> (url app) (host))]
+      (or (= h domain) (and (not= nil h) (str.ends-with? h (.. "." domain)))))))
 
 (local tab-bar-path [:View "Always Show Tab Bar"])
 
@@ -255,4 +286,4 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
                                                   :fn toggle-tab-bar}}
                         menu-commands))
 
-{: commands : reader?}
+{: commands : reader? : url : host : on-site?}

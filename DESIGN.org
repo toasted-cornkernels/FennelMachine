@@ -44,14 +44,16 @@ which is also what the which-key panel and the help commands read.
 FennelMachine maps macOS onto Emacs' vocabulary, and new features should
 follow the same mapping:
 
-| macOS                                 | Emacs       | Where                          |
-|---------------------------------------+-------------+--------------------------------|
-| an app's contents                     | buffer      | =buffers.fnl=                  |
-| which app it is                       | major mode  | =lib.modes=                    |
-| a macOS window                        | window      | =windows.fnl=, =buffers.fnl=   |
-| the window's title                    | buffer name | =lib.modeline=                 |
-| an app's special mode (Safari Reader) | minor mode  | a mode's =:minor-modes=        |
-| what a family of apps shares          | parent mode | a mode's =:parent=             |
+| macOS                                 | Emacs            | Where                        |
+|---------------------------------------+------------------+------------------------------|
+| an app's contents                     | buffer           | =buffers.fnl=                |
+| which app it is                       | major mode       | =lib.modes=                  |
+| a macOS window                        | window           | =windows.fnl=, =buffers.fnl= |
+| the window's title                    | buffer name      | =lib.modeline=               |
+| an app's special mode (Safari Reader) | minor mode       | a mode's =:minor-modes=      |
+| what a family of apps shares          | parent mode      | a mode's =:parent=           |
+| a browser's address                   | buffer-file-name | =safari.url=                 |
+| reacting to a mode turning on or off  | mode hooks       | =:on-enable=, =:on-disable=  |
 
 So the modeline reads as Emacs' does: the window title as the buffer name,
 then the major mode followed by the minor modes that are on (=Safari Reader=).
@@ -67,6 +69,15 @@ more specific binding always wins and prefixes merge. Each node records the
 mode it came from, which =describe-mode= shows. The local leader only asks
 minor modes that have a keymap whether they're on, as each question costs a
 menu read.
+
+Minor modes with =:on-enable= or =:on-disable= hooks are watched instead of
+asked: an application watcher and an AX observer on each hooked app's title
+changes (navigating changes a browser window's title) schedule a debounced
+check, which asks only the hooked minor modes and runs the hooks of those that
+turned on or off. The decision is the pure =hook-transitions=; the hooks own
+their effects. Safari's =Laftel= mode, on while Safari shows laftel.net, holds
+the VPN through =vpn.fnl=, which counts holders, connects only when it isn't
+connected, and disconnects only a connection it made, after a grace period.
 
 ** Layers of keys
 
