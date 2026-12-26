@@ -22,4 +22,18 @@
                   (let [line (modeline.line-data nil nil nil "12:34" {})]
                     (is.eq? line.app :Desktop "desktop label")
                     (is.eq? line.mode :Global "global mode")
-                    (is.eq? line.time "12:34" :clock))))))
+                    (is.eq? line.time "12:34" :clock))))
+            (it "matches Emacs mode-line dimensions and insets"
+                (fn []
+                  (is.table-eq? (modeline.frame-above {:x 0
+                                                       :y 500
+                                                       :w 1512
+                                                       :h 40})
+                                {:x 15 :y 465 :w 1482 :h 35}
+                                "Emacs frame dimensions")
+                  (is.table-eq? (modeline.frame-above {:x 1512
+                                                       :y 1300
+                                                       :w 2560
+                                                       :h 40})
+                                {:x 1527 :y 1265 :w 2530 :h 35}
+                                "same point geometry on a 5K display")))))

@@ -7,9 +7,12 @@
 (local palette theme.palette)
 (local str (require :lib.string))
 
-(local height 24)
-(local pad-x 10)
-(local font-size 13)
+(local height 35)
+(local frame-inset 15)
+(local fringe-width 8)
+(local mode-line-width 6)
+(local pad-x (+ fringe-width mode-line-width))
+(local font-size 18)
 (local system-refresh-seconds 15)
 (local ssid-chars 8)
 (local font-names (hs.styledtext.fontNames))
@@ -22,11 +25,15 @@
                         (if (hs.fnutils.contains font-names bold) bold
                             font-name)))
 
+(local text-y (let [size (hs.drawing.getTextDrawingSize :M
+                                                        {:font font-name
+                                                         :size font-size})]
+                (math.floor (/ (- height size.h) 2))))
+
 (local state (atom {:enabled false
                     :visible false
                     :canvas nil
                     :timer nil
-                    :system-timer nil
                     :system-timer nil
                     :watcher nil
                     :bluetooth-task nil
@@ -111,7 +118,11 @@
       (and mode (or mode.title mode.id)))))
 
 (fn frame-above [frame]
-  {:x frame.x :y (- frame.y height) :w frame.w :h height})
+  "Match Emacs' frame inset and mode-line dimensions."
+  {:x (+ frame.x frame-inset)
+   :y (- frame.y height)
+   :w (- frame.w (* 2 frame-inset))
+   :h height})
 
 (fn same-frame? [a b]
   (and a b (= a.x b.x) (= a.y b.y) (= a.w b.w) (= a.h b.h)))
@@ -188,9 +199,9 @@
                                        (styled title-text palette.mode-line-fg
                                                :left))
                              :frame {:x pad-x
-                                     :y 2
+                                     :y text-y
                                      :w (* text-width 0.55)
-                                     :h (- height 2)}}
+                                     :h (- height text-y)}}
                             {:type :text
                              :text (.. (styled mode-text palette.mode-line-fg
                                                :right)
@@ -207,9 +218,9 @@
                                        (styled system.battery
                                                palette.mode-line-fg :right))
                              :frame {:x (+ pad-x (* text-width 0.55))
-                                     :y 2
+                                     :y text-y
                                      :w (* text-width 0.45)
-                                     :h (- height 2)}}]]
+                                     :h (- height text-y)}}]]
               (doto canvas
                 (: :frame frame)
                 (: :replaceElements elements)
@@ -281,4 +292,4 @@
 
   (fn cleanup [] (dispose)))
 
-{: init : show : hide : line-data}
+{: init : show : hide : line-data : frame-above}

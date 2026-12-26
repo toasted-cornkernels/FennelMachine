@@ -955,6 +955,10 @@ clock, followed by compact Wi-Fi, Bluetooth and battery status fields. It uses
 text labels rather than system-tray icons and follows the current theme. Set
 =:modeline false= in =config.fnl= to disable it. Bluetooth status is shown as
 =BT:?= when =blueutil= is not installed in a standard Homebrew location.
+Its 18 pt font, 35 pt height and 15 pt frame inset match Emacs with
+=spacious-padding=; its 14 pt text inset mirrors the 8 pt fringes and 6 pt
+mode-line padding, and its text is vertically centred. Sizes are in macOS
+points, as Emacs's are, so it looks equally spacious on Retina and 5K displays.
 
 | Mode            | Keys    | Command                      | Implementation                              |
 |-----------------+---------+------------------------------+---------------------------------------------|
