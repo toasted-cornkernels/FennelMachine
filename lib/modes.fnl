@@ -28,6 +28,10 @@ minor mode turns on or off in its app, whether or not the app is frontmost:
 they're checked when apps launch, quit or switch, and when an app's window
 titles change, which is how a browser shows that it navigated.
 
+Global minor modes, config.fnl's :global-minor-modes, are {:title :on?} tables
+whose :on? takes no app: system states such as Do Not Disturb. Like Emacs'
+global minor modes, their titles follow the local ones in the modeline.
+
 Commands are {:title str :fn (fn [app] ...)} tables keyed by a dotted id. They
 receive the application they act on and can be run without a key sequence via
 execute-command.
@@ -76,6 +80,7 @@ its keymap through lib.modal, which handles display, Back and Escape.
 (local leader-path "Cmd-Shift-,")
 
 (local modes (atom []))
+(local global-minor-modes (atom []))
 (local commands (atom {}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -134,6 +139,12 @@ its keymap through lib.modal, which handles display, Back and Escape.
   (filter #(and (or (not ?with-keymap) $1.keymap)
                 (let [(ok? on?) (pcall $1.on? app)]
                   (and ok? on?))) (minor-modes-of mode)))
+
+(fn active-global-minor-modes [?modes]
+  "The global minor modes, or ?MODES, that are on. A mode whose :on? errors is
+  off."
+  (filter #(let [(ok? on?) (pcall $1.on?)]
+             (and ok? on?)) (or ?modes (deref global-minor-modes))))
 
 (fn keymap-of [mode ?minors]
   "MODE's keymap with its ancestors' beneath and the keymaps of the minor modes
@@ -405,8 +416,8 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 (fn describe-mode [?id]
   "
   Return a description of mode ?ID (default: the frontmost app's mode), like
-  Emacs' describe-mode: the modes it derives from, its minor modes and whether
-  they are on, and every key sequence, prefix name and command, with the mode
+  Emacs' describe-mode: the modes it derives from, its minor modes and the
+  global ones and whether they are on, and every key sequence, prefix name and command, with the mode
   each inherited or minor-mode key comes from.
   "
   (let [app (hs.application.frontmostApplication)
@@ -455,6 +466,18 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
                                                                         "")))
                                                            minors)))]
                                        [])
+                                   (let [globals (deref global-minor-modes)
+                                         on (active-global-minor-modes)]
+                                     (if (seq globals)
+                                         [(.. "Global minor modes: "
+                                              (str.join ", "
+                                                        (map #(.. $1.title
+                                                                  (if (includes? on
+                                                                                 $1)
+                                                                      " (on)"
+                                                                      " (off)"))
+                                                             globals)))]
+                                         []))
                                    [""]
                                    (map (fn [[keys command title]]
                                           (.. "  " (pad keys keys-width) "  "
@@ -586,6 +609,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
   "Register the modes listed under :modes in config.fnl and start watching
   the minor modes that have hooks; return the cleanup."
   (doseq [mode (or config.modes [])] (register-mode mode))
+  (reset! global-minor-modes (or config.global-minor-modes []))
   (start-hooks)
   stop-hooks)
 
@@ -604,8 +628,10 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
  : keymap-of
  : minor-modes-of
  : active-minor-modes
+ : active-global-minor-modes
  : hook-transitions
  : describe-mode
  : describe-key
  : list-commands
- :all-modes (fn [] (deref modes))}
+ :all-modes (fn [] (deref modes))
+ :global-minor-modes (fn [] (deref global-minor-modes))}

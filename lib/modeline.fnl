@@ -1,7 +1,14 @@
 "A small, Emacs-inspired status line for the frontmost application."
 
-(local {: atom : deref : reset! : swap! : assoc : concat : map : find-first}
-       (require :lib.core))
+(local {: atom
+        : deref
+        : reset!
+        : swap!
+        : assoc
+        : concat
+        : map
+        : find-first
+        : some} (require :lib.core))
 
 (local theme (require :lib.theme))
 (local palette theme.palette)
@@ -14,6 +21,7 @@
 (local pad-x (+ frame-border fringe-width mode-line-width))
 (local font-size 18)
 (local system-refresh-seconds 15)
+(local global-refresh-seconds 5)
 (local ssid-chars 8)
 (local font-names (hs.styledtext.fontNames))
 (local font-name (let [preferred :D2CodingLigatureNF
@@ -41,18 +49,37 @@
                     :system nil
                     :system-at 0
                     :minor nil
+                    :buffer nil
+                    :globals nil
                     :last nil}))
 
 (local blueutil-path
        (find-first #(hs.fs.attributes $1)
                    [:/opt/homebrew/bin/blueutil :/usr/local/bin/blueutil]))
 
-(fn line-data [app-name window-title mode-title time system ?minor-titles]
+(fn buffer-flag [actions-title]
+  "Emacs' modified flag for a document window from the title of its document
+  actions button, ACTIONS-TITLE: ** with unsaved changes (macOS shows Edited),
+  %% when locked, -- when saved, and nil for a window that isn't a document."
+  (if (= actions-title nil) nil
+      (= actions-title "") "--"
+      (= actions-title :Locked) "%%"
+      "**"))
+
+(fn line-data [app-name
+               window-title
+               mode-title
+               time
+               system
+               ?minor-titles
+               ?flag]
   "Build status segments for the frontmost application. The mode segment lists
-  the major mode, then ?MINOR-TITLES, as Emacs' mode line does."
+  the major mode, then ?MINOR-TITLES, as Emacs' mode line does; ?FLAG, from
+  `buffer-flag`, comes before the title."
   (let [window-title (and window-title (not= window-title "") window-title)]
     {:app (or app-name :Desktop)
-     :title window-title
+     :title (if (and ?flag window-title) (.. ?flag " " window-title)
+                window-title)
      :mode (str.join " "
                      (concat [(or mode-title :Global)] (or ?minor-titles [])))
      : time
@@ -127,10 +154,26 @@
       []))
 
 (fn current-minor-titles [app]
-  "The cached minor modes, when they were read from APP."
-  (let [{: minor} (deref state)]
-    (when (and app minor (= minor.pid (app:pid)))
-      minor.titles)))
+  "The cached minor modes, when they were read from APP, then the cached
+  global ones."
+  (let [{: minor : globals} (deref state)]
+    (concat (or (and app minor (= minor.pid (app:pid)) minor.titles) [])
+            (or (?. globals :titles) []))))
+
+(fn document-actions-title [window]
+  "The title of WINDOW's document actions button, the title bar's menu button
+  that document windows have: Edited, Locked or empty; nil without one."
+  (let [element (and window (hs.axuielement.windowElement window))]
+    (-?> element
+         (: :attributeValue :AXChildren)
+         (->> (some #(when (= (: $1 :attributeValue :AXRole) :AXMenuButton)
+                       (or (: $1 :attributeValue :AXTitle) "")))))))
+
+(fn current-flag [window]
+  "The cached modified flag, when it was read from WINDOW."
+  (let [{: buffer} (deref state)]
+    (when (and window buffer (= buffer.id (window:id)))
+      buffer.flag)))
 
 (fn frame-above [frame]
   "Return the full-width, Emacs-height mode-line frame above FRAME."
@@ -158,7 +201,7 @@
               system (refresh-system)
               data (line-data (and app (app:name)) (and window (window:title))
                               mode (os.date "%H:%M") system
-                              (current-minor-titles app))
+                              (current-minor-titles app) (current-flag window))
               text-width (- frame.w (* 2 pad-x))
               max-chars (math.max 1
                                   (math.floor (/ text-width (* font-size 0.65))))
@@ -243,14 +286,33 @@
                              {: left : right : colors : frame} :system system
                              :system-at (or previous.system-at now)))))))))
 
-;; Minor modes are read through menus, which takes milliseconds, so they are
-;; refreshed off the keypress path and rendered from the cache.
+;; Minor modes are read through menus and the modified flag through the
+;; window's AX children, which takes milliseconds, so they are refreshed off
+;; the keypress path and rendered from the cache.
 (fn refresh-minor-modes []
   (when (. (deref state) :visible)
     (let [app (hs.application.frontmostApplication)
-          titles (minor-mode-titles app (mode-of app))]
-      (swap! state assoc :minor {:pid (and app (app:pid)) : titles})
+          window (hs.window.focusedWindow)
+          titles (minor-mode-titles app (mode-of app))
+          (ok? actions-title) (pcall document-actions-title window)]
+      (swap! state assoc :minor {:pid (and app (app:pid)) : titles} :buffer
+             {:id (and window (window:id))
+              :flag (and ok? (buffer-flag actions-title))})
       (render))))
+
+;; Global minor modes can take tens of milliseconds to read (Do Not Disturb
+;; reads the menu bar), so they're refreshed less often.
+(fn refresh-global-modes []
+  (when (. (deref state) :visible)
+    (let [titles (map #$1.title
+                      ((. (require :lib.modes) :active-global-minor-modes)))]
+      (swap! state assoc :globals {: titles :at (os.time)})
+      (render))))
+
+(fn refresh-stale-global-modes []
+  (when (< (or (?. (deref state) :globals :at) 0)
+           (- (os.time) global-refresh-seconds))
+    (refresh-global-modes)))
 
 (fn show [menu-frame]
   "Show the modeline above MENU-FRAME using its existing canvas."
@@ -266,7 +328,9 @@
         (: previous.canvas :frame (frame-above menu-frame))
         (: previous.canvas :show))
       (render)
-      (hs.timer.doAfter 0 refresh-minor-modes))
+      (hs.timer.doAfter 0 refresh-minor-modes)
+      (when (not previous.visible)
+        (hs.timer.doAfter 0 refresh-stale-global-modes)))
     nil))
 
 (fn hide []
@@ -298,6 +362,8 @@
                    :system nil
                    :system-at 0
                    :minor nil
+                   :buffer nil
+                   :globals nil
                    :last nil})))
 
 (fn init [config]
@@ -311,7 +377,10 @@
                                                   (render)
                                                   (refresh-minor-modes)))
             timer (hs.timer.new 1 refresh-minor-modes)
-            system-timer (hs.timer.new system-refresh-seconds update-system)]
+            system-timer (hs.timer.new system-refresh-seconds
+                                       (fn []
+                                         (update-system)
+                                         (refresh-global-modes)))]
         (reset! state (assoc (deref state) :watcher watcher :timer timer
                              :system-timer system-timer)))))
 
@@ -321,4 +390,4 @@
   "Whether the modeline is enabled in config."
   (. (deref state) :enabled))
 
-{: init : show : hide : enabled? : line-data : frame-above}
+{: init : show : hide : enabled? : line-data : buffer-flag : frame-above}

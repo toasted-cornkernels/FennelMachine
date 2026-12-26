@@ -1705,6 +1705,15 @@
                        finder-mode
                        netnewswire-mode
                        emacs-mode]
+               ;; System states, shown after the modes in the modeline like
+               ;; Emacs' global minor modes; toggled under SPC T.
+               :global-minor-modes [{:title :DND
+                                     :on? #((. (require :toggles)
+                                               :do-not-disturb?))}
+                                    {:title :Awake
+                                     :on? #(hs.caffeinate.get :displayIdle)}
+                                    {:title :ClipPause
+                                     :on? #((. (require :clipboard) :paused?))}]
                :hyper {:key :F18}
                :grid {:size :4x2}
                :modules {:windows {:center-ratio "80:50"}}})

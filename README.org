@@ -984,7 +984,12 @@ a repeatable key press.
 While a which-key menu is open, a modeline above the panel shows the frontmost
 app and window title, its configured application mode (or =Global=) with any
 minor modes that are on (=Safari Reader= while Safari shows Reader), and the
-clock, followed by compact Wi-Fi, Bluetooth and battery status fields. It uses
+clock, followed by compact Wi-Fi, Bluetooth and battery status fields. A
+document window's title is preceded by Emacs' modified flag: =**= with unsaved
+changes, =%%= when its file is locked, =--= when saved. Global minor modes that
+are on, such as =DND=, =Awake= and =ClipPause=, follow the app's minor modes;
+=:global-minor-modes= in =config.fnl= lists them as ={:title :on?}= tables
+whose =:on?= takes no argument. It uses
 text labels rather than system-tray icons and follows the current theme. Set
 =:modeline false= in =config.fnl= to disable it. Bluetooth status is shown as
 =BT:?= when =blueutil= is not installed in a standard Homebrew location.

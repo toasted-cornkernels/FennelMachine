@@ -66,6 +66,18 @@
                                       :command)
                                    :safari.view.reader
                                    "Reader's keys over Safari's"))))
+                   (it "lists the global minor modes that are on"
+                       (fn []
+                         (is.eq? (keys-of (map #{:key $1.title}
+                                               (modes.active-global-minor-modes [{:title :DND
+                                                                                  :on? #true}
+                                                                                 {:title :Awake
+                                                                                  :on? #false}
+                                                                                 {:title :Broken
+                                                                                  :on? #(error :boom)}
+                                                                                 {:title :ClipPause
+                                                                                  :on? #true}])))
+                                 "DND ClipPause" "errors count as off")))
                    (it "runs minor-mode hooks only on transitions"
                        (fn []
                          (let [laftel {:title :Laftel}

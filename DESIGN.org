@@ -44,22 +44,43 @@ which is also what the which-key panel and the help commands read.
 FennelMachine maps macOS onto Emacs' vocabulary, and new features should
 follow the same mapping:
 
-| macOS                                 | Emacs            | Where                        |
-|---------------------------------------+------------------+------------------------------|
-| an app's contents                     | buffer           | =buffers.fnl=                |
-| which app it is                       | major mode       | =lib.modes=                  |
-| a macOS window                        | window           | =windows.fnl=, =buffers.fnl= |
-| the window's title                    | buffer name      | =lib.modeline=               |
-| an app's special mode (Safari Reader) | minor mode       | a mode's =:minor-modes=      |
-| what a family of apps shares          | parent mode      | a mode's =:parent=           |
-| a browser's address                   | buffer-file-name | =safari.url=                 |
-| reacting to a mode turning on or off  | mode hooks       | =:on-enable=, =:on-disable=  |
+| macOS                                  | Emacs                        | Where                        |
+|----------------------------------------+------------------------------+------------------------------|
+| an app's contents                      | buffer                       | =buffers.fnl=                |
+| which app it is                        | major mode                   | =lib.modes=                  |
+| a macOS window                         | window                       | =windows.fnl=, =buffers.fnl= |
+| the window's title                     | buffer name                  | =lib.modeline=               |
+| an app's special mode (Safari Reader)  | minor mode                   | a mode's =:minor-modes=      |
+| what a family of apps shares           | parent mode                  | a mode's =:parent=           |
+| a browser's address                    | buffer-file-name             | =safari.url=                 |
+| reacting to a mode turning on or off   | mode hooks                   | =:on-enable=, =:on-disable=  |
+| a document's file                      | buffer-file-name, dired-jump | =files.fnl=                  |
+| a document's Edited or Locked state    | modified flag (=**=, =%%=)   | =lib.modeline=               |
+| a system state (Do Not Disturb, Awake) | global minor mode            | =:global-minor-modes=        |
+| undoing window moves                   | winner-mode                  | =windows.fnl=                |
+| saved window layouts                   | desktop-save-mode            | =layouts.fnl=                |
+| Spaces                                 | tab-bar tabs                 | =spaces.fnl=                 |
+| clipboard history                      | kill ring                    | =clipboard.fnl=              |
+| the Hammerspoon console                | =*Messages*=                 | =minibuffer.message=         |
 
 So the modeline reads as Emacs' does: the window title as the buffer name,
 then the major mode followed by the minor modes that are on (=Safari Reader=).
 A mode's =:minor-modes= are ={:title :on?}= tables, where =:on?= takes the app
 and reads its state, usually from its menus. Those reads are slow, so the
 modeline caches them and refreshes the cache off the keypress path.
+
+The modeline also shows the buffer's modified flag before its name: =**= while
+the document has unsaved changes, =%%= when its file is locked and =--= when
+it's saved, read from the document-actions button in the window's title bar,
+whose title macOS sets to Edited or Locked. Windows that aren't documents show
+no flag. Global minor modes, =config.fnl='s =:global-minor-modes=, are system
+states that belong to no app, such as Do Not Disturb or keeping the display
+awake. They are ={:title :on?}= tables whose =:on?= takes no argument; the
+modeline lists the ones that are on after the app's minor modes, refreshed with
+the system status, and =describe-mode= lists them all.
+
+Not mapped yet: an app's tabs as buffers of their own, so that switching
+buffers could list Safari's tabs alongside windows.
 
 Modes derive like Emacs' do: =browser-mode= is the =prog-mode= of browsers,
 belonging to no app, and =safari-mode= and =firefox-mode= name it as their

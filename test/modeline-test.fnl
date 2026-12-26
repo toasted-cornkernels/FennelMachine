@@ -29,6 +29,20 @@
                                                  [:Reader])
                              :mode) "Safari Reader"
                           "major then minor")))
+            (it "flags documents like Emacs' modified flag"
+                (fn []
+                  (is.eq? (modeline.buffer-flag :Edited) "**" :modified)
+                  (is.eq? (modeline.buffer-flag "") "--" :saved)
+                  (is.eq? (modeline.buffer-flag :Locked) "%%" :locked)
+                  (is.eq? (modeline.buffer-flag nil) nil "not a document")
+                  (is.eq? (. (modeline.line-data :TextEdit :notes.txt :TextEdit
+                                                 "12:34" {} [] "**")
+                             :title) "** notes.txt"
+                          "flag before the title")
+                  (is.eq? (. (modeline.line-data :Safari :Example :Safari
+                                                 "12:34" {} [] nil)
+                             :title) :Example
+                          "no flag")))
             (it "spans the screen at Emacs mode-line height"
                 (fn []
                   (is.table-eq? (modeline.frame-above {:x 0
