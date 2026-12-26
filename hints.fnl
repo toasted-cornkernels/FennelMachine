@@ -2474,87 +2474,87 @@ them up from noise.)"
     false at the page's end or start, where it is marked."
     (let [state (c.deref session)]
       (if (if (> delta 0) (>= state.hi state.text-end) (<= state.lo state.text-start))
-        false
-        (let [web state.web
-              edge (if (> delta 0) state.hi state.lo)
-              marker (. state.markers edge)
-              next (param web (if (> delta 0) :AXNextTextMarkerForTextMarker
-                                  :AXPreviousTextMarkerForTextMarker)
-                          marker)
-              ;; Past either end, Chromium gives a marker with no text.
-              text (and next (not= next marker)
-                        (param web :AXStringForTextMarkerRange
-                               (if (> delta 0)
-                                   (hs.axuielement.axtextmarker.newRange marker next)
-                                   (hs.axuielement.axtextmarker.newRange next marker))))
-              i (+ edge delta)]
-          (if text
-              (do
-                (tset state.markers i next)
-                (tset state.texts (math.min edge i) text)
-                (if (> delta 0) (c.assoc! state :hi i) (c.assoc! state :lo i))
-                true)
-              (do
-                (if (> delta 0) (c.assoc! state :text-end edge) (c.assoc! state :text-start edge))
-                false))))))
+          false
+          (let [web state.web
+                edge (if (> delta 0) state.hi state.lo)
+                marker (. state.markers edge)
+                next (param web (if (> delta 0) :AXNextTextMarkerForTextMarker
+                                    :AXPreviousTextMarkerForTextMarker)
+                            marker)
+                ;; Past either end, Chromium gives a marker with no text.
+                text (and next (not= next marker)
+                          (param web :AXStringForTextMarkerRange
+                                 (if (> delta 0)
+                                     (hs.axuielement.axtextmarker.newRange marker next)
+                                     (hs.axuielement.axtextmarker.newRange next marker))))
+                i (+ edge delta)]
+            (if text
+                (do
+                  (tset state.markers i next)
+                  (tset state.texts (math.min edge i) text)
+                  (if (> delta 0) (c.assoc! state :hi i) (c.assoc! state :lo i))
+                  true)
+                (do
+                  (if (> delta 0) (c.assoc! state :text-end edge) (c.assoc! state :text-start edge))
+                  false))))))
 
   (fn tape-marker [i]
     "The marker before character I of the tape, stepping to it if need be."
     (let [state (c.deref session)]
       (when (<= (- state.lo tape-limit) i (+ state.hi tape-limit))
-      (while (and (> i state.hi) (tape-extend 1)))
-      (while (and (< i state.lo) (tape-extend -1)))
-      (. state.markers i))))
+        (while (and (> i state.hi) (tape-extend 1)))
+        (while (and (< i state.lo) (tape-extend -1)))
+        (. state.markers i))))
 
   (fn tape-index [marker]
     "Where MARKER is on the tape, stepping to it if need be: the first of the
     tape's markers at or after it."
     (let [state (c.deref session)]
       (let [before? state.before?]
-      (var steps 0)
-      (while (and (not (before? marker (. state.markers state.hi)))
-                  (< steps tape-limit) (tape-extend 1))
-        (set steps (+ steps 1)))
-      (while (and (not (before? (. state.markers state.lo) marker))
-                  (< steps tape-limit) (tape-extend -1))
-        (set steps (+ steps 1)))
-      (when (and (before? marker (. state.markers state.hi))
-                 (before? (. state.markers state.lo) marker))
-        (var lo state.lo)
-        (var hi state.hi)
-        (while (< lo hi)
-          (let [mid (math.floor (/ (+ lo hi) 2))]
-            (if (before? marker (. state.markers mid))
-                (set hi mid)
-                (set lo (+ mid 1)))))
-        ;; A line's boundary orders after the stepped marker at the same
-        ;; place, which has the other affinity: no text between them.
-        (let [previous (. state.markers (- lo 1))]
-          (if (and previous (not (before? (. state.markers lo) marker))
-                   (= "" (param state.web :AXStringForTextMarkerRange
-                                (hs.axuielement.axtextmarker.newRange previous
-                                                                      marker))))
-              (- lo 1)
-              lo))))))
+        (var steps 0)
+        (while (and (not (before? marker (. state.markers state.hi)))
+                    (< steps tape-limit) (tape-extend 1))
+          (set steps (+ steps 1)))
+        (while (and (not (before? (. state.markers state.lo) marker))
+                    (< steps tape-limit) (tape-extend -1))
+          (set steps (+ steps 1)))
+        (when (and (before? marker (. state.markers state.hi))
+                   (before? (. state.markers state.lo) marker))
+          (var lo state.lo)
+          (var hi state.hi)
+          (while (< lo hi)
+            (let [mid (math.floor (/ (+ lo hi) 2))]
+              (if (before? marker (. state.markers mid))
+                  (set hi mid)
+                  (set lo (+ mid 1)))))
+          ;; A line's boundary orders after the stepped marker at the same
+          ;; place, which has the other affinity: no text between them.
+          (let [previous (. state.markers (- lo 1))]
+            (if (and previous (not (before? (. state.markers lo) marker))
+                     (= "" (param state.web :AXStringForTextMarkerRange
+                                  (hs.axuielement.axtextmarker.newRange previous
+                                                                        marker))))
+                (- lo 1)
+                lo))))))
 
   (fn reset-tape [marker]
     "Start the tape afresh at MARKER, numbered 0, with the cursor on it."
     (let [state (c.deref session)]
       (c.assoc! state :markers {0 marker})
-    (c.assoc! state :texts {})
-    (c.assoc! state :lo 0)
-    (c.assoc! state :hi 0)
-    (c.assoc! state :text-start (- math.huge))
-    (c.assoc! state :text-end math.huge)
-    (c.assoc! state :index 0)))
+      (c.assoc! state :texts {})
+      (c.assoc! state :lo 0)
+      (c.assoc! state :hi 0)
+      (c.assoc! state :text-start (- math.huge))
+      (c.assoc! state :text-end math.huge)
+      (c.assoc! state :index 0)))
 
   (fn live? [marker]
     (let [state (c.deref session)]
       (let [next (and marker (param state.web :AXNextTextMarkerForTextMarker marker))]
-      (and next
-           (param state.web :AXStringForTextMarkerRange
-                  (hs.axuielement.axtextmarker.newRange marker next))
-           true))))
+        (and next
+             (param state.web :AXStringForTextMarkerRange
+                    (hs.axuielement.axtextmarker.newRange marker next))
+             true))))
 
   (fn text-marker [marker]
     "MARKER as one in the text: an element's, such as a heading's, gives its
@@ -2562,29 +2562,29 @@ them up from noise.)"
     and back gives the text's."
     (let [state (c.deref session)]
       (let [web state.web
-          previous (param web :AXPreviousTextMarkerForTextMarker marker)]
-      (or (and previous (param web :AXNextTextMarkerForTextMarker previous))
-          marker))))
+            previous (param web :AXPreviousTextMarkerForTextMarker marker)]
+        (or (and previous (param web :AXNextTextMarkerForTextMarker previous))
+            marker))))
 
   (fn relocate [point]
     "The marker before the character at POINT on screen, looked for in the
     element there."
     (let [state (c.deref session)]
       (let [web state.web
-          app (hs.axuielement.applicationElementForPID (: web :pid))
-          (ok element) (pcall #(: app :elementAtPosition point))
-          range (and ok element (param web :AXTextMarkerRangeForUIElement element))]
-      (when range
-        (var marker (text-marker (: range :startMarker)))
-        (var found nil)
-        (for [_ 1 tape-limit &until (or found (not marker))]
-          (let [next (param web :AXNextTextMarkerForTextMarker marker)
-                bounds (and next (char-bounds web marker next))]
-            (if (and bounds (> bounds.w 0) (inside? bounds point))
-                (set found marker)
-                (set marker (when (and next (state.before? next (: range :endMarker)))
-                              next)))))
-        found))))
+            app (hs.axuielement.applicationElementForPID (: web :pid))
+            (ok element) (pcall #(: app :elementAtPosition point))
+            range (and ok element (param web :AXTextMarkerRangeForUIElement element))]
+        (when range
+          (var marker (text-marker (: range :startMarker)))
+          (var found nil)
+          (for [_ 1 tape-limit &until (or found (not marker))]
+            (let [next (param web :AXNextTextMarkerForTextMarker marker)
+                  bounds (and next (char-bounds web marker next))]
+              (if (and bounds (> bounds.w 0) (inside? bounds point))
+                  (set found marker)
+                  (set marker (when (and next (state.before? next (: range :endMarker)))
+                                next)))))
+          found))))
 
   (fn sync-tape []
     "Number Chromium's text afresh from the cursor, as markers can go stale
@@ -2593,27 +2593,27 @@ them up from noise.)"
     other end of the selection is found on the new tape, or where it showed."
     (let [state (c.deref session)]
       (when (not (live? state.cursor))
-      (c.assoc! state :cursor (or (and state.cursor-point (relocate state.cursor-point))
-                            state.cursor)))
-    (reset-tape state.cursor)
-    (when state.visual
-      (when (not (live? state.anchor-marker))
-        (c.assoc! state :anchor-marker (and state.anchor-point
-                                      (relocate state.anchor-point))))
-      (c.assoc! state :anchor (or (and state.anchor-marker (tape-index state.anchor-marker))
-                            0)))))
+        (c.assoc! state :cursor (or (and state.cursor-point (relocate state.cursor-point))
+                                    state.cursor)))
+      (reset-tape state.cursor)
+      (when state.visual
+        (when (not (live? state.anchor-marker))
+          (c.assoc! state :anchor-marker (and state.anchor-point
+                                              (relocate state.anchor-point))))
+        (c.assoc! state :anchor (or (and state.anchor-marker (tape-index state.anchor-marker))
+                                    0)))))
 
   (fn caret-marker [i]
     (let [state (c.deref session)]
       (if state.tape?
-        (tape-marker i)
-        (param state.web :AXTextMarkerForIndex i))))
+          (tape-marker i)
+          (param state.web :AXTextMarkerForIndex i))))
 
   (fn caret-index [marker]
     (let [state (c.deref session)]
       (if state.tape?
-        (tape-index marker)
-        (param state.web :AXIndexForTextMarker marker))))
+          (tape-index marker)
+          (param state.web :AXIndexForTextMarker marker))))
 
   (fn index-range [web from to]
     "The text marker range from index FROM to TO (exclusive) of WEB."
@@ -2627,21 +2627,21 @@ them up from noise.)"
     wraps or a block ends, and led by the bullet at a list item's start."
     (let [state (c.deref session)]
       (if state.tape?
-        (when (and (tape-marker i) (tape-marker (+ i 1)))
-          (. state.texts i))
-        (let [range (index-range web i (+ i 1))]
-          (when range
-            (param web :AXStringForTextMarkerRange range))))))
+          (when (and (tape-marker i) (tape-marker (+ i 1)))
+            (. state.texts i))
+          (let [range (index-range web i (+ i 1))]
+            (when range
+              (param web :AXStringForTextMarkerRange range))))))
 
   (fn caret-char [web i]
     "The text of the character at index I of WEB and its bounds on screen."
     (let [state (c.deref session)]
       (let [range (index-range web i (+ i 1))]
-      (when range
-        (values (caret-text web i)
-                (if state.tape?
-                    (char-bounds web (: range :startMarker) (: range :endMarker))
-                    (param web :AXBoundsForTextMarkerRange range)))))))
+        (when range
+          (values (caret-text web i)
+                  (if state.tape?
+                      (char-bounds web (: range :startMarker) (: range :endMarker))
+                      (param web :AXBoundsForTextMarkerRange range)))))))
 
   (fn caret-stop [web i]
     "The bounds of the character at I if the cursor can rest there: one that
@@ -2658,13 +2658,13 @@ them up from noise.)"
     on."
     (let [state (c.deref session)]
       (let [limit state.text-end]
-      (var found nil)
-      (var j (+ i delta))
-      (for [_ 1 caret-scan-limit &until (or found (< j state.text-start) (>= j limit))]
-        (if (caret-stop web j)
-            (set found j)
-            (set j (+ j delta))))
-      found)))
+        (var found nil)
+        (var j (+ i delta))
+        (for [_ 1 caret-scan-limit &until (or found (< j state.text-start) (>= j limit))]
+          (if (caret-stop web j)
+              (set found j)
+              (set j (+ j delta))))
+        found)))
 
   (fn page-unit [web i unit]
     (let [marker (caret-marker i)
@@ -2712,21 +2712,21 @@ them up from noise.)"
     or end too; they are joined."
     (let [state (c.deref session)]
       (var (from to) (page-unit web i unit))
-    (when (and state.tape? from (not= unit :Line))
-      ;; At a boundary, the unit given can be either side's.
-      (let [later #(let [(_ to) (page-unit web $1 unit)] (and to (> to $2) to))
-            earlier #(let [from (page-unit web $1 unit)] (and from (< from $2) from))]
-        (var done false)
-        (for [_ 1 max-lines &until (or done (not (wrapped? web to unit)))]
-          (let [next-to (or (later to to) (later (+ to 1) to))]
-            (if next-to (set to next-to) (set done true))))
-        (set done false)
-        (for [_ 1 max-lines &until (or done (not (wrapped? web from unit)))]
-          (let [previous-from (or (earlier (- from 1) from)
-                                  (earlier (- from 2) from))]
-            (if previous-from (set from previous-from) (set done true))))))
-    (when (and from to)
-      (values from to))))
+      (when (and state.tape? from (not= unit :Line))
+        ;; At a boundary, the unit given can be either side's.
+        (let [later #(let [(_ to) (page-unit web $1 unit)] (and to (> to $2) to))
+              earlier #(let [from (page-unit web $1 unit)] (and from (< from $2) from))]
+          (var done false)
+          (for [_ 1 max-lines &until (or done (not (wrapped? web to unit)))]
+            (let [next-to (or (later to to) (later (+ to 1) to))]
+              (if next-to (set to next-to) (set done true))))
+          (set done false)
+          (for [_ 1 max-lines &until (or done (not (wrapped? web from unit)))]
+            (let [previous-from (or (earlier (- from 1) from)
+                                    (earlier (- from 2) from))]
+              (if previous-from (set from previous-from) (set done true))))))
+      (when (and from to)
+        (values from to))))
 
   (fn caret-first [web from to]
     (let [i (caret-step web (- from 1) 1)]
@@ -2791,38 +2791,38 @@ them up from noise.)"
     line wraps or a block ends, is blank."
     (let [state (c.deref session)]
       (let [memo {}
-          class (fn [j]
-                  (if (or (< j state.text-start) (>= j state.text-end)) :edge
-                      (do
-                        (when (= nil (. memo j))
-                          (tset memo j (char-class (caret-text web j) big?)))
-                        (. memo j))))
-          delta (if (or (= kind :w) (= kind :e)) 1 -1)]
-      (var j i)
-      (var steps 0)
-      (fn skip [c]
-        (while (and (= (class j) c) (< steps caret-scan-limit))
-          (set j (+ j delta))
-          (set steps (+ steps 1))))
-      (fn extend [c]
-        "Move to the far end, in the direction of the motion, of the run of C."
-        (while (and (= (class (+ j delta)) c) (< steps caret-scan-limit))
-          (set j (+ j delta))
-          (set steps (+ steps 1))))
-      (case kind
-        :w (let [c (class j)]
-             (when (not= c :blank) (skip c))
-             (skip :blank))
-        :ge (let [c (class j)]
-              (when (not= c :blank) (skip c))
-              (skip :blank))
-        _ (do
+            class (fn [j]
+                    (if (or (< j state.text-start) (>= j state.text-end)) :edge
+                        (do
+                          (when (= nil (. memo j))
+                            (tset memo j (char-class (caret-text web j) big?)))
+                          (. memo j))))
+            delta (if (or (= kind :w) (= kind :e)) 1 -1)]
+        (var j i)
+        (var steps 0)
+        (fn skip [c]
+          (while (and (= (class j) c) (< steps caret-scan-limit))
             (set j (+ j delta))
-            (skip :blank)
-            (extend (class j))))
-      (when (and (not= (class j) :edge) (not= (class j) :blank)
-                 (< steps caret-scan-limit))
-        (if (caret-stop web j) j (caret-step web j delta))))))
+            (set steps (+ steps 1))))
+        (fn extend [c]
+          "Move to the far end, in the direction of the motion, of the run of C."
+          (while (and (= (class (+ j delta)) c) (< steps caret-scan-limit))
+            (set j (+ j delta))
+            (set steps (+ steps 1))))
+        (case kind
+          :w (let [c (class j)]
+               (when (not= c :blank) (skip c))
+               (skip :blank))
+          :ge (let [c (class j)]
+                (when (not= c :blank) (skip c))
+                (skip :blank))
+          _ (do
+              (set j (+ j delta))
+              (skip :blank)
+              (extend (class j))))
+        (when (and (not= (class j) :edge) (not= (class j) :blank)
+                   (< steps caret-scan-limit))
+          (if (caret-stop web j) j (caret-step web j delta))))))
 
   (fn unit-motion [web i unit forward?]
     "Vim's ) and ( for UNIT :Sentence, to the next sentence's start or this
@@ -2871,56 +2871,56 @@ them up from noise.)"
     from it to LAND, as section-motion does, on the text around it."
     (let [state (c.deref session)]
       (let [cursor state.cursor
-          before? state.before?
-          markers (heading-markers web)
-          order (if forward? markers (fcollect [k (length markers) 1 -1] (. markers k)))
-          marker-at #(and $ (caret-marker $))
-          landed (fn [start]
-                   (reset-tape (text-marker start))
-                   (marker-at (land 0)))
-          found (accumulate [found nil _ start (ipairs order) &until found]
-                  (when (if forward? (not (before? start cursor)) (before? start cursor))
-                    (let [m (landed start)]
-                      (when (and m (if forward?
-                                       (not (before? m cursor))
-                                       (not (before? cursor m))))
-                        m))))
-          ;; Text shown to screen readers only is a pixel or two in size.
-          hidden? #(let [leaf (param web :AXUIElementForTextMarker (caret-marker $))
-                         size (and leaf (attr leaf :AXSize))]
-                     (and size (<= size.w 2)))
-          ;; A chat's composer comes after the conversation: its end is
-          ;; before the next text field's start.
-          field (when forward?
-                  (. (or (param web :AXUIElementsForSearchPredicate
-                                {:AXSearchKey :AXTextFieldSearchKey
-                                 :AXStartElement (param web :AXUIElementForTextMarker
-                                                        cursor)
-                                 :AXDirection :AXDirectionNext
-                                 :AXResultsLimit 1
-                                 :AXVisibleOnly false})
-                         [])
-                     1))
-          field-range (and field (param web :AXTextMarkerRangeForUIElement field))
-          target (or found
-                     (if field-range
-                         (do (reset-tape (text-marker (: field-range :startMarker)))
-                             (var j (caret-step web 0 -1))
-                             (for [_ 1 caret-scan-limit &until (not (and j (hidden? j)))]
-                               (set j (caret-step web j -1)))
-                             (marker-at j))
-                         ;; Otherwise the page's end or start, as far as the
-                         ;; tape goes.
-                         (let [delta (if forward? 1 -1)]
-                           (reset-tape cursor)
-                           (for [_ 1 tape-limit &until (not (tape-extend delta))]
-                             nil)
-                           (marker-at (if forward?
-                                          (caret-step web state.hi -1)
-                                          (caret-from web state.lo))))))]
-      (c.assoc! state :cursor (or target cursor))
-      (sync-tape)
-      (when target 0))))
+            before? state.before?
+            markers (heading-markers web)
+            order (if forward? markers (fcollect [k (length markers) 1 -1] (. markers k)))
+            marker-at #(and $ (caret-marker $))
+            landed (fn [start]
+                     (reset-tape (text-marker start))
+                     (marker-at (land 0)))
+            found (accumulate [found nil _ start (ipairs order) &until found]
+                    (when (if forward? (not (before? start cursor)) (before? start cursor))
+                      (let [m (landed start)]
+                        (when (and m (if forward?
+                                         (not (before? m cursor))
+                                         (not (before? cursor m))))
+                          m))))
+            ;; Text shown to screen readers only is a pixel or two in size.
+            hidden? #(let [leaf (param web :AXUIElementForTextMarker (caret-marker $))
+                           size (and leaf (attr leaf :AXSize))]
+                       (and size (<= size.w 2)))
+            ;; A chat's composer comes after the conversation: its end is
+            ;; before the next text field's start.
+            field (when forward?
+                    (. (or (param web :AXUIElementsForSearchPredicate
+                                  {:AXSearchKey :AXTextFieldSearchKey
+                                   :AXStartElement (param web :AXUIElementForTextMarker
+                                                          cursor)
+                                   :AXDirection :AXDirectionNext
+                                   :AXResultsLimit 1
+                                   :AXVisibleOnly false})
+                           [])
+                       1))
+            field-range (and field (param web :AXTextMarkerRangeForUIElement field))
+            target (or found
+                       (if field-range
+                           (do (reset-tape (text-marker (: field-range :startMarker)))
+                               (var j (caret-step web 0 -1))
+                               (for [_ 1 caret-scan-limit &until (not (and j (hidden? j)))]
+                                 (set j (caret-step web j -1)))
+                               (marker-at j))
+                           ;; Otherwise the page's end or start, as far as the
+                           ;; tape goes.
+                           (let [delta (if forward? 1 -1)]
+                             (reset-tape cursor)
+                             (for [_ 1 tape-limit &until (not (tape-extend delta))]
+                               nil)
+                             (marker-at (if forward?
+                                            (caret-step web state.hi -1)
+                                            (caret-from web state.lo))))))]
+        (c.assoc! state :cursor (or target cursor))
+        (sync-tape)
+        (when target 0))))
 
   (fn section-motion [web i keys]
     "Vim's ]] and [[, to the next or previous heading, and ][ and [], to the
@@ -2928,23 +2928,23 @@ them up from noise.)"
     to the next; the page's end or start when there is none."
     (let [state (c.deref session)]
       (let [forward? (= (keys:sub 1 1) "]")
-          heading? (= (keys:sub 1 1) (keys:sub 2 2))
-          land #(if heading? (caret-from web $) (caret-step web $ -1))]
-      (if state.tape?
-          (tape-section-motion web forward? land)
-          (let [starts (icollect [_ marker (ipairs (heading-markers web))]
-                         (caret-index marker))
-                _ (table.sort starts)
-                order (if forward? starts
-                          (fcollect [k (length starts) 1 -1] (. starts k)))
-                found (accumulate [found nil _ start (ipairs order) &until found]
-                        (let [j (land start)]
-                          (when (and j (if forward? (> j i) (< j i)))
-                            j)))]
-            (or found
-                (if forward?
-                    (caret-step web state.text-end -1)
-                    (caret-from web 0))))))))
+            heading? (= (keys:sub 1 1) (keys:sub 2 2))
+            land #(if heading? (caret-from web $) (caret-step web $ -1))]
+        (if state.tape?
+            (tape-section-motion web forward? land)
+            (let [starts (icollect [_ marker (ipairs (heading-markers web))]
+                           (caret-index marker))
+                  _ (table.sort starts)
+                  order (if forward? starts
+                            (fcollect [k (length starts) 1 -1] (. starts k)))
+                  found (accumulate [found nil _ start (ipairs order) &until found]
+                          (let [j (land start)]
+                            (when (and j (if forward? (> j i) (< j i)))
+                              j)))]
+              (or found
+                  (if forward?
+                      (caret-step web state.text-end -1)
+                      (caret-from web 0))))))))
 
   (fn caret-bounds []
     (let [state (c.deref session)]
@@ -2956,16 +2956,16 @@ them up from noise.)"
     the selection where the page can't show it."
     (let [state (c.deref session)]
       (let [web state.web
-          pieces []]
-      (var i (caret-from web from))
-      (for [_ 1 max-lines &until (or (not i) (>= i to))]
-        (let [(_ line-to) (caret-line web i)
-              stop (math.min (if (and line-to (> line-to i)) line-to (+ i 1)) to)
-              last (caret-last web i stop)]
-          (when last
-            (table.insert pieces [i last]))
-          (set i (caret-from web stop))))
-      pieces)))
+            pieces []]
+        (var i (caret-from web from))
+        (for [_ 1 max-lines &until (or (not i) (>= i to))]
+          (let [(_ line-to) (caret-line web i)
+                stop (math.min (if (and line-to (> line-to i)) line-to (+ i 1)) to)
+                last (caret-last web i stop)]
+            (when last
+              (table.insert pieces [i last]))
+            (set i (caret-from web stop))))
+        pieces)))
 
   (fn selection-rectangles [frame]
     "The selection's lines drawn in FRAME, Chromium's being drawn rather than
@@ -2973,15 +2973,15 @@ them up from noise.)"
     range's across elements are the whole page's."
     (let [state (c.deref session)]
       (icollect [_ [first last] (ipairs (or state.pieces []))]
-      (let [a (caret-stop state.web first)
-            b (caret-stop state.web last)]
-        (when (and a b (inside? frame (center a)))
-          (let [top (math.min a.y b.y)]
-            {:type :rectangle :action :fill
-             :frame {:x (- a.x frame.x) :y (- top frame.y)
-                     :w (- (+ b.x b.w) a.x)
-                     :h (- (math.max (+ a.y a.h) (+ b.y b.h)) top)}
-             :fillColor {:hex palette.caret :alpha 0.4}}))))))
+        (let [a (caret-stop state.web first)
+              b (caret-stop state.web last)]
+          (when (and a b (inside? frame (center a)))
+            (let [top (math.min a.y b.y)]
+              {:type :rectangle :action :fill
+               :frame {:x (- a.x frame.x) :y (- top frame.y)
+                       :w (- (+ b.x b.w) a.x)
+                       :h (- (math.max (+ a.y a.h) (+ b.y b.h)) top)}
+               :fillColor {:hex palette.caret :alpha 0.4}}))))))
 
   (fn floating-composer [web view]
     "The top of a chat's composer, a text field floating over the bottom of
@@ -3016,51 +3016,51 @@ them up from noise.)"
     a chat's composer on Chromium."
     (let [state (c.deref session)]
       (let [parent (attr state.web :AXParent)
-          frame (if (and parent (= (attr parent :AXRole) :AXScrollArea))
-                    (attr parent :AXFrame)
-                    (attr state.web :AXFrame))
-          view (and frame (intersection frame (screen-clip)))]
-      (when (and view state.tape? (= nil state.composer-top))
-        (c.assoc! state :composer-top (floating-composer state.web view)))
-      (if (and view state.tape? state.composer-top
-               (< view.y state.composer-top (+ view.y view.h)))
-          {:x view.x :y view.y :w view.w :h (- state.composer-top view.y)}
-          view))))
+            frame (if (and parent (= (attr parent :AXRole) :AXScrollArea))
+                      (attr parent :AXFrame)
+                      (attr state.web :AXFrame))
+            view (and frame (intersection frame (screen-clip)))]
+        (when (and view state.tape? (= nil state.composer-top))
+          (c.assoc! state :composer-top (floating-composer state.web view)))
+        (if (and view state.tape? state.composer-top
+                 (< view.y state.composer-top (+ view.y view.h)))
+            {:x view.x :y view.y :w view.w :h (- state.composer-top view.y)}
+            view))))
 
   (fn caret-title []
     (let [state (c.deref session)]
       (.. (case state.visual
-          :char "Caret: visual"
-          :line "Caret: visual line"
-          _ "Caret")
-        (if state.pending (.. "  " state.pending) ""))))
+            :char "Caret: visual"
+            :line "Caret: visual line"
+            _ "Caret")
+          (if state.pending (.. "  " state.pending) ""))))
 
   (fn render-caret []
     (let [state (c.deref session)]
       (let [bounds (caret-bounds)
-          anchor (and state.visual state.tape? (caret-stop state.web state.anchor))]
-      ;; Where to find them again should Chromium redraw their text.
-      (when bounds
-        (c.assoc! state :cursor-point (center bounds)))
-      (when anchor
-        (c.assoc! state :anchor-point (center anchor)))
-      (each [_ {: canvas : frame : screen} (ipairs state.canvases)]
-        (let [elements (selection-rectangles frame)]
-          (when (and (c.deref hud-shown?) (= (: screen :id) state.hud-screen))
-            (each [_ element (ipairs (hud-elements frame (which-key.bottom-frame screen)
-                                                   (caret-title) palette.caret
-                                                   (caret-bindings state.visual)))]
-              (table.insert elements element)))
-          (when (and bounds (inside? frame (center bounds)))
-            (table.insert elements
-                          {:type :rectangle :action :strokeAndFill
-                           :frame {:x (- bounds.x frame.x) :y (- bounds.y frame.y)
-                                   :w bounds.w :h bounds.h}
-                           ;; Outlined in dark to show on light pages too.
-                           :fillColor {:hex palette.cursor :alpha 0.75}
-                           :strokeColor {:hex palette.border}
-                           :strokeWidth 1.5}))
-          (: canvas :replaceElements elements))))))
+            anchor (and state.visual state.tape? (caret-stop state.web state.anchor))]
+        ;; Where to find them again should Chromium redraw their text.
+        (when bounds
+          (c.assoc! state :cursor-point (center bounds)))
+        (when anchor
+          (c.assoc! state :anchor-point (center anchor)))
+        (each [_ {: canvas : frame : screen} (ipairs state.canvases)]
+          (let [elements (selection-rectangles frame)]
+            (when (and (c.deref hud-shown?) (= (: screen :id) state.hud-screen))
+              (each [_ element (ipairs (hud-elements frame (which-key.bottom-frame screen)
+                                                     (caret-title) palette.caret
+                                                     (caret-bindings state.visual)))]
+                (table.insert elements element)))
+            (when (and bounds (inside? frame (center bounds)))
+              (table.insert elements
+                            {:type :rectangle :action :strokeAndFill
+                             :frame {:x (- bounds.x frame.x) :y (- bounds.y frame.y)
+                                     :w bounds.w :h bounds.h}
+                             ;; Outlined in dark to show on light pages too.
+                             :fillColor {:hex palette.cursor :alpha 0.75}
+                             :strokeColor {:hex palette.border}
+                             :strokeWidth 1.5}))
+            (: canvas :replaceElements elements))))))
 
   (fn reveal-caret []
     "Scroll the page so that a few lines around the cursor show."
@@ -3079,131 +3079,131 @@ them up from noise.)"
     cursor, both included, or the whole lines they are on."
     (let [state (c.deref session)]
       (let [web state.web
-          lo (math.min state.anchor state.index)
-          hi (math.max state.anchor state.index)]
-      (if (= state.visual :line)
-          (let [(from) (caret-line web lo)
-                (_ to) (caret-line web hi)]
-            (values (or from lo) (or to (+ hi 1))))
-          (values lo (+ hi 1))))))
+            lo (math.min state.anchor state.index)
+            hi (math.max state.anchor state.index)]
+        (if (= state.visual :line)
+            (let [(from) (caret-line web lo)
+                  (_ to) (caret-line web hi)]
+              (values (or from lo) (or to (+ hi 1))))
+            (values lo (+ hi 1))))))
 
   (fn select-caret-range []
     "Select the page's text from the anchor to the cursor; on Chromium, which
     ignores this, note the lines to draw instead."
     (let [state (c.deref session)]
       (let [(from to) (caret-selection)]
-      (if state.tape?
-          (c.assoc! state :pieces (selection-pieces from to))
-          (let [range (index-range state.web from to)]
-            (when range
-              (pcall #(: state.web :setAttributeValue :AXSelectedTextMarkerRange
-                         range))))))))
+        (if state.tape?
+            (c.assoc! state :pieces (selection-pieces from to))
+            (let [range (index-range state.web from to)]
+              (when range
+                (pcall #(: state.web :setAttributeValue :AXSelectedTextMarkerRange
+                           range))))))))
 
   (fn move-caret [i ?goal-x ?stay]
     "Put the cursor on I; ?GOAL-X is the column vertical moves keep to. The
     page scrolls to show it unless ?STAY."
     (let [state (c.deref session)]
       (when i
-      (c.assoc! state :index i)
-      (c.assoc! state :goal-x ?goal-x)
-      (when state.tape?
-        (c.assoc! state :cursor (caret-marker i)))
-      (when state.visual
-        (select-caret-range))
-      (when (not ?stay)
-        (reveal-caret))
-      (render-caret))))
+        (c.assoc! state :index i)
+        (c.assoc! state :goal-x ?goal-x)
+        (when state.tape?
+          (c.assoc! state :cursor (caret-marker i)))
+        (when state.visual
+          (select-caret-range))
+        (when (not ?stay)
+          (reveal-caret))
+        (render-caret))))
 
   (fn set-visual [kind]
     "Select by KIND, :char or :line, from the cursor on, or switch to it while
     selecting; KIND again, or nil, stops selecting."
     (let [state (c.deref session)]
       (if (or (not kind) (= kind state.visual))
-        (do
-          (c.assoc! state :visual nil)
-          (c.assoc! state :pieces nil)
-          (deselect-web state.web))
-        (do
-          (when (not state.visual)
-            (c.assoc! state :anchor state.index)
-            (c.assoc! state :anchor-marker state.cursor)
-            ;; Focused, the page shows the selection as active.
-            (pcall #(: state.web :setAttributeValue :AXFocused true)))
-          (c.assoc! state :visual kind)
-          (select-caret-range)))
-    (render-caret)))
+          (do
+            (c.assoc! state :visual nil)
+            (c.assoc! state :pieces nil)
+            (deselect-web state.web))
+          (do
+            (when (not state.visual)
+              (c.assoc! state :anchor state.index)
+              (c.assoc! state :anchor-marker state.cursor)
+              ;; Focused, the page shows the selection as active.
+              (pcall #(: state.web :setAttributeValue :AXFocused true)))
+            (c.assoc! state :visual kind)
+            (select-caret-range)))
+      (render-caret)))
 
   (fn yank-selection []
     "Copy the selected text and stop selecting, the cursor at its start, as
     Vim does."
     (let [state (c.deref session)]
       (let [(from to) (caret-selection)
-          range (index-range state.web from to)
-          start (math.min state.anchor state.index)]
-      (copy-text (let [text (and range
-                                 (if state.tape?
-                                     (chromium-string state.web (: range :startMarker)
-                                                      (: range :endMarker))
-                                     (param state.web :AXStringForTextMarkerRange
-                                            range)))]
-                   ;; Lines end with one line break, however far apart blocks are.
-                   (if (and text (= state.visual :line)) (pick-values 1 (text:gsub "\n+$" "\n"))
-                       text)))
-      (c.assoc! state :index start)
-      (when state.tape?
-        (c.assoc! state :cursor (caret-marker start)))
-      (c.assoc! state :goal-x nil)
-      (set-visual nil)
-      (reveal-caret))))
+            range (index-range state.web from to)
+            start (math.min state.anchor state.index)]
+        (copy-text (let [text (and range
+                                   (if state.tape?
+                                       (chromium-string state.web (: range :startMarker)
+                                                        (: range :endMarker))
+                                       (param state.web :AXStringForTextMarkerRange
+                                              range)))]
+                     ;; Lines end with one line break, however far apart blocks are.
+                     (if (and text (= state.visual :line)) (pick-values 1 (text:gsub "\n+$" "\n"))
+                         text)))
+        (c.assoc! state :index start)
+        (when state.tape?
+          (c.assoc! state :cursor (caret-marker start)))
+        (c.assoc! state :goal-x nil)
+        (set-visual nil)
+        (reveal-caret))))
 
   (fn swap-caret-ends []
     (let [state (c.deref session)]
       (let [anchor state.anchor]
-      (c.assoc! state :anchor state.index)
-      (c.assoc! state :anchor-marker state.cursor)
-      (move-caret anchor))))
+        (c.assoc! state :anchor state.index)
+        (c.assoc! state :anchor-marker state.cursor)
+        (move-caret anchor))))
 
   (fn resync []
     (let [state (c.deref session)]
       (sync-tape)
-    (when state.visual
-      (select-caret-range))))
+      (when state.visual
+        (select-caret-range))))
 
   (fn follow-caret []
     "Redraw the cursor, as the page can scroll by other means; on Chromium,
     first find it again if the page redrew its text."
     (let [state (c.deref session)]
       (when (and state.tape? (not state.lost) (not (caret-bounds)))
-      (resync)
-      (c.assoc! state :lost (not (caret-bounds))))
-    (render-caret)))
+        (resync)
+        (c.assoc! state :lost (not (caret-bounds))))
+      (render-caret)))
 
   (fn line-from [i direction goal]
     "The character in column GOAL of the line after I's, for DIRECTION 1, or
     before it, for -1."
     (let [state (c.deref session)]
       (let [web state.web
-          (from to) (caret-line web i)
-          next (when from
-                 (if (> direction 0)
-                     (caret-step web (- to 1) 1)
-                     (caret-step web from -1)))
-          (next-from next-to) (when next (caret-line web next))]
-      (when next-from
-        (or (caret-at-x web next-from next-to goal) next)))))
+            (from to) (caret-line web i)
+            next (when from
+                   (if (> direction 0)
+                       (caret-step web (- to 1) 1)
+                       (caret-step web from -1)))
+            (next-from next-to) (when next (caret-line web next))]
+        (when next-from
+          (or (caret-at-x web next-from next-to goal) next)))))
 
   (fn caret-goal []
     (let [state (c.deref session)]
       (let [bounds (caret-bounds)]
-      (or state.goal-x (and bounds (+ bounds.x (/ bounds.w 2)))))))
+        (or state.goal-x (and bounds (+ bounds.x (/ bounds.w 2)))))))
 
   (fn caret-vertical [direction]
     "Move the cursor a line down (DIRECTION 1) or up (-1), keeping to its
     column."
     (let [state (c.deref session)]
       (let [goal (caret-goal)]
-      (when goal
-        (move-caret (line-from state.index direction goal) goal)))))
+        (when goal
+          (move-caret (line-from state.index direction goal) goal)))))
 
   (fn scroll-caret [direction amount]
     "Scroll the page down (DIRECTION 1) or up (-1) by AMOUNT: :line, as
@@ -3213,50 +3213,50 @@ them up from noise.)"
     moves first, the page as it shows now."
     (let [state (c.deref session)]
       (let [bounds (caret-bounds)
-          view (caret-viewport)
-          goal (caret-goal)]
-      (when (and bounds view goal)
-        (let [half? (= amount :half)
-              dy (case amount
-                   :half (math.floor (/ view.h 2))
-                   :page (math.max bounds.h (- view.h (* 2 bounds.h)))
-                   _ bounds.h)
-              margin (* 3 bounds.h)
-              far-enough? (if half?
-                              #(>= (* direction (- $.y bounds.y)) (- dy (/ $.h 2)))
-                              (> direction 0)
-                              #(>= (- $.y dy) (+ view.y margin))
-                              #(<= (+ $.y $.h dy margin) (+ view.y view.h)))]
-          (var i state.index)
-          (var at bounds)
-          (for [_ 1 max-lines &until (or (not at) (far-enough? at))]
-            (let [next (line-from i direction goal)
-                  next-bounds (and next (caret-stop state.web next))]
-              (if next-bounds
-                  (do (set i next) (set at next-bounds))
-                  (set at nil))))
-          (when (not= i state.index)
-            (move-caret i goal true))
-          ;; Where to find the ends again, should Chromium redraw their text
-          ;; before they next show: as far up or down as the page goes.
-          (each [_ point (pairs {:cursor state.cursor-point :anchor state.anchor-point})]
-            (set point.y (- point.y (* direction dy))))
-          (scroll-at (center view) 0 (* -1 direction dy))
-          ;; Should the page not scroll as far, at its end, say.
-          (let [web state.web]
-            (c.assoc! state :revealer
-                 (hs.timer.doAfter caret-follow-interval
-                                   #(when (= (?. (c.deref session) :web) web)
-                                      (reveal-caret)
-                                      (render-caret))))))))))
+            view (caret-viewport)
+            goal (caret-goal)]
+        (when (and bounds view goal)
+          (let [half? (= amount :half)
+                dy (case amount
+                     :half (math.floor (/ view.h 2))
+                     :page (math.max bounds.h (- view.h (* 2 bounds.h)))
+                     _ bounds.h)
+                margin (* 3 bounds.h)
+                far-enough? (if half?
+                                #(>= (* direction (- $.y bounds.y)) (- dy (/ $.h 2)))
+                                (> direction 0)
+                                #(>= (- $.y dy) (+ view.y margin))
+                                #(<= (+ $.y $.h dy margin) (+ view.y view.h)))]
+            (var i state.index)
+            (var at bounds)
+            (for [_ 1 max-lines &until (or (not at) (far-enough? at))]
+              (let [next (line-from i direction goal)
+                    next-bounds (and next (caret-stop state.web next))]
+                (if next-bounds
+                    (do (set i next) (set at next-bounds))
+                    (set at nil))))
+            (when (not= i state.index)
+              (move-caret i goal true))
+            ;; Where to find the ends again, should Chromium redraw their text
+            ;; before they next show: as far up or down as the page goes.
+            (each [_ point (pairs {:cursor state.cursor-point :anchor state.anchor-point})]
+              (set point.y (- point.y (* direction dy))))
+            (scroll-at (center view) 0 (* -1 direction dy))
+            ;; Should the page not scroll as far, at its end, say.
+            (let [web state.web]
+              (c.assoc! state :revealer
+                        (hs.timer.doAfter caret-follow-interval
+                                          #(when (= (?. (c.deref session) :web) web)
+                                             (reveal-caret)
+                                             (render-caret))))))))))
 
   (fn caret-line-end [end?]
     (let [state (c.deref session)]
       (let [(from to) (caret-line state.web state.index)]
-      (when from
-        (if end?
-            (move-caret (caret-last state.web from to) math.huge)
-            (move-caret (caret-first state.web from to)))))))
+        (when from
+          (if end?
+              (move-caret (caret-last state.web from to) math.huge)
+              (move-caret (caret-first state.web from to)))))))
 
   (local shifted-keys {"9" "(" "0" ")" "[" "{" "]" "}" "4" "$" "/" "?"})
 
@@ -3304,42 +3304,42 @@ them up from noise.)"
     selection is only drawn, Cmd-c copies it as y does."
     (let [state (c.deref session)]
       (let [key (. hs.keycodes.map (: event :getKeyCode))
-          flags (: event :getFlags)
-          typed (typed-key event)
-          pending state.pending
-          keys (if pending (.. pending (or typed "")) typed)
-          motion (and keys (. caret-motions keys))]
-      (c.assoc! state :pending nil)
-      (when state.tape?
-        (resync)
-        (c.assoc! state :lost false))
-      (if (and flags.ctrl (= key :g)) (do (hide-hints) true)
-          motion (do (move-caret (motion state.web state.index)) true)
-          ;; Any other key after a prefix only cancels it, as in Vim.
-          pending (do (render-caret) true)
-          (and typed (. caret-prefixes typed))
-          (do (c.assoc! state :pending typed) (render-caret) true)
-          (= key :escape) (do (if state.visual (set-visual nil) (hide-hints)) true)
-          (= typed :q) (do (hide-hints) true)
-          (= typed :v) (do (set-visual :char) true)
-          (= typed :V) (do (set-visual :line) true)
-          (and (= typed :y) state.visual) (do (yank-selection) true)
-          (and (= typed :o) state.visual) (do (swap-caret-ends) true)
-          (and flags.ctrl (= key :e)) (do (scroll-caret 1 :line) true)
-          (and flags.ctrl (= key :y)) (do (scroll-caret -1 :line) true)
-          (and flags.ctrl (= key :d)) (do (scroll-caret 1 :half) true)
-          (and flags.ctrl (= key :u)) (do (scroll-caret -1 :half) true)
-          (and flags.ctrl (= key :f)) (do (scroll-caret 1 :page) true)
-          (and flags.ctrl (= key :b)) (do (scroll-caret -1 :page) true)
-          (= typed :j) (do (caret-vertical 1) true)
-          (= typed :k) (do (caret-vertical -1) true)
-          (= typed :0) (do (caret-line-end false) true)
-          (= typed "$") (do (caret-line-end true) true)
-          (= typed "?") (do (toggle-hud) (render-caret) true)
-          ;; Chromium's selection is only drawn, so Cmd-c can't copy it.
-          (and flags.cmd (= key :c) state.visual state.tape?)
-          (do (yank-selection) (hide-hints) true)
-          (do (hide-hints) false)))))
+            flags (: event :getFlags)
+            typed (typed-key event)
+            pending state.pending
+            keys (if pending (.. pending (or typed "")) typed)
+            motion (and keys (. caret-motions keys))]
+        (c.assoc! state :pending nil)
+        (when state.tape?
+          (resync)
+          (c.assoc! state :lost false))
+        (if (and flags.ctrl (= key :g)) (do (hide-hints) true)
+            motion (do (move-caret (motion state.web state.index)) true)
+            ;; Any other key after a prefix only cancels it, as in Vim.
+            pending (do (render-caret) true)
+            (and typed (. caret-prefixes typed))
+            (do (c.assoc! state :pending typed) (render-caret) true)
+            (= key :escape) (do (if state.visual (set-visual nil) (hide-hints)) true)
+            (= typed :q) (do (hide-hints) true)
+            (= typed :v) (do (set-visual :char) true)
+            (= typed :V) (do (set-visual :line) true)
+            (and (= typed :y) state.visual) (do (yank-selection) true)
+            (and (= typed :o) state.visual) (do (swap-caret-ends) true)
+            (and flags.ctrl (= key :e)) (do (scroll-caret 1 :line) true)
+            (and flags.ctrl (= key :y)) (do (scroll-caret -1 :line) true)
+            (and flags.ctrl (= key :d)) (do (scroll-caret 1 :half) true)
+            (and flags.ctrl (= key :u)) (do (scroll-caret -1 :half) true)
+            (and flags.ctrl (= key :f)) (do (scroll-caret 1 :page) true)
+            (and flags.ctrl (= key :b)) (do (scroll-caret -1 :page) true)
+            (= typed :j) (do (caret-vertical 1) true)
+            (= typed :k) (do (caret-vertical -1) true)
+            (= typed :0) (do (caret-line-end false) true)
+            (= typed "$") (do (caret-line-end true) true)
+            (= typed "?") (do (toggle-hud) (render-caret) true)
+            ;; Chromium's selection is only drawn, so Cmd-c can't copy it.
+            (and flags.cmd (= key :c) state.visual state.tape?)
+            (do (yank-selection) (hide-hints) true)
+            (do (hide-hints) false)))))
 
   (fn [hint]
     "Put a cursor at the start of HINT, a web text line, to move it with
@@ -3356,27 +3356,27 @@ them up from noise.)"
           (minibuffer.message "The caret only works on web pages for now")
           (do
             (c.reset! session {:web web
-                        :index start
-                        :text-start (if tape? (- math.huge) 0)
-                        :text-end text-end
-                        : tape?
-                        :cursor hint.start
-                        :before? (marker-order web)
-                        :hud-screen (: (hs.screen.mainScreen) :id)
-                        :canvases (make-canvases)
-                        :tap (hs.eventtap.new [types.keyDown] on-caret-key)})
+                               :index start
+                               :text-start (if tape? (- math.huge) 0)
+                               :text-end text-end
+                               : tape?
+                               :cursor hint.start
+                               :before? (marker-order web)
+                               :hud-screen (: (hs.screen.mainScreen) :id)
+                               :canvases (make-canvases)
+                               :tap (hs.eventtap.new [types.keyDown] on-caret-key)})
             (let [state (c.deref session)]
-            (when tape?
-              (reset-tape hint.start))
-            (when (not (caret-stop web start))
-              (c.assoc! state :index (or (caret-step web start 1) start))
               (when tape?
-                (c.assoc! state :cursor (caret-marker state.index))))
-            ;; The cursor follows the page as it scrolls by other means.
-            (c.assoc! state :follower (hs.timer.doEvery caret-follow-interval
-                                                  follow-caret))
-            (render-caret)
-            (: state.tap :start)))))))
+                (reset-tape hint.start))
+              (when (not (caret-stop web start))
+                (c.assoc! state :index (or (caret-step web start 1) start))
+                (when tape?
+                  (c.assoc! state :cursor (caret-marker state.index))))
+              ;; The cursor follows the page as it scrolls by other means.
+              (c.assoc! state :follower (hs.timer.doEvery caret-follow-interval
+                                                          follow-caret))
+              (render-caret)
+              (: state.tap :start)))))))
 
 (set caret-mode (define-caret-mode))
 
