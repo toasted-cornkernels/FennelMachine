@@ -23,6 +23,12 @@
                     (is.eq? line.app :Desktop "desktop label")
                     (is.eq? line.mode :Global "global mode")
                     (is.eq? line.time "12:34" :clock))))
+            (it "lists minor modes after the major mode"
+                (fn []
+                  (is.eq? (. (modeline.line-data :Safari nil :Safari "12:34" {}
+                                                 [:Reader])
+                             :mode) "Safari Reader"
+                          "major then minor")))
             (it "spans the screen at Emacs mode-line height"
                 (fn []
                   (is.table-eq? (modeline.frame-above {:x 0

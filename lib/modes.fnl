@@ -14,6 +14,10 @@ command in the global command registry.
             {:key :t :title :toolbar
              :items [{:key :s :title :show :command :safari.toolbar.show}]}]}
 
+A mode may list :minor-modes, {:title str :on? (fn [app] ...)} tables; the
+modeline shows the titles of those that are on after the mode's own, e.g.
+`Safari Reader`.
+
 Commands are {:title str :fn (fn [app] ...)} tables keyed by a dotted id. They
 receive the application they act on and can be run without a key sequence via
 execute-command.

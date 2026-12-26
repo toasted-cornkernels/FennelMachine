@@ -1,7 +1,14 @@
 "A small, Emacs-inspired status line for the frontmost application."
 
-(local {: atom : deref : reset! : assoc : find-first : includes?}
-       (require :lib.core))
+(local {: atom
+        : deref
+        : reset!
+        : swap!
+        : assoc
+        : concat
+        : keep
+        : find-first
+        : includes?} (require :lib.core))
 
 (local theme (require :lib.theme))
 (local palette theme.palette)
@@ -40,18 +47,21 @@
                     :frame nil
                     :system nil
                     :system-at 0
+                    :minor nil
                     :last nil}))
 
 (local blueutil-path
        (find-first #(hs.fs.attributes $1)
                    [:/opt/homebrew/bin/blueutil :/usr/local/bin/blueutil]))
 
-(fn line-data [app-name window-title mode-title time system]
-  "Build status segments for the frontmost application."
+(fn line-data [app-name window-title mode-title time system ?minor-titles]
+  "Build status segments for the frontmost application. The mode segment lists
+  the major mode, then ?MINOR-TITLES, as Emacs' mode line does."
   (let [window-title (and window-title (not= window-title "") window-title)]
     {:app (or app-name :Desktop)
      :title window-title
-     :mode (or mode-title :Global)
+     :mode (str.join " "
+                     (concat [(or mode-title :Global)] (or ?minor-titles [])))
      : time
      : system}))
 
@@ -109,13 +119,27 @@
                         :bluetooth "BT:…"
                         :battery "Bat:…"})))
 
-(fn mode-title [app]
+(fn mode-of [app]
   (when app
     (let [bundle-id (app:bundleID)
-          modes (require :lib.modes)
-          mode (find-first #(includes? $1.bundle-ids bundle-id)
-                           (modes.all-modes))]
-      (and mode (or mode.title mode.id)))))
+          modes (require :lib.modes)]
+      (find-first #(includes? $1.bundle-ids bundle-id) (modes.all-modes)))))
+
+(fn mode-title [app]
+  (let [mode (mode-of app)]
+    (and mode (or mode.title mode.id))))
+
+(fn minor-mode-titles [app mode]
+  "Titles of MODE's :minor-modes whose :on? is true for APP."
+  (keep #(let [(ok? on?) (pcall $1.on? app)]
+           (when (and ok? on?) $1.title))
+        (or (?. mode :minor-modes) [])))
+
+(fn current-minor-titles [app]
+  "The cached minor modes, when they were read from APP."
+  (let [{: minor} (deref state)]
+    (when (and app minor (= minor.pid (app:pid)))
+      minor.titles)))
 
 (fn frame-above [frame]
   "Return the full-width, Emacs-height mode-line frame above FRAME."
@@ -142,7 +166,8 @@
               now (os.time)
               system (refresh-system)
               data (line-data (and app (app:name)) (and window (window:title))
-                              mode (os.date "%H:%M") system)
+                              mode (os.date "%H:%M") system
+                              (current-minor-titles app))
               text-width (- frame.w (* 2 pad-x))
               max-chars (math.max 1
                                   (math.floor (/ text-width (* font-size 0.65))))
@@ -227,6 +252,15 @@
                              {: left : right : colors : frame} :system system
                              :system-at (or previous.system-at now)))))))))
 
+;; Minor modes are read through menus, which takes milliseconds, so they are
+;; refreshed off the keypress path and rendered from the cache.
+(fn refresh-minor-modes []
+  (when (. (deref state) :visible)
+    (let [app (hs.application.frontmostApplication)
+          titles (minor-mode-titles app (mode-of app))]
+      (swap! state assoc :minor {:pid (and app (app:pid)) : titles})
+      (render))))
+
 (fn show [menu-frame]
   "Show the modeline above MENU-FRAME using its existing canvas."
   (let [previous (deref state)]
@@ -240,7 +274,8 @@
       (when previous.canvas
         (: previous.canvas :frame (frame-above menu-frame))
         (: previous.canvas :show))
-      (render))
+      (render)
+      (hs.timer.doAfter 0 refresh-minor-modes))
     nil))
 
 (fn hide []
@@ -271,6 +306,7 @@
                    :frame nil
                    :system nil
                    :system-at 0
+                   :minor nil
                    :last nil})))
 
 (fn init [config]
@@ -281,8 +317,9 @@
     (when enabled
       (update-system)
       (let [watcher (hs.application.watcher.new (fn [_name _event _app]
-                                                  (render)))
-            timer (hs.timer.new 1 render)
+                                                  (render)
+                                                  (refresh-minor-modes)))
+            timer (hs.timer.new 1 refresh-minor-modes)
             system-timer (hs.timer.new system-refresh-seconds update-system)]
         (reset! state (assoc (deref state) :watcher watcher :timer timer
                              :system-timer system-timer)))))

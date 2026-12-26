@@ -736,6 +736,7 @@
         :title :Safari
         :bundle-ids [:com.apple.Safari]
         :commands (. (require :safari) :commands)
+        :minor-modes [{:title :Reader :on? (. (require :safari) :reader?)}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}
                  {:key "[" :title :back :command :safari.back}

@@ -20,6 +20,10 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
       (close-tab app)
       (close-window app)))
 
+(fn reader? [app]
+  "Whether Reader is showing in APP, Safari: its View menu offers Hide Reader."
+  (not= nil (: app :findMenuItem [:View "Hide Reader"])))
+
 (local tab-bar-path [:View "Always Show Tab Bar"])
 
 (fn wait-for [get on-found on-timeout]
@@ -251,4 +255,4 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
                                                   :fn toggle-tab-bar}}
                         menu-commands))
 
-{: commands}
+{: commands : reader?}
