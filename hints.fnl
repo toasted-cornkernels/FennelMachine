@@ -165,10 +165,9 @@ M-RET hovers.
                        :h cut.h}]]
           (c.filter #(and (> $.w 0) (> $.h 0)) pieces)))))
 
-(defn merge-pieces
-  "Join pieces sharing a whole edge, which cutting by several holes leaves
-  apart, e.g. a row's strips above and beside two overlapping windows."
-  [pieces]
+(def merge-pieces
+  ;; The helpers are made once, here: with metadata on, every closure made
+  ;; records its arglist, and these run for every element of a scan.
   (let [join (fn [a b]
                (cond
                  (and (= a.x b.x) (= a.w b.w)
@@ -183,27 +182,28 @@ M-RET hovers.
                      (accumulate [found nil j b (ipairs ps) &until found]
                        (when (> j i)
                          (when-let [ab (join a b)] [i j ab])))))]
-    ;; PIECES is fresh, from `uncovered`: joined in place, as a transient.
-    (loop [ps pieces]
-      (if-let [[i j ab] (joinable ps)]
-        (recur (doto ps (tset i ab) (table.remove j)))
-        ps))))
+    (fn merge-pieces [pieces]
+      "Join pieces sharing a whole edge, which cutting by several holes leaves
+  apart, e.g. a row's strips above and beside two overlapping windows."
+      ;; PIECES is fresh, from `uncovered`: joined in place, as a transient.
+      (if-let [[i j ab] (joinable pieces)]
+        (merge-pieces (doto pieces (tset i ab) (table.remove j)))
+        pieces))))
 
-(defn uncovered
-  "The largest part of RECT outside every one of HOLES, or nil if they cover
+(def uncovered
+  (let [cut (fn [pieces hole]
+              ;; Collected in place: this runs for every element of a scan,
+              ;; within its time budget.
+              (let [cut (c.transient [])]
+                (doseq [p pieces q (subtract p hole)]
+                  (c.conj! cut q))
+                (merge-pieces (c.persistent! cut))))
+        larger (fn [best p]
+                 (if (or (not best) (> (* p.w p.h) (* best.w best.h))) p best))]
+    (fn uncovered [rect holes]
+      "The largest part of RECT outside every one of HOLES, or nil if they cover
   it entirely, e.g. the uncovered half of a list row under another window."
-  [rect holes]
-  (let [pieces (c.reduce (fn [pieces hole]
-                           ;; Collected in place: this runs for every element
-                           ;; of a scan, within its time budget.
-                           (let [cut (c.transient [])]
-                             (doseq [p pieces q (subtract p hole)]
-                               (c.conj! cut q))
-                             (merge-pieces (c.persistent! cut))))
-                         [rect] holes)]
-    (c.reduce (fn [best p]
-                (if (or (not best) (> (* p.w p.h) (* best.w best.h))) p best))
-              nil pieces)))
+      (c.reduce larger nil (c.reduce cut [rect] holes)))))
 
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
