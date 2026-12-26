@@ -39,6 +39,25 @@ in one of two ways:
 Nested =:items= make submenus, so the whole leader tree is one data structure,
 which is also what the which-key panel and the help commands read.
 
+** macOS as Emacs
+
+FennelMachine maps macOS onto Emacs' vocabulary, and new features should
+follow the same mapping:
+
+| macOS                                 | Emacs       | Where                          |
+|---------------------------------------+-------------+--------------------------------|
+| an app's contents                     | buffer      | =buffers.fnl=                  |
+| which app it is                       | major mode  | =lib.modes=                    |
+| a macOS window                        | window      | =windows.fnl=, =buffers.fnl=   |
+| the window's title                    | buffer name | =lib.modeline=                 |
+| an app's special mode (Safari Reader) | minor mode  | a mode's =:minor-modes=        |
+
+So the modeline reads as Emacs' does: the window title as the buffer name,
+then the major mode followed by the minor modes that are on (=Safari Reader=).
+A mode's =:minor-modes= are ={:title :on?}= tables, where =:on?= takes the app
+and reads its state, usually from its menus. Those reads are slow, so the
+modeline caches them and refreshes the cache off the keypress path.
+
 ** Layers of keys
 
 - *Leader menus* (=Cmd-SPC=): =lib.modal= runs a small state machine
@@ -62,8 +81,8 @@ Everything is drawn with =hs.canvas= to look like Emacs:
   vertico/orderless-style narrowing. Pickers and prompts use it.
 - =lib.which-key=: the leader panel.
 - =lib.modeline=: a status line shown while which-key is open, with the
-  frontmost app, window title, configured app mode, clock and compact system
-  status fields.
+  frontmost app, window title (the buffer name), major and minor modes, clock
+  and compact system status fields.
 - =lib.help=: a =less=-like viewer for long text, such as the describe
   commands' output.
 - =lib.theme=: one shared =palette= that all of the above read when they draw.
