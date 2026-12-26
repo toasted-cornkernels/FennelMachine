@@ -81,11 +81,11 @@ Besides the themes, two choices follow something else:
 
 ;; Roles:
 ;;   bg border fg       panel background, its top edge and text
-;;   mode-line          help/modeline background; mode-line-fg its text
+;;   mode-line          the help viewer's mode-line background
+;;   mode-line-fg       mode-line text, and the separator above which-key
 ;;   key prefix dim     which-key keys (and the accent), +prefix groups and
 ;;                      minibuffer prompts, and secondary text
 ;;   selection match    the selected candidate, search matches in help
-;;   mode-line          the help viewer's mode line
 ;;   error warning      error messages, and the voice HUD's paused/limit states
 ;;   hint-*             keyboard hint labels: bg fg border, the typed part, the
 ;;                      colour of each pending action and of park, and the caret
@@ -158,6 +158,7 @@ Besides the themes, two choices follow something else:
 (local tron {:bg "#000000"
              :fg1 "#B0CCDC"
              :fg2 "#BBCCDD"
+             :fg4 "#CBECFF"
              :bg3 "#1B324B"
              :bg4 "#2B4255"
              :mode-line-bg "#3D5666"
@@ -192,7 +193,7 @@ Besides the themes, two choices follow something else:
                                       :selection tron.bg3
                                       :match tron.bg4
                                       :mode-line tron.mode-line-bg
-                                      :mode-line-fg tron.fg1
+                                      :mode-line-fg tron.fg4
                                       :error tron.lightred
                                       :warning tron.yellow
                                       :hint-bg tron.blue

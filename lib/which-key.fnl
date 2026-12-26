@@ -258,7 +258,10 @@ echo line such as `SPC w-` underneath.
         elements [{:type :rectangle :action :fill :fillColor {:hex palette.bg}}
                   {:type :rectangle
                    :action :fill
-                   :fillColor {:hex palette.border}
+                   ;; spacious-padding's subtle overline under the modeline
+                   :fillColor {:hex (if (modeline.enabled?)
+                                        palette.mode-line-fg
+                                        palette.border)}
                    :frame {:x 0 :y 0 :w frame.w :h 1}}
                   {:type :text
                    : text

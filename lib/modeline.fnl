@@ -161,7 +161,7 @@
               mode-text (truncate data.mode mode-chars)
               left (.. app-text (if (= title-text "") "" (.. "  " title-text)))
               right (str.join "  " [mode-text data.time system-text])
-              colors {:bg palette.mode-line
+              colors {:bg palette.bg
                       :text palette.mode-line-fg
                       :border palette.border
                       :fg palette.fg
@@ -184,7 +184,7 @@
                                (: :behavior [:canJoinAllSpaces :stationary])))
                   elements [{:type :rectangle
                              :action :fill
-                             :fillColor {:hex palette.mode-line}}
+                             :fillColor {:hex palette.bg}}
                             {:type :rectangle
                              :action :fill
                              :fillColor {:hex palette.border}
@@ -289,4 +289,8 @@
 
   (fn cleanup [] (dispose)))
 
-{: init : show : hide : line-data : frame-above}
+(fn enabled? []
+  "Whether the modeline is enabled in config."
+  (. (deref state) :enabled))
+
+{: init : show : hide : enabled? : line-data : frame-above}
