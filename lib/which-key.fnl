@@ -31,8 +31,13 @@ echo line such as `SPC w-` underneath.
 (local min-rows 6)
 (local column-gap "  ")
 (local separator " : ")
-(local pad-x 14)
-(local pad-y 8)
+;; Emacs with spacious-padding: a 15 pt frame border, 8 pt fringes and
+;; `line-spacing' 0.1 (2 pt on 21 pt lines).
+(local frame-border 15)
+(local fringe-width 8)
+(local line-spacing 2)
+(local pad-x (+ frame-border fringe-width))
+(local pad-y frame-border)
 
 (local font-name
        (let [preferred :D2CodingLigatureNF
@@ -167,8 +172,10 @@ echo line such as `SPC w-` underneath.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (fn styled [s color]
-  (hs.styledtext.new s {:font {:name font-name :size font-size}
-                        :color {:hex color}}))
+  (hs.styledtext.new s
+                     {:font {:name font-name :size font-size}
+                      :color {:hex color}
+                      :paragraphStyle {:lineSpacing line-spacing}}))
 
 (fn pad-left [s w]
   (.. (string.rep " " (- w (width s))) s))
@@ -286,5 +293,8 @@ echo line such as `SPC w-` underneath.
  : palette
  : font-name
  : font-size
+ : pad-x
+ : pad-y
+ : line-spacing
  : char-width
  : bottom-frame}

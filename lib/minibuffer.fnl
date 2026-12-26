@@ -20,7 +20,14 @@ in any order, anywhere in a candidate.
 
 (require-macros :lib.clojure)
 (local which-key (require :lib.which-key))
-(local {: palette : font-name : font-size : emacs-key} (require :lib.which-key))
+(local {: palette
+        : font-name
+        : font-size
+        : emacs-key
+        : pad-x
+        : pad-y
+        : line-spacing} (require :lib.which-key))
+
 (local {: atom
         : deref
         : reset!
@@ -38,8 +45,6 @@ in any order, anywhere in a candidate.
 (local str (require :lib.string))
 
 (local max-rows 10)
-(local pad-x 14)
-(local pad-y 8)
 (local echo-seconds 3)
 (local flash-seconds 1.5)
 
@@ -71,6 +76,8 @@ in any order, anywhere in a candidate.
                                                       :size font-size})
                       :h))
 
+(local row-height (+ line-height line-spacing))
+
 (fn screen-frame []
   (which-key.bottom-frame (or (hs.screen.mainScreen) (hs.screen.primaryScreen))))
 
@@ -85,7 +92,7 @@ in any order, anywhere in a candidate.
   "Show LINES, each {:left styled-text :right styled-text? :bg colour?}, in a full-width
   strip at the bottom of the screen, highlighting line SELECTED-LINE."
   (let [frame (screen-frame)
-        h (+ (* (length lines) line-height) (* 2 pad-y))
+        h (+ (* (length lines) row-height) (* 2 pad-y))
         rect {:x frame.x :y (- (+ frame.y frame.h) h) :w frame.w : h}
         elements [{:type :rectangle :action :fill :fillColor {:hex palette.bg}}
                   {:type :rectangle
@@ -97,12 +104,12 @@ in any order, anywhere in a candidate.
                        :action :fill
                        :fillColor {:hex palette.selection}
                        :frame {:x 0
-                               :y (+ pad-y (* (- selected-line 1) line-height))
+                               :y (+ pad-y (* (- selected-line 1) row-height))
                                :w frame.w
-                               :h line-height}}))
+                               :h row-height}}))
     (each [i line (ipairs lines)]
       (let [text-frame {:x pad-x
-                        :y (+ pad-y (* (- i 1) line-height))
+                        :y (+ pad-y (* (- i 1) row-height))
                         :w (- frame.w (* 2 pad-x))
                         :h (+ line-height 2)}]
         (when line.bg
@@ -112,7 +119,7 @@ in any order, anywhere in a candidate.
                            :frame {:x 0
                                    :y text-frame.y
                                    :w frame.w
-                                   :h line-height}}))
+                                   :h row-height}}))
         (conj! elements {:type :text :text line.left :frame text-frame})
         (when line.right
           (conj! elements {:type :text :text line.right :frame text-frame}))))
