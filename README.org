@@ -1108,3 +1108,8 @@ print(modes["describe-mode"]("safari-mode"))
 print(hs.inspect(modes["describe-key"]("safari-mode", {"t", "s"})))
 print(hs.inspect(modes["list-commands"]()))
 #+end_src
+
+** Writing a module
+
+=DESIGN.org= explains how FennelMachine is put together and walks through
+writing a module of your own. =AGENTS.md= has the code style rules.

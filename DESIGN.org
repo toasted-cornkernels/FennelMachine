@@ -1,0 +1,183 @@
+* How FennelMachine works
+
+This is for anyone reading or changing the code. =README.org= covers the
+features and keys; =AGENTS.md= is the short rulebook for code style.
+
+The architecture described here (startup, =config.fnl= as data, ="module:fn"=
+actions, the modal state machines, per-app keys, =spacehammer.el=) comes from
+[[https://github.com/agzam/spacehammer][Spacehammer]], which FennelMachine is a fork of.
+
+** Startup
+
+1. =init.lua= adds Fennel's module searcher, with metadata turned on so
+   docstrings and arglists survive for the describe commands, and loads
+   =core.fnl=.
+2. =core.fnl= sets up a few globals (=alert=, =pprint=, =get-config=), starts the
+   file watcher that reloads Hammerspoon whenever a =.fnl= or =.lua= file
+   other than a test is saved, and requires =config.fnl=.
+3. It then calls =init= with the config on each module that needs it: hyper,
+   the leader menus, app and mode handling, windows, vim, the clipboard,
+   buffers, spaces, the launcher and pins. Whatever =init= returns, usually a
+   cleanup function or a watcher, is kept in the =resources= global so Lua's
+   garbage collector doesn't stop it.
+
+Modules that nothing requires at startup are loaded the first time a key
+needs them.
+
+** =config.fnl= is data
+
+=config.fnl= describes the keys and doesn't contain behaviour: menus, global
+keys, per-app keys and modes are plain tables. A menu item names what it runs
+in one of two ways:
+
+- =:action "windows:maximize-window-frame"=: a ="module:fn"= string.
+  =lib.bind= resolves it when the key is pressed, by requiring the module and
+  calling the exported function. That's why a module's exports are its public
+  interface, and why renaming one breaks the config.
+- =:action some-function=: a function, called directly.
+
+Nested =:items= make submenus, so the whole leader tree is one data structure,
+which is also what the which-key panel and the help commands read.
+
+** Layers of keys
+
+- *Leader menus* (=Cmd-SPC=): =lib.modal= runs a small state machine
+  (=lib.statemachine=), idle or active, moving between submenus while active;
+  =lib.which-key= draws the panel along the bottom of the screen.
+- *Per-app keys and menus*: =lib.apps= watches which app is frontmost, and
+  switches an app's =:keys= and =:items= on and off, running its lifecycle
+  hooks (=lib.lifecycle=).
+- *Modes* (=Cmd-Shift-,=, the local leader): =lib.modes= gives apps
+  Emacs-style major modes. A mode ties bundle ids to a keymap, a prefix trie
+  whose leaves name commands in one global registry, so every command can be
+  listed, described and run without its keys.
+- *Hyper*: =lib.hyper= turns one key (=F18= here) into a modifier, giving a
+  whole keyboard of bindings that can't clash with any app's.
+
+** The user interface
+
+Everything is drawn with =hs.canvas= to look like Emacs:
+
+- =lib.minibuffer=: the echo area (=message=) and =completing-read=, with
+  vertico/orderless-style narrowing. Pickers and prompts use it.
+- =lib.which-key=: the leader panel.
+- =lib.help=: a =less=-like viewer for long text, such as the describe
+  commands' output.
+- =lib.theme=: one shared =palette= that all of the above read when they draw.
+  Switching themes updates the palette in place, so whatever draws next uses
+  the new colours. This is a deliberate exception to "state lives in atoms":
+  the palette is read on every draw.
+
+** Talking to Emacs
+
+FennelMachine leans on Emacs and talks to it both ways:
+
+- =spacehammer.el= is the Emacs half. Hammerspoon calls its functions through
+  =emacsclient=: edit-with-Emacs, capture, and running Emacs commands from
+  modes. They call back through =hs= when they're done, for example to paste
+  the edited text back. Its =spacehammer-theme-sync-mode= pushes every Emacs
+  theme change to =lib.theme= the same way.
+- Other features (EMMS, the radio, "Open in Emacs") use =emacsclient=
+  directly. All of this needs Emacs' server running.
+- =repl.fnl= serves Fennel REPLs for =fennel-mode= through
+  =bin/hs-fennel-repl=, so you can evaluate code inside the running
+  Hammerspoon.
+
+** Introspection
+
+The describe commands under =Cmd-SPC h= work like Emacs' =describe-key= and
+=describe-function=. They rely on two things: =lib.hotkeys=, which records
+every hotkey's chord, callback and where it was bound, and Fennel's metadata,
+which keeps docstrings. So keep the docstrings on exported functions.
+
+** Code style
+
+The code is functional and close to Clojure, written in Fennel's own forms:
+
+- *State* lives in a few atoms per module, changed with =swap!= and =reset!=.
+  Finding where something changes means looking at a handful of calls rather
+  than at every function.
+- *Logic* goes in pure functions built from =lib.core= (=map=, =filter=,
+  =reduce=, =assoc=, =update=, =get-in=, ...) and =lib.string=. These can be
+  tested without driving the UI.
+- *Side effects* (=hs.*= calls, drawing) stay at the edges, in the functions
+  that keys call.
+- *Fennel first*: =fn=, =local=, =if=, =-?>= and the rest wherever Fennel
+  has the form. =lib.clojure= only adds what Fennel lacks: =when-let=,
+  =doseq=, =loop=, =into=, =condp=, =cond->=, =defmulti= and a few more.
+- *Formatting*: every file goes through =fnlfmt=.
+
+The rules, and the exceptions allowed in measured hot paths, are in
+=AGENTS.md=.
+
+** Tests
+
+=./run-test test/*-test.fnl= runs the tests inside the running Hammerspoon
+over its IPC port, so a test can use =hs= too. Tests are written with
+=describe= and =it=, and assert with =lib.testing.assert= (=is.eq?=, =is.ok?=,
+=is.not-eq?=). Tests of pure functions need no setup at all.
+
+** Writing a module
+
+Every feature is a module: a =.fnl= file that returns a table of functions.
+A small one in the style above looks like this:
+
+#+begin_src fennel
+"A stopwatch: start it, then stop it to see how long it ran."
+
+(local minibuffer (require :lib.minibuffer))
+(local {: atom : deref : reset!} (require :lib.core))
+
+(local started (atom nil))
+
+(fn format-elapsed [seconds]
+  "Pure: 75 -> \"1:15\"."
+  (string.format "%d:%02d" (// seconds 60) (% seconds 60)))
+
+(fn toggle []
+  "Start the stopwatch, or stop it and show the time."
+  (let [now (hs.timer.secondsSinceEpoch)]
+    (if (deref started)
+        (do
+          (minibuffer.message (format-elapsed (- now (deref started))))
+          (reset! started nil))
+        (do
+          (reset! started now)
+          (minibuffer.message "Stopwatch started")))
+    nil))
+
+{: format-elapsed : toggle}
+#+end_src
+
+- =started= is the module's state: one atom.
+- =format-elapsed= is pure, so it's the part worth testing.
+- =toggle= is the edge: it reads the clock, shows a message and returns =nil=,
+  as functions bound to keys do.
+- The table at the end is the module's public interface.
+
+To bind it, add an entry to a leader menu in =config.fnl=; ="module:fn"= calls
+that exported function:
+
+#+begin_src fennel
+{:key :s :title :Stopwatch :action "stopwatch:toggle"}
+#+end_src
+
+Pure functions can be tested without driving the UI. Put a test in
+=test/stopwatch-test.fnl= and run it with =./run-test test/stopwatch-test.fnl=,
+or run every test with =./run-test test/*-test.fnl=:
+
+#+begin_src fennel
+(local is (require :lib.testing.assert))
+(local stopwatch (require :stopwatch))
+
+(describe :Stopwatch
+          (fn []
+            (it "formats elapsed time"
+                (fn []
+                  (is.eq? (stopwatch.format-elapsed 75) "1:15" "75 s")))))
+#+end_src
+
+Format every file you change with =fnlfmt= (=M-x fennel-format= in Emacs).
+=theme.fnl= is a real module of this shape: pure helpers build the candidates,
+an atom tracks the previewed theme, and the minibuffer callbacks do the side
+effects.

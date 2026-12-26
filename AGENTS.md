@@ -1,7 +1,8 @@
 # FennelMachine: guide for contributors and agents
 
-FennelMachine is a Hammerspoon config written in Fennel (Lua 5.3). See
-`README.org` for what it does and how the leader keys are laid out.
+FennelMachine is a Hammerspoon config written in Fennel (Lua 5.4). See
+`README.org` for what it does and how the leader keys are laid out, and
+`DESIGN.org` for how the code is put together.
 
 ## Code style: functional, close to Clojure
 
