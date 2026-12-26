@@ -8,10 +8,10 @@
 (local str (require :lib.string))
 
 (local height 35)
-(local frame-inset 15)
+(local frame-border 15)
 (local fringe-width 8)
 (local mode-line-width 6)
-(local pad-x (+ fringe-width mode-line-width))
+(local pad-x (+ frame-border fringe-width mode-line-width))
 (local font-size 18)
 (local system-refresh-seconds 15)
 (local ssid-chars 8)
@@ -118,11 +118,8 @@
       (and mode (or mode.title mode.id)))))
 
 (fn frame-above [frame]
-  "Match Emacs' frame inset and mode-line dimensions."
-  {:x (+ frame.x frame-inset)
-   :y (- frame.y height)
-   :w (- frame.w (* 2 frame-inset))
-   :h height})
+  "Return the full-width, Emacs-height mode-line frame above FRAME."
+  {:x frame.x :y (- frame.y height) :w frame.w :h height})
 
 (fn same-frame? [a b]
   (and a b (= a.x b.x) (= a.y b.y) (= a.w b.w) (= a.h b.h)))
