@@ -400,7 +400,7 @@ killing the buffer quits the app, reverting it relaunches the app.
 | Key                   | Action                                                             |
 |-----------------------+--------------------------------------------------------------------|
 | =b b=, =r b=          | switch to an app, most recently used first                         |
-| =b w=                 | switch to any window by name, most recently used first             |
+| =b w=                 | switch to any window or tab by name, most recently used first      |
 | =b B=                 | list the apps, ibuffer-style (below)                               |
 | =TAB= (=Cmd-SPC TAB=) | the last app                                                       |
 | =b n= / =b p=         | next / previous window of the frontmost app (repeatable)           |
@@ -417,7 +417,10 @@ whether they are hidden and their main window's title; switching unhides the app
 and unminimizes a window when none is visible. =s-q= quits the selected app and
 reopens the list. The window switcher lists windows on every Space, minimized and
 hidden ones included (it unminimizes or unhides them), annotated with the app.
-=s-w= closes the selected window and reopens the switcher.
+Tabs are buffers too: a window with tabs, in Safari or any app with macOS's
+native tabs (Finder, Terminal, TextEdit), lists the tab it shows in its place
+and its other tabs, annotated =tab=, after the windows; switching to one
+selects it. =s-w= closes the selected tab or window and reopens the switcher.
 
 In the app list (=b B=), =s-m= marks or unmarks the selected app (shown as =*=),
 =s-u= unmarks all, and =s-d= quits, =s-D= force quits and =s-h= hides the marked

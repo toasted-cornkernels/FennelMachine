@@ -49,6 +49,7 @@ follow the same mapping:
 | an app's contents                      | buffer                       | =buffers.fnl=                |
 | which app it is                        | major mode                   | =lib.modes=                  |
 | a macOS window                         | window                       | =windows.fnl=, =buffers.fnl= |
+| a window's tabs                        | buffers the window can show  | =buffers.fnl=                |
 | the window's title                     | buffer name                  | =lib.modeline=               |
 | an app's special mode (Safari Reader)  | minor mode                   | a mode's =:minor-modes=      |
 | what a family of apps shares           | parent mode                  | a mode's =:parent=           |
@@ -79,8 +80,14 @@ awake. They are ={:title :on?}= tables whose =:on?= takes no argument; the
 modeline lists the ones that are on after the app's minor modes, refreshed with
 the system status, and =describe-mode= lists them all.
 
-Not mapped yet: an app's tabs as buffers of their own, so that switching
-buffers could list Safari's tabs alongside windows.
+A window's tabs are buffers it can show, one at a time, as an Emacs window
+shows one buffer. =buffers.fnl= reads them from the window's tab bar, AppKit's
+=AXTabGroup= or Safari's =TabBar= group, both holding =AXTabButton= radio
+buttons, so every app with native tabs gets them without a mode. Only the
+window's direct children are read, with a short Accessibility timeout, which
+keeps the switcher quick (about 15 ms for every window). The pure
+=buffer-entries= orders them: each window's shown tab where the window was,
+then the tabs behind them, the current window's last.
 
 Modes derive like Emacs' do: =browser-mode= is the =prog-mode= of browsers,
 belonging to no app, and =safari-mode= and =firefox-mode= name it as their

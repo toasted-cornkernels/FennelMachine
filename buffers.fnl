@@ -1,14 +1,16 @@
 "Apps as Emacs buffers, their windows as the buffer's windows: switch to an
-app or any window by name, cycle the windows of the frontmost app, return to
+app or any window or tab by name, cycle the windows of the frontmost app, return to
 the last app or window, hide (bury) an app, list the apps ibuffer-style; kill
 the buffer (quit the app), force quit it or relaunch it (revert)"
 
 (require-macros :lib.clojure)
 (local minibuffer (require :lib.minibuffer))
+(local str (require :lib.string))
 (local {: map
         : filter
         : remove
         : concat
+        : mapcat
         : some
         : find-first
         : index-of
@@ -61,31 +63,108 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
     (when (win:isMinimized) (win:unminimize))
     (win:focus)))
 
-(fn candidate [win]
+(local tab-timeout 0.2)
+
+(fn ax-children [element]
+  (when element
+    (pcall #(element:setTimeout tab-timeout)))
+  (or (-?> element (: :attributeValue :AXChildren)) []))
+
+(fn tab-bar? [element]
+  "Whether ELEMENT holds a window's tabs: AppKit's tab group, or Safari's tab
+  bar."
+  (or (= (element:attributeValue :AXRole) :AXTabGroup)
+      (str.starts-with? (or (element:attributeValue :AXIdentifier) "") :TabBar)))
+
+(fn read-tabs [win]
+  (let [bar (find-first tab-bar?
+                        (ax-children (hs.axuielement.windowElement win)))]
+    (->> (ax-children bar)
+         (filter #(= ($1:attributeValue :AXSubrole) :AXTabButton))
+         (map #{:title (or ($1:attributeValue :AXTitle) "")
+                :selected? (= ($1:attributeValue :AXValue) true)
+                :element $1}))))
+
+(fn window-tabs [win]
+  "The tabs of WIN, {:title :selected? :element} tables, when it has more than
+  one; otherwise []."
+  (let [(ok? tabs) (pcall read-tabs win)]
+    (if (and ok? (> (count tabs) 1)) tabs [])))
+
+(fn buffer-entries [wins]
+  "WINS, {:window :tabs :current?} tables most recent first, as the buffers to
+  switch to, {:window :tab} tables: the buffer each window shows, then the tabs
+  behind them, the current window's last."
+  (let [shown (fn [w]
+                {:window w.window
+                 :tab (find-first #$1.selected? (or w.tabs []))})
+        hidden (fn [w]
+                 (map #{:window w.window :tab $1}
+                      (remove #$1.selected? (or w.tabs []))))
+        others (remove #$1.current? wins)
+        current (filter #$1.current? wins)]
+    (concat (map shown others) (mapcat hidden others) (mapcat hidden current)
+            (map shown current))))
+
+(fn entry-candidate [{:window win : tab}]
   (let [app (win:application)
         app-name (or (and app (app:name)) "")
-        title (win:title)
-        flags (.. (if (win:isMinimized) " [minimized]" "")
+        title (if tab tab.title (win:title))
+        flags (.. (if (and tab (not tab.selected?)) " tab" "")
+                  (if (win:isMinimized) " [minimized]" "")
                   (if (and app (app:isHidden)) " [hidden]" ""))]
     {:text (if (= title "") app-name title)
      :annotation (.. app-name flags)
      :keywords app-name
-     :window win}))
+     :window win
+     : tab}))
+
+(fn candidate [win]
+  "The minibuffer candidate for the window WIN."
+  (entry-candidate {:window win}))
+
+(fn show-entry [{:window win : tab}]
+  (when tab
+    (tab.element:performAction :AXPress))
+  (show win))
+
+(fn close-tab [element]
+  "Close the tab ELEMENT with Safari's close action or AppKit's close button."
+  (let [action (find-first #(str.includes? (str.lower-case $1) "close tab")
+                           (or (element:actionNames) []))
+        button (find-first #(= ($1:attributeValue :AXIdentifier) :_closeButton)
+                           (ax-children element))]
+    (if action (element:performAction action)
+        button (button:performAction :AXPress)
+        nil)))
+
+(fn close-entry [{:window win : tab}]
+  "Close TAB, or WIN when it isn't a tab; truthy when it could."
+  (if tab
+      (let [(ok? closed) (pcall close-tab tab.element)]
+        (and ok? closed))
+      (win:close)))
 
 (fn switch-to-window []
-  "Read a window in the minibuffer, like switch-to-buffer: most recent first,
-  the current window last. s-w closes the selected window."
+  "Read a window or tab in the minibuffer, like switch-to-buffer: the buffer
+  each window shows, most recent first, then the tabs behind them, the current
+  window last. s-w closes the selected tab or window."
   (let [current (hs.window.focusedWindow)
-        others (cond-> (remove #(same? $1 current) (windows)) current
-                       (conj current))]
-    (if (empty? others)
+        wins (cond-> (remove #(same? $1 current) (windows)) current
+                     (conj current))
+        entries (buffer-entries (map #{:window $1
+                                       :tabs (window-tabs $1)
+                                       :current? (same? $1 current)}
+                                     wins))]
+    (if (empty? entries)
         (minibuffer.message "No windows")
-        (minibuffer.completing-read "Switch to window: " (map candidate others)
+        (minibuffer.completing-read "Switch to window: "
+                                    (map entry-candidate entries)
                                     {:on-accept (fn [c]
-                                                  (when c (show c.window)))
+                                                  (when c (show-entry c)))
                                      :actions {:s-w (fn [c]
                                                       (when c
-                                                        (if (c.window:close)
+                                                        (if (close-entry c)
                                                             ;; Give the filter a moment to drop it.
                                                             (hs.timer.doAfter 0.2
                                                                               switch-to-window)
@@ -302,6 +381,8 @@ the buffer (quit the app), force quit it or relaunch it (revert)"
                                  #(relaunch app))))
 
 {: init
+ : buffer-entries
+ : window-tabs
  : windows
  : candidate
  : switch-to-window
