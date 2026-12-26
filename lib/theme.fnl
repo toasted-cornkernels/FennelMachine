@@ -91,6 +91,10 @@ Besides the themes, two choices follow something else:
 ;;                      colour of each pending action and of park, and the caret
 ;;                      mode cursor
 
+;; The batppuccin flavours' colours are Catppuccin's palette
+;; (https://github.com/catppuccin/palette, MIT, Copyright (c) 2021 Catppuccin),
+;; given roles the way Bozhidar Batsov's batppuccin.el
+;; (https://github.com/bbatsov/batppuccin-emacs) gives them to faces.
 (fn catppuccin [c overrides]
   "Roles for a batppuccin flavour with palette C, as batppuccin.el maps them."
   (let [roles {:bg c.base
@@ -188,7 +192,8 @@ Besides the themes, two choices follow something else:
               :sky "#04a5e5"
               :blue "#1e66f5"})
 
-;; tron-legacy-theme.el with its default options.
+;; The colours of Ian Y.E. Pan's tron-legacy-theme.el
+;; (https://github.com/ianyepan/tron-legacy-emacs-theme) with its default options.
 (local tron {:bg "#000000"
              :fg1 "#B0CCDC"
              :fg2 "#BBCCDD"

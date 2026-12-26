@@ -7,6 +7,13 @@ The leader menus, the state machines behind them, per-app keys, the Emacs
 bridge (=spacehammer.el=), edit-with-Emacs, the testing library and much of
 =lib/= come from Spacehammer. Both are under the MIT license; see =LICENSE=.
 
+Also borrowed, with thanks:
+- the hint labels' generator, ported from [[https://github.com/philc/vimium][Vimium]]'s =hintStrings= (MIT; its notice
+  is kept in =hints.fnl=);
+- the batppuccin themes' colours: [[https://github.com/catppuccin/palette][Catppuccin]]'s palette (MIT), given roles as
+  Bozhidar Batsov's [[https://github.com/bbatsov/batppuccin-emacs][batppuccin-emacs]] does;
+- the tron-legacy theme's colours, from Ian Y.E. Pan's [[https://github.com/ianyepan/tron-legacy-emacs-theme][tron-legacy-emacs-theme]].
+
 ** Caveats
 
 When git-cloning, clone the submodules with ~git clone --recursive~.
