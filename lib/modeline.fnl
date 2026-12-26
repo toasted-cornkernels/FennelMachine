@@ -169,6 +169,12 @@
          (->> (some #(when (= (: $1 :attributeValue :AXRole) :AXMenuButton)
                        (or (: $1 :attributeValue :AXTitle) "")))))))
 
+(fn window-flag [window]
+  "WINDOW's modified flag, as `buffer-flag` gives it; nil when it isn't a
+  document or can't be read."
+  (let [(ok? actions-title) (pcall document-actions-title window)]
+    (and ok? (buffer-flag actions-title))))
+
 (fn current-flag [window]
   "The cached modified flag, when it was read from WINDOW."
   (let [{: buffer} (deref state)]
@@ -293,11 +299,9 @@
   (when (. (deref state) :visible)
     (let [app (hs.application.frontmostApplication)
           window (hs.window.focusedWindow)
-          titles (minor-mode-titles app (mode-of app))
-          (ok? actions-title) (pcall document-actions-title window)]
+          titles (minor-mode-titles app (mode-of app))]
       (swap! state assoc :minor {:pid (and app (app:pid)) : titles} :buffer
-             {:id (and window (window:id))
-              :flag (and ok? (buffer-flag actions-title))})
+             {:id (and window (window:id)) :flag (window-flag window)})
       (render))))
 
 ;; Global minor modes can take tens of milliseconds to read (Do Not Disturb
@@ -390,4 +394,11 @@
   "Whether the modeline is enabled in config."
   (. (deref state) :enabled))
 
-{: init : show : hide : enabled? : line-data : buffer-flag : frame-above}
+{: init
+ : show
+ : hide
+ : enabled?
+ : line-data
+ : buffer-flag
+ : window-flag
+ : frame-above}

@@ -280,6 +280,8 @@ The items you pick most often move to the top.
    (command "Switch App" (via :buffers :switch-to-app) :buffer)
    (command "Switch Buffer" (via :buffers :switch-to-buffer) "buffer tab")
    (command "Switch Window" (via :buffers :switch-to-window) "window other")
+   (command "Kill Buffer" (via :buffers :kill-current-buffer) "close tab")
+   (command "Revert Buffer" (via :buffers :revert-buffer) "reload refresh")
    (command "List Apps" (via :buffers :list-apps) "ibuffer buffers")
    (command "Last App" (via :buffers :last-app) "buffer previous")
    (command "Hide App" (via :buffers :bury-app) "bury buffer")

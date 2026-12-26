@@ -44,25 +44,27 @@ which is also what the which-key panel and the help commands read.
 FennelMachine maps macOS onto Emacs' vocabulary, and new features should
 follow the same mapping:
 
-| macOS                                  | Emacs                        | Where                        |
-|----------------------------------------+------------------------------+------------------------------|
-| an app's contents                      | buffer                       | =buffers.fnl=                |
-| which app it is                        | major mode                   | =lib.modes=                  |
-| a macOS window                         | window                       | =windows.fnl=, =buffers.fnl= |
-| a window's tabs                        | buffers the window can show  | =buffers.fnl=                |
-| the window's title                     | buffer name                  | =lib.modeline=               |
-| an app's special mode (Safari Reader)  | minor mode                   | a mode's =:minor-modes=      |
-| what a family of apps shares           | parent mode                  | a mode's =:parent=           |
-| a browser's address                    | buffer-file-name             | =safari.url=                 |
-| reacting to a mode turning on or off   | mode hooks                   | =:on-enable=, =:on-disable=  |
-| a document's file                      | buffer-file-name, dired-jump | =files.fnl=                  |
-| a document's Edited or Locked state    | modified flag (=**=, =%%=)   | =lib.modeline=               |
-| a system state (Do Not Disturb, Awake) | global minor mode            | =:global-minor-modes=        |
-| undoing window moves                   | winner-mode                  | =windows.fnl=                |
-| saved window layouts                   | desktop-save-mode            | =layouts.fnl=                |
-| Spaces                                 | tab-bar tabs                 | =spaces.fnl=                 |
-| clipboard history                      | kill ring                    | =clipboard.fnl=              |
-| the Hammerspoon console                | =*Messages*=                 | =minibuffer.message=         |
+| macOS                                  | Emacs                        | Where                         |
+|----------------------------------------+------------------------------+-------------------------------|
+| an app's contents                      | buffer                       | =buffers.fnl=                 |
+| which app it is                        | major mode                   | =lib.modes=                   |
+| a macOS window                         | window                       | =windows.fnl=, =buffers.fnl=  |
+| a window's tabs                        | buffers the window can show  | =buffers.fnl=                 |
+| closing a tab, or a window without one | kill-buffer                  | =buffers.kill-current-buffer= |
+| Revert to Saved, Reload Page           | revert-buffer                | =buffers.revert-buffer=       |
+| the window's title                     | buffer name                  | =lib.modeline=                |
+| an app's special mode (Safari Reader)  | minor mode                   | a mode's =:minor-modes=       |
+| what a family of apps shares           | parent mode                  | a mode's =:parent=            |
+| a browser's address                    | buffer-file-name             | =safari.url=                  |
+| reacting to a mode turning on or off   | mode hooks                   | =:on-enable=, =:on-disable=   |
+| a document's file                      | buffer-file-name, dired-jump | =files.fnl=                   |
+| a document's Edited or Locked state    | modified flag (=**=, =%%=)   | =lib.modeline=                |
+| a system state (Do Not Disturb, Awake) | global minor mode            | =:global-minor-modes=         |
+| undoing window moves                   | winner-mode                  | =windows.fnl=                 |
+| saved window layouts                   | desktop-save-mode            | =layouts.fnl=                 |
+| Spaces                                 | tab-bar tabs                 | =spaces.fnl=                  |
+| clipboard history                      | kill ring                    | =clipboard.fnl=               |
+| the Hammerspoon console                | =*Messages*=                 | =minibuffer.message=          |
 
 So the modeline reads as Emacs' does: the window title as the buffer name,
 then the major mode followed by the minor modes that are on (=Safari Reader=).

@@ -406,6 +406,8 @@ relaunching it reverts them.
 |-----------------------+--------------------------------------------------------------------|
 | =b b=                 | switch to a buffer (a tab, or a window without tabs) by name       |
 | =b a=, =r b=          | switch to an app, most recently used first                         |
+| =b k=                 | kill the buffer: close the tab, or the window when it has no tabs  |
+| =b r=                 | revert the buffer: a document to its last save, or reload the page |
 | =b B=                 | list the apps, ibuffer-style (below)                               |
 | =TAB= (=Cmd-SPC TAB=) | the last app                                                       |
 | =b n= / =b p=         | next / previous tab of the window, else app window (repeatable)    |
@@ -429,6 +431,10 @@ unminimized or unhidden), annotated with the app. =s-w= kills the selected
 buffer, closing the tab or the window, and reopens the switcher. The window
 switcher (=Cmd-SPC w o=) lists the same windows by title without their hidden
 tabs; =s-w= there closes the whole window.
+
+=b r= picks File › Revert to Saved or Revert To › Last Saved (Last Opened when
+the document hasn't been saved since it was opened), which the app confirms,
+or else View › Reload Page, as browsers have.
 
 In the app list (=b B=), =s-m= marks or unmarks the selected app (shown as =*=),
 =s-u= unmarks all, and =s-d= quits, =s-D= force quits and =s-h= hides the marked

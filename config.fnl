@@ -332,6 +332,12 @@
                         {:key :a
                          :title "Switch App"
                          :action "buffers:switch-to-app"}
+                        {:key :k
+                         :title "Kill Buffer"
+                         :action "buffers:kill-current-buffer"}
+                        {:key :r
+                         :title "Revert Buffer"
+                         :action "buffers:revert-buffer"}
                         {:mods [:shift]
                          :key :b
                          :title "List Apps"

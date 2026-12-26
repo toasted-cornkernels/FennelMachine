@@ -7,11 +7,13 @@ and quit, force quit or relaunch an app."
 (require-macros :lib.clojure)
 (local minibuffer (require :lib.minibuffer))
 (local str (require :lib.string))
+(local modeline (require :lib.modeline))
 (local {: map
         : filter
         : remove
         : concat
         : mapcat
+        : reduce
         : some
         : find-first
         : index-of
@@ -242,6 +244,63 @@ and quit, force quit or relaunch an app."
             (minibuffer.message "No frontmost app")
             nil)))
 
+(fn focused-entry [win]
+  "The buffer WIN shows: its selected tab, or WIN itself."
+  {:window win :tab (find-first #$1.selected? (window-tabs win))})
+
+(fn kill-current-buffer []
+  "Kill the focused buffer, like kill-current-buffer: close the tab the
+  focused window shows, or the window when it has no tabs. The app may still
+  ask to save."
+  (if-let [win (hs.window.focusedWindow)]
+          (when (not (close-entry (focused-entry win)))
+            (minibuffer.message (.. "Can't close " (win:title))))
+          (minibuffer.message "No buffer"))
+  nil)
+
+(local reload-paths [[:View "Reload Page"]
+                     [:View "Reload This Page"]
+                     [:View :Reload]])
+
+(fn enabled-menu-path [app paths]
+  (find-first #(?. (app:findMenuItem $1) :enabled) paths))
+
+(fn menu-children [app path]
+  "The items of the menu at PATH in APP's menu bar, as getMenuItems gives them."
+  (or (reduce (fn [items title]
+                (?. (find-first #(= $1.AXTitle title) (or items []))
+                    :AXChildren 1)) (app:getMenuItems) path) []))
+
+(fn revert-path [app]
+  "The menu path that reverts APP's document to its last save: Revert to Saved,
+  or Revert To's Last Saved or, failing that, Last Opened item, whose titles
+  carry a date."
+  (or (enabled-menu-path app
+                         [[:File "Revert to Saved"] [:File "Revert To Saved"]])
+      (let [items (filter #$1.AXEnabled (menu-children app [:File "Revert To"]))
+            starting (fn [prefix]
+                       (find-first #(str.starts-with? (or $1.AXTitle "") prefix)
+                                   items))]
+        (when-let [item (or (starting "Last Saved") (starting "Last Opened"))]
+                  [:File "Revert To" item.AXTitle]))))
+
+(fn revert-buffer []
+  "Revert the focused buffer from its source, like revert-buffer: a document
+  to its last save, which the app confirms, and a page by reloading it."
+  (when-let [app (frontmost)]
+            (let [win (hs.window.focusedWindow)
+                  title (let [t (-?> win (: :title))]
+                          (if (or (not t) (= t "")) (app:name) t))]
+              (if-let [path
+                       (or (revert-path app)
+                           (enabled-menu-path app reload-paths))]
+                      (app:selectMenuItem path)
+                      (minibuffer.message (if (modeline.window-flag win)
+                                              (.. title
+                                                  " has no changes to revert")
+                                              (.. "Can't revert " title))))))
+  nil)
+
 (fn regular? [app]
   (and app (= (app:kind) 1)))
 
@@ -424,6 +483,8 @@ and quit, force quit or relaunch an app."
  : switch-to-buffer
  : switch-to-window
  : next-buffer
+ : kill-current-buffer
+ : revert-buffer
  : previous-buffer
  : next-window
  : previous-window
