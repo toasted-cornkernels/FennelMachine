@@ -1,6 +1,11 @@
 * Hammerspoon
 
-This is an indispensable config that is based on the awesome [[https://github.com/agzam/spacehammer][SpaceHammer]].
+This is an indispensable config built on the awesome [[https://github.com/agzam/spacehammer][Spacehammer]] by [[https://github.com/agzam][Ag Ibragimov]] and its
+contributors. FennelMachine started in 2022 as a copy of Spacehammer at
+[[https://github.com/agzam/spacehammer/commit/1a0526c4896cad78c840035f64880ab5ee5016b7][1a0526c]] and is a fork of it; its git history continues from Spacehammer's.
+The leader menus, the state machines behind them, per-app keys, the Emacs
+bridge (=spacehammer.el=), edit-with-Emacs, the testing library and much of
+=lib/= come from Spacehammer. Both are under the MIT license; see =LICENSE=.
 
 ** Caveats
 
