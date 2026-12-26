@@ -786,6 +786,15 @@
                   :title :history
                   :items [{:key :h :title :show :command :firefox.history.show}]}]})
 
+(local on-laftel? ((. (require :safari) :on-site?) :laftel.net))
+(local reload-safari (. (require :safari) :commands :safari.reload.page :fn))
+
+(fn reload-through-vpn [app]
+  "Reload Laftel in APP, Safari, through the VPN that just came up. Safari keeps
+  using connections made before the tunnel, so they are dropped first."
+  (when (on-laftel? app)
+    ((. (require :safari) :reset-connections) #(reload-safari app))))
+
 (local safari-mode
        {:id :safari-mode
         :title :Safari
@@ -808,8 +817,10 @@
                       ;; Safari shows it. Proton connects to the server last
                       ;; chosen in its app, so choose a Korean one there.
                       {:title :Laftel
-                       :on? ((. (require :safari) :on-site?) :laftel.net)
-                       :on-enable #((. (require :vpn) :hold) :Laftel)
+                       :on? on-laftel?
+                       :on-enable (fn [app]
+                                    ((. (require :vpn) :hold) :Laftel
+                                                              #(reload-through-vpn app)))
                        :on-disable #((. (require :vpn) :release) :Laftel)}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}

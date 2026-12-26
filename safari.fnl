@@ -48,6 +48,21 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
        (string.gsub ":%d+$" "")
        (string.lower)))
 
+(local reset-script "for p in $(/usr/bin/pgrep -f WebKit.Networking.xpc); do
+  /usr/sbin/lsof -a -p $p -Fn 2>/dev/null |
+    /usr/bin/grep -q /Library/Containers/com.apple.Safari/ && kill -KILL $p
+done")
+
+(fn reset-connections [callback]
+  "Kill Safari's WebKit networking process, told apart from other apps' by its
+  open files in Safari's container (it ignores SIGTERM), then call CALLBACK.
+  WebKit starts a new one at once, dropping connections such as those opened
+  before a VPN came up, which would otherwise keep going around it. Downloads
+  and streams in other tabs are interrupted."
+  (: (hs.task.new :/bin/sh (fn [_ _ _] (hs.timer.doAfter 1 callback) nil)
+                  [:-c reset-script]) :start)
+  nil)
+
 (fn on-site? [domain]
   "An :on? predicate for a minor mode: whether Safari's focused window shows
   DOMAIN or one of its subdomains."
@@ -286,4 +301,4 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
                                                   :fn toggle-tab-bar}}
                         menu-commands))
 
-{: commands : reader? : url : host : on-site?}
+{: commands : reader? : url : host : on-site? : reset-connections}

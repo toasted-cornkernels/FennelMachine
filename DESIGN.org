@@ -78,6 +78,10 @@ turned on or off. The decision is the pure =hook-transitions=; the hooks own
 their effects. Safari's =Laftel= mode, on while Safari shows laftel.net, holds
 the VPN through =vpn.fnl=, which counts holders, connects only when it isn't
 connected, and disconnects only a connection it made, after a grace period.
+A holder can pass a callback for when traffic flows, which isn't when
+=scutil= says Connected but when the exit address changes. Laftel's restarts
+Safari's networking process and reloads: connections made before a tunnel
+keep going around it.
 
 ** Layers of keys
 

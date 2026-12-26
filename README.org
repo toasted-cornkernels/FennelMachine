@@ -957,6 +957,14 @@ already connected. =vpn.fnl= drives the Proton VPN app's macOS network service
 the app, so pick a Korean server there once. The app is started hidden when it
 isn't running, because the tunnel passes no traffic without it.
 
+Laftel's first load happens before the tunnel is up, so it shows Laftel's
+"해외 접속 차단" (blocked abroad) page. Once traffic flows through the tunnel,
+which =vpn.fnl= checks by watching the exit address change, the tab reloads.
+Before that, Safari's WebKit networking process is restarted: otherwise Safari
+keeps reusing its HTTP/3 connection from before the tunnel, which still goes
+out over the normal network, and Laftel keeps blocking it. That restart
+interrupts downloads and streams in other Safari tabs.
+
 ** Which-key panel
 
 Leader menus are drawn by =lib/which-key.fnl= as an Emacs which-key style panel along
@@ -1152,7 +1160,7 @@ launch, quit or switch and when a hooked app's window titles change.
 #+begin_src fennel
 {:title :Laftel
  :on? (safari.on-site? :laftel.net)
- :on-enable #(vpn.hold :Laftel)
+ :on-enable (fn [app] (vpn.hold :Laftel #(reload-through-vpn app)))
  :on-disable #(vpn.release :Laftel)}
 #+end_src
 

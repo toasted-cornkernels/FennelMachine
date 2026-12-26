@@ -7,7 +7,8 @@ connected, and disconnects once no holder remains for `linger` seconds, but
 only if this module connected it. Connections use macOS' network service for
 the Proton VPN app (`scutil --nc`), which goes through the server last
 selected in the app. The app must be running for traffic to flow, so it is
-started hidden first.
+started hidden first. `scutil` reports Connected before traffic flows, so a
+connection counts as ready once the exit address changes.
 "
 
 (require-macros :lib.clojure)
@@ -30,6 +31,8 @@ started hidden first.
 (local bundle-id :ch.protonvpn.mac)
 (local linger 30)
 (local app-wait 30)
+(local tunnel-wait 20)
+(local trace-url "https://1.1.1.1/cdn-cgi/trace")
 (local owned-key :vpn.owned)
 
 ;; :holders maps holder names to true; :timer is the pending disconnection.
@@ -67,6 +70,47 @@ started hidden first.
                             ;; The app needs a moment to set up its tunnel.
                             #(hs.timer.doAfter 3 f) 0.5))))
 
+(fn exit-ip [callback]
+  "Call CALLBACK with the address the internet sees, or nil. Connection: close
+  keeps the check from reusing a connection made before the tunnel."
+  (hs.http.asyncGet trace-url {:Connection :close}
+                    (fn [code body _]
+                      (callback (and (= code 200)
+                                     (string.match (or body "") "ip=([^\n]+)")))
+                      nil)))
+
+(fn wait-for-tunnel [before on-ready on-timeout]
+  "Call ON-READY with the new exit address once it differs from BEFORE, which
+  is when traffic flows through the tunnel, or ON-TIMEOUT after `tunnel-wait`."
+  (let [started (hs.timer.secondsSinceEpoch)]
+    (fn poll []
+      (exit-ip (fn [ip]
+                 (if (and ip (not= ip before)) (on-ready ip)
+                     (> (- (hs.timer.secondsSinceEpoch) started) tunnel-wait) (on-timeout)
+                     (hs.timer.doAfter 1 poll)))))
+
+    (poll)))
+
+(fn notify-holders []
+  "Call the :on-ready callbacks of the current holders."
+  (doseq [[_ on-ready] (. (deref state) :holders)]
+         (when (= :function (type on-ready))
+           (let [(ok err) (pcall on-ready)]
+             (when (not ok) (log.ef "on-ready failed: %s" err))))))
+
+(fn start-tunnel [before]
+  "Start the service, then tell the holders once traffic no longer leaves
+  from BEFORE."
+  (scutil [:start service]
+          (fn [code _ err]
+            (if (not= code 0)
+                (message (.. "couldn't connect: " err))
+                (wait-for-tunnel before
+                                 (fn [ip]
+                                   (message (.. "connected as " ip))
+                                   (notify-holders))
+                                 #(message "connected, but no traffic goes through it"))))))
+
 (fn connect [holder]
   (status (fn [current]
             (if (= current :Connected)
@@ -74,12 +118,8 @@ started hidden first.
                 (do
                   (message (.. "connecting for " holder "…"))
                   (hs.settings.set owned-key true)
-                  (when-app-running #(scutil [:start service]
-                                             (fn [code _ err]
-                                               (if (= code 0)
-                                                   (message :connected)
-                                                   (message (.. "couldn't connect: "
-                                                                err))))))))))
+                  (exit-ip (fn [before]
+                             (when-app-running #(start-tunnel before))))))))
   nil)
 
 (fn disconnect []
@@ -93,11 +133,13 @@ started hidden first.
   (when-let [timer (. (deref state) :timer)] (: timer :stop)
             (swap! state assoc :timer nil)))
 
-(fn hold [holder]
-  "Keep the VPN connected on behalf of HOLDER, connecting it if needed."
+(fn hold [holder ?on-ready]
+  "Keep the VPN connected on behalf of HOLDER, connecting it if needed. When
+  this connects it, ?ON-READY is called once traffic flows through the tunnel,
+  e.g. to reload a page that loaded before."
   (cancel-timer)
   (let [first? (empty? (. (deref state) :holders))]
-    (swap! state update :holders assoc holder true)
+    (swap! state update :holders assoc holder (or ?on-ready true))
     (when first? (connect holder)))
   nil)
 
