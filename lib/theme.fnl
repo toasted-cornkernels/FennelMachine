@@ -81,6 +81,7 @@ Besides the themes, two choices follow something else:
 
 ;; Roles:
 ;;   bg border fg       panel background, its top edge and text
+;;   mode-line          help/modeline background; mode-line-fg its text
 ;;   key prefix dim     which-key keys (and the accent), +prefix groups and
 ;;                      minibuffer prompts, and secondary text
 ;;   selection match    the selected candidate, search matches in help
@@ -101,6 +102,7 @@ Besides the themes, two choices follow something else:
                :selection c.surface0
                :match c.surface2
                :mode-line c.surface0
+               :mode-line-fg c.text
                :error c.red
                :warning c.yellow
                :hint-bg c.mauve
@@ -190,6 +192,7 @@ Besides the themes, two choices follow something else:
                                       :selection tron.bg3
                                       :match tron.bg4
                                       :mode-line tron.mode-line-bg
+                                      :mode-line-fg tron.fg1
                                       :error tron.lightred
                                       :warning tron.yellow
                                       :hint-bg tron.blue
@@ -230,6 +233,7 @@ Besides the themes, two choices follow something else:
      :selection (or c.selection (mix bg fg 0.12))
      :match (or c.match (mix bg fg 0.25))
      :mode-line (or c.mode-line (mix bg fg 0.12))
+     :mode-line-fg (or c.mode-line-fg fg)
      :error (or c.error red)
      :warning (or c.warning yellow)
      :hint-bg key

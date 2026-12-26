@@ -154,6 +154,7 @@
               left (.. app-text (if (= title-text "") "" (.. "  " title-text)))
               right (str.join "  " [mode-text data.time system-text])
               colors {:bg palette.mode-line
+                      :text palette.mode-line-fg
                       :border palette.border
                       :fg palette.fg
                       :dim palette.dim
@@ -163,6 +164,7 @@
                      (or (not= left (?. previous :last :left))
                          (not= right (?. previous :last :right))
                          (not= colors.bg old-colors.bg)
+                         (not= colors.text old-colors.text)
                          (not= colors.border old-colors.border)
                          (not= colors.fg old-colors.fg)
                          (not= colors.dim old-colors.dim)
@@ -183,23 +185,27 @@
                              :text (.. (styled app-text palette.key :left true)
                                        (styled (if (= title-text "") "" "  ")
                                                palette.dim :left)
-                                       (styled title-text palette.fg :left))
+                                       (styled title-text palette.mode-line-fg
+                                               :left))
                              :frame {:x pad-x
                                      :y 2
                                      :w (* text-width 0.55)
                                      :h (- height 2)}}
                             {:type :text
-                             :text (.. (styled mode-text palette.dim :right)
-                                       (styled "  " palette.border :right)
-                                       (styled data.time palette.fg :right)
-                                       (styled "  " palette.border :right)
-                                       (styled system.wifi palette.dim :right)
-                                       (styled "  " palette.border :right)
-                                       (styled system.bluetooth palette.dim
+                             :text (.. (styled mode-text palette.mode-line-fg
                                                :right)
                                        (styled "  " palette.border :right)
-                                       (styled system.battery palette.dim
-                                               :right))
+                                       (styled data.time palette.mode-line-fg
+                                               :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.wifi palette.mode-line-fg
+                                               :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.bluetooth
+                                               palette.mode-line-fg :right)
+                                       (styled "  " palette.border :right)
+                                       (styled system.battery
+                                               palette.mode-line-fg :right))
                              :frame {:x (+ pad-x (* text-width 0.55))
                                      :y 2
                                      :w (* text-width 0.45)

@@ -56,6 +56,8 @@
                                before (theme.current)]
                            (theme.show :tron-legacy)
                            (is.eq? palette.bg "#000000" "tron-legacy's black")
+                           (is.eq? palette.mode-line-fg palette.fg
+                                   "readable modeline text")
                            (is.eq? (theme.current) :tron-legacy :current)
                            (theme.show :batppuccin-latte)
                            (is.eq? palette theme.palette "same table")
