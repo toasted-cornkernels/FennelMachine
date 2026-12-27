@@ -366,7 +366,9 @@ M-RET hovers.
   candidates inside it are marked `web?`, the web area they are in."
   ;; ACC and BUDGET are the caller's fresh tables, filled in as transients:
   ;; this walks thousands of elements.
-  (let [pid (and window (: window :pid))]
+  (let [pid (and window (: window :pid))
+        ;; Set by collect-candidates: possible scroll areas, kept for TAB.
+        scroll-acc budget.scroll-acc]
     (fn visit [element clip occluders in-row? in-web? thin? parent-role]
       (c.assoc! budget :visited (+ budget.visited 1))
       (when (and (< budget.visited max-visited) (< (now) budget.deadline))
@@ -380,8 +382,9 @@ M-RET hovers.
                     (and visible (not (degenerate? frame))
                          (not (c.some #(contains? $ visible) occluders))))
             (let [shown (and visible (not (degenerate? frame))
-                             (uncovered visible occluders))]
-              (when (and (shown-enough? shown frame)
+                             (uncovered visible occluders))
+                  enough? (shown-enough? shown frame)]
+              (when (and enough?
                          ((or pick? clickable?) element role subrole in-row?
                                                 in-web? parent-role))
                 (c.conj! acc {: element
@@ -390,7 +393,18 @@ M-RET hovers.
                               :frame shown
                               : window
                               : panel
-                              :web? in-web?})))
+                              :web? in-web?}))
+              (when (and scroll-acc enough?
+                         (or (= role :AXScrollArea)
+                             (and in-web? (= role :AXGroup))))
+                (c.conj! scroll-acc
+                         {: element
+                          : role
+                          : subrole
+                          :frame shown
+                          : window
+                          : panel
+                          :web? in-web?})))
             (when (and pid budget.web-pids (= role :AXWebArea))
               (c.assoc! budget.web-pids pid true))
             ;; A menu bar item's menu is only worth walking while it is open.
@@ -735,7 +749,9 @@ M-RET hovers.
 
 (fn collect-candidates [?pick ?chrome? ?budget-ns]
   "The candidates on screen, and what the rescan needs: the pids woken for
-  the first time, the pids showing web content and their web hint counts.
+  the first time, the pids showing web content and their web hint counts;
+  and as :scanned, each panel and window walked with its possible scroll
+  areas, so that scroll mode needn't walk them again.
   ?PICK replaces `clickable?`, and leaves out the menu bar and the Dock unless
   ?CHROME? is set."
   (scan.short-timeouts true)
@@ -747,6 +763,8 @@ M-RET hovers.
         clip (screen-clip)
         (panels floating) (panel-roots clip)
         windows (window-roots floating panels)
+        ;; Each panel and window walked, with its possible scroll areas.
+        scanned []
         fresh (wake-web-content windows)
         ;; When each step of the walk ended, a transient.
         marks [[:setup (now)]]
@@ -754,13 +772,15 @@ M-RET hovers.
                 (let [result (f)]
                   (c.conj! marks [what (now)])
                   result))]
-    (doseq [root panels] (timed :panels
-                                #(collect-tree root.element root acc budget
-                                               ?pick)))
-    (doseq [root windows]
+    (doseq [root panels] (c.assoc! budget :scroll-acc [])
+           (c.conj! scanned [root budget.scroll-acc])
+           (timed :panels #(collect-tree root.element root acc budget ?pick)))
+    (doseq [root windows] (c.assoc! budget :scroll-acc [])
+           (c.conj! scanned [root budget.scroll-acc])
            (timed (let [app (: root.window :application)]
                     (if app (: app :name) :window))
                   #(collect-tree root.element root acc budget ?pick)))
+    (c.assoc! budget :scroll-acc nil)
     (when (or (not ?pick) ?chrome?)
       (doseq [root
               (timed "menu bars" #(let [(roots hidden-bar) (chrome-roots clip)]
@@ -798,7 +818,7 @@ M-RET hovers.
                                                                  (c.take 4
                                                                          parts)))))
       (scan.short-timeouts false)
-      (values result {: fresh :web-pids budget.web-pids : web-hints}))))
+      (values result {: fresh :web-pids budget.web-pids : web-hints : scanned}))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Text, for copying a range of it
@@ -2233,6 +2253,7 @@ them up from noise.)"
     (when (scan.rescanning? shown)
       (c.assoc! shown :fresh (c.merge shown.fresh info.fresh))
       (c.assoc! shown :web-hints info.web-hints)
+      (c.assoc! shown :scanned info.scanned)
       (when (> (length candidates) (length shown.hints))
         (label! candidates)
         (c.assoc! shown :hints candidates)
@@ -2286,6 +2307,7 @@ them up from noise.)"
           (minibuffer.message (or ?none "No clickable elements found")))
         (let [_ (label! candidates)
               shown {:hints candidates
+                     :scanned info.scanned
                      : pick
                      :typed ""
                      :canvases (make-canvases)
@@ -2389,22 +2411,39 @@ them up from noise.)"
                                  kept))
                 a)) kept)))
 
-(fn scroll-areas []
-  "The visible parts of every scroll area on screen, in panels and in all
-  windows, including web panels that scroll on their own: the focused
-  window's first, then front to back, each window's largest first. A window
-  exposing none, e.g. some Electron apps, is scrolled as a whole."
+(fn walk-scroll-areas []
+  "Each panel and window on screen with its scroll areas, walked afresh."
+  (scan.short-timeouts true)
   (let [budget {:visited 0 :deadline (+ (now) time-budget-ns)}
         clip (screen-clip)
         (panels floating) (panel-roots clip)
-        focused (hs.window.focusedWindow)
-        focused-id (and focused (: focused :id))
         roots (c.concat panels (window-roots floating panels))
-        areas-of (fn [root]
-                   (let [acc []
-                         _ (collect-tree root.element root acc budget
+        scanned (c.map (fn [root]
+                         (let [acc []]
+                           (collect-tree root.element root acc budget
                                          scroll-area?)
-                         ;; Fresh from the walk: given their window in place.
+                           [root acc])) roots)]
+    (scan.short-timeouts false)
+    scanned))
+
+(fn scroll-areas [?scanned]
+  "The visible parts of every scroll area on screen, in panels and in all
+  windows, including web panels that scroll on their own: the focused
+  window's first, then front to back, each window's largest first. A window
+  exposing none, e.g. some Electron apps, is scrolled as a whole. ?SCANNED,
+  the :scanned of `collect-candidates`, saves walking the screen again."
+  (let [focused (hs.window.focusedWindow)
+        focused-id (and focused (: focused :id))
+        scanned (if ?scanned
+                    (c.map (fn [[root acc]]
+                             [root
+                              (c.filter #(scroll-area? $.element $.role
+                                                       $.subrole nil $.web?)
+                                        acc)])
+                           ?scanned)
+                    (walk-scroll-areas))
+        areas-of (fn [[root acc]]
+                   (let [;; Fresh from the walk: given their window in place.
                          areas (->> (distinct-areas acc)
                                     (c.filter #(big-enough? $.frame))
                                     (c.map #(c.assoc! $ :window root.window))
@@ -2417,13 +2456,13 @@ them up from noise.)"
                                  (uncovered root.clip root.occluders))]
                      (cond-> areas (big-enough? whole)
                              (c.conj {:frame whole :window root.window}))))
-        groups (c.reduce (fn [groups root]
-                           (let [areas (areas-of root)]
+        groups (c.reduce (fn [groups [root &as scan]]
+                           (let [areas (areas-of scan)]
                              (if (and focused-id root.window
                                       (= (: root.window :id) focused-id))
                                  (c.concat [areas] groups)
                                  (c.conj groups areas))))
-                         [] roots)
+                         [] scanned)
         result (c.apply c.concat groups)]
     (c.map #(c.assoc $1 :label $2) result
            (make-labels (length result) scroll-label-chars))))
@@ -2604,8 +2643,9 @@ them up from noise.)"
 (set scroll-mode (fn []
                    "Scroll any scroll area on screen from the keyboard, starting with the
   focused window's largest."
-                   (hide-hints)
-                   (let [areas (scroll-areas)]
+                   (let [scanned (?. (c.deref session) :scanned)
+                         _ (hide-hints)
+                         areas (scroll-areas scanned)]
                      (if (= (length areas) 0)
                          (minibuffer.message "Nothing to scroll")
                          (let [state {: areas
