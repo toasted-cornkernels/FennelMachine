@@ -49,6 +49,8 @@ follow the same mapping:
 | an app's contents                      | buffer                       | =buffers.fnl=                 |
 | which app it is                        | major mode                   | =lib.modes=                   |
 | a macOS window                         | window                       | =windows.fnl=, =buffers.fnl=  |
+| a display                              | frame                        | =windows.other-frame=         |
+| the only window on its display         | delete-other-windows         | =windows.fnl=                 |
 | a window's tabs                        | buffers the window can show  | =buffers.fnl=                 |
 | closing a tab, or a window without one | kill-buffer                  | =buffers.kill-current-buffer= |
 | Revert to Saved, Reload Page           | revert-buffer                | =buffers.revert-buffer=       |
@@ -59,10 +61,11 @@ follow the same mapping:
 | reacting to a mode turning on or off   | mode hooks                   | =:on-enable=, =:on-disable=   |
 | a document's file                      | buffer-file-name, dired-jump | =files.fnl=                   |
 | a document's Edited or Locked state    | modified flag (=**=, =%%=)   | =lib.modeline=                |
+| saving every edited document           | save-some-buffers            | =files.save-some-buffers=     |
 | a system state (Do Not Disturb, Awake) | global minor mode            | =:global-minor-modes=         |
 | undoing window moves                   | winner-mode                  | =windows.fnl=                 |
 | saved window layouts                   | desktop-save-mode            | =layouts.fnl=                 |
-| Spaces                                 | tab-bar tabs                 | =spaces.fnl=                  |
+| a display's Spaces                     | its frame's tab-bar tabs     | =spaces.fnl=                  |
 | clipboard history                      | kill ring                    | =clipboard.fnl=               |
 | the Hammerspoon console                | =*Messages*=                 | =minibuffer.message=          |
 
@@ -97,6 +100,15 @@ Switching buffers and switching windows are kept apart as in Emacs:
 selected and list only windows. =next-buffer= (=b n=) cycles the focused
 window's tabs, the app's windows standing in for tabs when it has none. Apps
 are major modes rather than buffers, so =switch-to-app= is =b a=.
+
+Displays are frames. An Emacs frame holds windows and its own tab-bar tabs, and
+a display holds macOS windows and its own Spaces, so Spaces stay tab-bar tabs
+and =other-frame= (=F o=) moves between displays. =delete-other-windows= (=w O=)
+works within the frame and the current Space, as =C-x 1= works within a tab:
+it minimizes the rest, and undoes that when run again on the same window, since
+winner-mode only remembers frames. =save-some-buffers= (=f S=) finds the
+buffers to offer from the modified flag and the visited file, so like Emacs it
+skips documents without a file.
 
 Modes derive like Emacs' do: =browser-mode= is the =prog-mode= of browsers,
 belonging to no app, and =safari-mode= and =firefox-mode= name it as their

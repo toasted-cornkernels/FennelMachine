@@ -5,6 +5,7 @@
         : remove
         : keep
         : find-first
+        : index-of
         : every?
         : reduce-kv
         : sort-by
@@ -357,6 +358,60 @@
     (if (not win) (minibuffer.message "No window to close")
         (not (win:close)) (minibuffer.message (.. "Can't close " (win:title))))))
 
+;; Delete other windows =============================
+;; ==================================================
+
+;; {:window :frame :others}: the window made the only one on its display, its
+;; frame before, and the windows minimized for it.
+(local sole (atom nil))
+
+(fn sole-action [state win-id]
+  "What delete-other-windows does for the focused window WIN-ID given STATE:
+  :restore when WIN-ID is the window it last made the only one, else :delete."
+  (if (and state (= (?. state :id) win-id))
+      :restore
+      :delete))
+
+(local sole-focus-delay 0.3)
+
+;; Kept here so that the timer isn't garbage collected while it waits.
+(local sole-timer (atom nil))
+
+(fn restore-others [{: window : frame : others}]
+  "Bring back those of OTHERS still minimized, then WINDOW's FRAME; focus
+  WINDOW once they have come back, as unminimizing takes the focus. Returns
+  how many came back."
+  (let [minimized (filter (fn [w]
+                            (let [(ok? min?) (pcall #(w:isMinimized))]
+                              (and ok? min?))) others)]
+    (doseq [w minimized] (pcall #(w:unminimize)))
+    (pcall #(window:setFrame frame 0))
+    (reset! sole-timer
+            (hs.timer.doAfter sole-focus-delay #(pcall #(window:focus))))
+    (count minimized)))
+
+(fn delete-other-windows []
+  "Make the focused window the only one on its display, like
+  delete-other-windows: minimize the display's other windows and maximize it.
+  Again on the same window, bring them back and restore its frame."
+  (if-let [win (hs.window.focusedWindow)]
+          (if (= :restore (sole-action (deref sole) (win:id)))
+              (let [n (restore-others (deref sole))]
+                (reset! sole nil)
+                (minibuffer.message (.. "Restored " n " window"
+                                        (if (= n 1) "" :s))))
+              (let [others (remove #(= ($1:id) (win:id))
+                                   (screen-windows (win:screen)))]
+                (push-history!)
+                (reset! sole {:id (win:id)
+                              :window win
+                              :frame (win:frame)
+                              : others})
+                (doseq [w others] (w:minimize))
+                (win:maximize 0)
+                (win:focus))) (minibuffer.message "No window"))
+  nil)
+
 (fn toggle-fullscreen []
   (let [win (hs.window.focusedWindow)]
     (if win (win:toggleFullScreen) (minibuffer.message "No window"))))
@@ -453,6 +508,46 @@
   (let [w (hs.window.focusedWindow)
         no-resize true]
     (: w :moveToScreen screen no-resize)))
+
+;; Frames ===========================================
+;; ==================================================
+
+;; Displays are frames: each has its own Spaces, as each Emacs frame has its
+;; own tab-bar tabs.
+
+(fn next-after [xs x same?]
+  "The element of XS after X (by SAME?), wrapping around; nil when XS has no
+  other element."
+  (when (< 1 (count xs))
+    (let [i (or (index-of #(same? $1 x) xs) 0)]
+      (nth xs (% (+ i 1) (count xs))))))
+
+(fn other-screen []
+  (let [screens (hs.screen.allScreens)
+        target (next-after screens (current-screen) #(= ($1:id) ($2:id)))]
+    (when (not target) (minibuffer.message "No other frame"))
+    target))
+
+(fn other-frame []
+  "Select the frontmost window of the next display, like other-frame."
+  (when-let [screen (other-screen)]
+            (if-let [win
+                     (find-first #(and ($1:isStandard) ($1:isVisible)
+                                       (= (: ($1:screen) :id) (screen:id)))
+                                 (ordered-windows))]
+                    (win:focus)
+                    (minibuffer.message (.. "No window on " (screen:name)))))
+  nil)
+
+(fn move-to-other-frame []
+  "Move the focused window to the next display, keeping its size."
+  (when-let [screen (other-screen)]
+            (if (hs.window.focusedWindow)
+                (do
+                  (push-history!)
+                  (move-to-screen screen))
+                (minibuffer.message "No window")))
+  nil)
 
 (local screen-number-canvases (atom []))
 
@@ -561,6 +656,11 @@
         : init
         : jump-to-last-window
         : close-window
+        : delete-other-windows
+        : other-frame
+        : move-to-other-frame
+        : sole-action
+        : next-after
         : toggle-fullscreen
         : tile-windows
         : split-side-by-side

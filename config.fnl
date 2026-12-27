@@ -131,6 +131,10 @@
                         {:key :o
                          :title "Switch Window"
                          :action "buffers:switch-to-window"}
+                        {:mods [:shift]
+                         :key :o
+                         :title "Delete Other Windows"
+                         :action "windows:delete-other-windows"}
                         {:key :f
                          :title "Full Screen"
                          :action "windows:toggle-fullscreen"}
@@ -180,6 +184,17 @@
                          :title :Redo
                          :action "windows:redo"
                          :repeatable true}])
+
+;; Frames Menu ======================================
+;; ==================================================
+
+;; Displays are frames, each with its own Spaces as an Emacs frame has its own
+;; tab-bar tabs.
+(local frame-bindings
+       [{:key :o :title "Other Frame" :action "windows:other-frame"}
+        {:key :m
+         :title "Move to Other Frame"
+         :action "windows:move-to-other-frame"}])
 
 ;; Apps Menu ========================================
 ;; ==================================================
@@ -397,6 +412,10 @@
                                 :action "files:trash"}]}
                       {:key :s :title :Save :action "files:save"}
                       {:key :a :title "Save As" :action "files:save-as"}
+                      {:mods [:shift]
+                       :key :s
+                       :title "Save Some Buffers"
+                       :action "files:save-some-buffers"}
                       {:key :b :title :Bookmarks :items bookmark-bindings}
                       {:key :e
                        :title :Hammerspoon
@@ -553,6 +572,10 @@
                     :exit "windows:exit-window-menu"
                     :items window-bindings}
                    {:key :b :title :Buffers :items buffer-bindings}
+                   {:mods [:shift]
+                    :key :f
+                    :title :Frames
+                    :items frame-bindings}
                    {:key :a :title :Apps :items app-bindings}
                    {:key :m :title :Media :items media-bindings}
                    {:key :n :title :Notifications :items notification-bindings}

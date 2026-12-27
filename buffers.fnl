@@ -476,6 +476,7 @@ and quit, force quit or relaunch an app."
                                  #(relaunch app))))
 
 {: init
+ : show
  : buffer-entries
  : window-tabs
  : windows

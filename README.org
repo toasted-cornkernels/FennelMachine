@@ -365,6 +365,7 @@ and winner-mode.
 | =u= / =U=       | undo / redo the last window change (repeatable)         |
 | =a=             | ace-window: focus the window whose label you type       |
 | =o=             | switch to a window by name (=s-w= closes it)            |
+| =O=             | delete-other-windows: the only window on its display    |
 | =D=             | ace-delete-window: close the labelled window            |
 | =S=             | ace-swap-window: trade places with the labelled window  |
 
@@ -372,6 +373,14 @@ and winner-mode.
 visible window; type one, or =ESC= to cancel. =Cmd-SPC 1= … =Cmd-SPC 9= focus the
 Nth visible window, numbered like winum: by screen from left to right, then by
 left edge, then top. =Cmd-SPC j w= is =a= too.
+
+=O= minimizes the other windows on the focused window's display, in the current
+Space, and maximizes it, like =C-x 1=. =O= again on the same window brings them
+back and gives it its old frame.
+
+Displays are frames (=Cmd-SPC F=), each with its own Spaces as an Emacs frame has
+its own tab-bar tabs: =F o= focuses the frontmost window of the next display, like
+=other-frame=, and =F m= moves the focused window there, keeping its size.
 
 Undo remembers the frames of up to 50 changes, across all the commands above and
 restoring a layout; a change that moved several windows undoes in one step.
@@ -464,11 +473,18 @@ file: a document window's =AXDocument= (TextEdit, Preview, Pages, Xcode, Emacs,
 | =f R=            | rename or move it; the app follows the file                            |
 | =f D D=          | move it to the Trash (asks first)                                      |
 | =f s= / =f a=    | save (=Cmd-S=) / save as (=Cmd-Shift-S=)                               |
+| =f S=            | save some buffers: offer to save every edited document, in any app     |
 | =f e d=          | open this config's =config.fnl= in Emacs                               |
 | =f e R=          | reload the config                                                      |
 | =f b m=          | bookmark what the focused window shows                                 |
 | =f b b=, =f b j= | jump to a bookmark (=s-d= deletes the selected one)                    |
 | =f b d=          | delete a bookmark                                                      |
+
+=f S= asks about each document with unsaved changes to a file (its modified flag
+is =**=), in every app, as =save-some-buffers= does: =y= saves it, =n= skips it,
+=!= saves it and the rest, =.= saves it and stops, =q= stops. Saving brings the
+document's window forward to press =Cmd-S=; the window you were in comes back
+afterwards. Untitled documents, which have no file, aren't offered.
 
 =f c= and =f R= read the new name prefilled with the old one: a bare name stays
 in the same folder, a path (=~= expanded) moves it; an existing file is never

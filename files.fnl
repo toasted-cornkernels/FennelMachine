@@ -2,7 +2,8 @@
 The file behind the focused window, like Emacs' visited file: the AXDocument
 of a document window, or Finder's selection (else its folder). Reveal it in
 Finder (dired-jump), copy its path, rename, duplicate or trash it; find a file,
-reopen a recent one, save the document; visit this config in Emacs.
+reopen a recent one, save the document or, like save-some-buffers, every
+edited one; visit this config in Emacs.
 "
 
 (require-macros :lib.clojure)
@@ -12,12 +13,16 @@ reopen a recent one, save the document; visit this config in Emacs.
         : take
         : map
         : empty?
+        : first
+        : rest
         : atom
         : deref
         : reset!} (require :lib.core))
 
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
+(local modeline (require :lib.modeline))
+(local buffers (require :buffers))
 
 (local home (os.getenv :HOME))
 (local recent-days 90)
@@ -188,6 +193,87 @@ reopen a recent one, save the document; visit this config in Emacs.
   "Save the document (Cmd-S), like save-buffer."
   (hs.eventtap.keyStroke [:cmd] :s))
 
+(fn save-plan [answer pending]
+  "The documents to save now and those left to ask about after ANSWER about
+  the first of PENDING, as save-some-buffers reads its answers: y saves it, n
+  skips it, ! saves it and the rest, . saves it and stops, q stops."
+  (if (= answer :y) {:save [(first pending)] :pending (rest pending)}
+      (= answer :n) {:save [] :pending (rest pending)}
+      (= answer "!") {:save pending :pending []}
+      (= answer ".") {:save [(first pending)] :pending []}
+      {:save [] :pending []}))
+
+(fn unsaved-documents []
+  "The windows with unsaved changes to a file, as {:window :path}: windows
+  without a file, like Emacs' non-file buffers, aren't offered."
+  (keep (fn [win]
+          (when (= "**" (modeline.window-flag win))
+            (when-let [path (file-url->path (window-document win))]
+                      {:window win : path}))) (buffers.windows)))
+
+;; Kept here so that the timer isn't garbage collected while it waits.
+(local save-timer (atom nil))
+
+(fn after [seconds f]
+  (reset! save-timer (hs.timer.doAfter seconds f)))
+
+(fn save-document [{: window : path} k]
+  "Focus WINDOW and save it, then call K with whether it could be focused."
+  (buffers.show window)
+  (after 0.3 #(if (= (-?> (hs.window.focusedWindow) (: :id)) (window:id))
+                  (do
+                    (hs.eventtap.keyStroke [:cmd] :s)
+                    (after 0.3 #(k true)))
+                  (do
+                    (minibuffer.message (.. "Couldn't select "
+                                            (abbreviate path)))
+                    (k false)))))
+
+(fn save-each [docs saved k]
+  (if (empty? docs) (k saved true)
+      (save-document (first docs)
+                     #(if $1 (save-each (rest docs) (+ saved 1) k)
+                          (k saved false)))))
+
+(fn finish-saving [saved origin]
+  (when (and origin (> saved 0)) (buffers.show origin))
+  (minibuffer.message (if (= saved 0)
+                          "(No files saved)"
+                          (.. "Saved " saved " file" (if (= saved 1) "" :s)))))
+
+(fn ask-to-save [pending saved origin]
+  (if (empty? pending) (finish-saving saved origin)
+      (let [answer (fn [a]
+                     #(let [plan (save-plan a pending)]
+                        (save-each plan.save saved
+                                   (fn [n ok?]
+                                     (if ok?
+                                         (ask-to-save plan.pending n origin)
+                                         (finish-saving n origin))))))
+            quit (answer :q)]
+        (minibuffer.completing-read (.. "Save file "
+                                        (abbreviate (. (first pending) :path))
+                                        "? (y, n, !, ., q) ")
+                                    []
+                                    {:actions {:y (answer :y)
+                                               :n (answer :n)
+                                               :! (answer "!")
+                                               :. (answer ".")
+                                               :q quit}
+                                     :no-repeat true
+                                     :on-accept quit
+                                     :on-cancel quit}))))
+
+(fn save-some-buffers []
+  "Offer to save each document with unsaved changes to a file, in any app, like
+  save-some-buffers: y saves it, n skips it, ! saves it and the rest, . saves it
+  and stops, q stops. Saving brings the document's window forward; the
+  focused one comes back afterwards."
+  (let [docs (unsaved-documents)]
+    (if (empty? docs) (minibuffer.message "(No files need saving)")
+        (ask-to-save docs 0 (hs.window.focusedWindow))))
+  nil)
+
 (fn save-as []
   "Save the document under another name (Cmd-Shift-S), like write-file."
   (hs.eventtap.keyStroke [:cmd :shift] :s))
@@ -200,6 +286,8 @@ reopen a recent one, save the document; visit this config in Emacs.
   (hs.timer.doAfter 0.2 #(hs.application.launchOrFocus :Emacs)))
 
 {: current-path
+ : save-plan
+ : save-some-buffers
  : window-document
  : file-url->path
  : parse-recent
