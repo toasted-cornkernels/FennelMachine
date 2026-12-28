@@ -6,6 +6,7 @@ that Safari renames when toggled (Show Sidebar/Hide Sidebar), so those commands
 toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 "
 
+(require-macros :lib.clojure)
 (local {: reduce : assoc! : atom : deref : reset! : swap! : inc : some}
        (require :lib.core))
 
@@ -28,17 +29,20 @@ toggle, as do checkbox items such as Always Show Toolbar in Full Screen.
 
 (local address-field-id :WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD)
 
-(fn find-address-field [element depth]
-  (if (= (: element :attributeValue :AXIdentifier) address-field-id) element
-      (< depth 6)
-      (some #(find-address-field $1 (inc depth))
+(fn find-element [element pred depth]
+  "The first element under ELEMENT, at most DEPTH levels down and outside web
+  content, for which PRED holds."
+  (if (pred element) element
+      (and (> depth 0) (not= (: element :attributeValue :AXRole) :AXWebArea))
+      (some #(find-element $1 pred (- depth 1))
             (or (: element :attributeValue :AXChildren) []))))
 
 (fn url [app]
   "The address in the toolbar of APP's, Safari's, focused window, or nil."
   (-?> (hs.axuielement.applicationElement app)
        (: :attributeValue :AXFocusedWindow)
-       (find-address-field 0)
+       (find-element #(= (: $1 :attributeValue :AXIdentifier) address-field-id)
+                     6)
        (: :attributeValue :AXValue)))
 
 (fn host [address]
@@ -122,6 +126,77 @@ done")
                                   (done item.ticked))
                                 #(done nil)))
                     #(notify "Unavailable now: View → Always Show Tab Bar"))))))
+
+;; Safari shows a speaker in the address field while the tab plays audio. Its
+;; context menu, which AXShowMenu doesn't open, has Enter (or Exit) Picture in
+;; Picture; the menu then shows in the toolbar's accessibility tree.
+(local audio-indicator-id :UnifiedField._audioIndicator)
+
+(fn focused-window-element [app]
+  (-?> (hs.axuielement.applicationElement app)
+       (: :attributeValue :AXFocusedWindow)))
+
+(fn audio-indicator [app]
+  "The speaker Safari shows in the address field while the tab plays audio,
+  or nil."
+  (-?> (focused-window-element app)
+       (find-element #(= (: $1 :attributeValue :AXIdentifier)
+                         audio-indicator-id) 8)))
+
+(fn playing? [app]
+  "Whether the current tab of APP's, Safari's, focused window plays audio."
+  (not= nil (audio-indicator app)))
+
+(fn pip-item [app]
+  (-?> (focused-window-element app)
+       (find-element #(and (= (: $1 :attributeValue :AXRole) :AXMenuItem)
+                           (-?> (: $1 :attributeValue :AXTitle)
+                                (str.ends-with? "Picture in Picture")))
+                     6)))
+
+(fn right-click [element]
+  "Right-click the middle of ELEMENT, leaving the pointer where it was."
+  (let [{: x : y : w : h} (: element :attributeValue :AXFrame)
+        at {:x (+ x (/ w 2)) :y (+ y (/ h 2))}
+        pointer (hs.mouse.absolutePosition)
+        {: newMouseEvent : types} hs.eventtap.event]
+    (: (newMouseEvent types.rightMouseDown at) :post)
+    (: (newMouseEvent types.rightMouseUp at) :post)
+    (hs.mouse.absolutePosition pointer)))
+
+(fn pip-restore-button []
+  "The Restore button of the Picture in Picture window, if one is open."
+  (-?> (hs.application.get :com.apple.PIPAgent)
+       (hs.axuielement.applicationElement)
+       (find-element #(= (: $1 :attributeValue :AXIdentifier) :restore) 3)))
+
+(fn picture-in-picture [app]
+  "Move the video playing in the current tab into Picture in Picture, or back.
+  Safari offers it in the context menu of the address field's speaker, which
+  shows while the tab plays audio, so a muted video works but a silent one
+  doesn't. The speaker goes away while the video is in Picture in Picture, so
+  that window's Restore button brings it back."
+  (if-let [restore (pip-restore-button)]
+          (do
+            (: restore :performAction :AXPress)
+            (notify "Exit Picture in Picture"))
+          (if-let [indicator (audio-indicator app)]
+                  (do
+                    (right-click indicator)
+                    (wait-for #(pip-item app)
+                              (fn [item]
+                                (notify (: item :attributeValue :AXTitle))
+                                (: item :performAction :AXPress))
+                              #(do
+                                 (-?> (focused-window-element app)
+                                      (find-element #(= (: $1 :attributeValue
+                                                           :AXRole)
+                                                        :AXMenu)
+                                                    6)
+                                      (: :performAction :AXCancel))
+                                 (notify "Picture in Picture isn't offered for this tab"))))
+                  (notify "No video is playing in this tab")))
+  nil)
 
 (local menu-commands [;; General
                       [:safari.focus-address
@@ -298,7 +373,16 @@ done")
                         {:safari.tab.close {:title "Close tab (window if last tab)"
                                             :fn close-tab-or-window}
                          :safari.toolbar.tab-bar {:title "Always Show Tab Bar"
-                                                  :fn toggle-tab-bar}}
+                                                  :fn toggle-tab-bar}
+                         :safari.view.picture-in-picture {:title "Picture in Picture"
+                                                          :fn picture-in-picture}}
                         menu-commands))
 
-{: commands : reader? : url : host : on-site? : reset-connections}
+{: commands
+ : reader?
+ : playing?
+ : picture-in-picture
+ : url
+ : host
+ : on-site?
+ : reset-connections}

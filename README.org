@@ -1097,12 +1097,19 @@ items (Always Show Toolbar in Full Screen) toggle on each press.
 | =w=  | +window    | =n= new, =p= private, =d= close, =m= minimize, =z= zoom, =f= fill, =c= center, =g= merge all, =s= full screen |
 | =t=  | +toolbar   | =s= always show in full screen, =c= customize, =t= always show tab bar, =f= favorites bar, =b= status bar |
 | =s=  | +sidebar   | =s= sidebar, =b= bookmarks, =r= reading list, =y= shared with you                                |
-| =v=  | +view      | =r= reader, =d= downloads                                                                        |
+| =v=  | +view      | =r= reader, =d= downloads, =p= Picture in Picture (and back)                                     |
 | =z=  | +zoom      | =i= in, =o= out, =0= actual size, =b= / =s= text bigger/smaller                                 |
 | =r=  | +reload    | =r= reload, =o= reload from origin, =b= without/with content blockers, =s= stop                  |
 | =h=  | +history   | =h= show/hide, =m= home, =s= search results, =u= reopen last closed, =a= reopen last session, =c= clear… |
 | =m=  | +bookmarks | =a= add, =l= add to reading list, =e= edit, =s= show/hide, =p= start page                       |
 | =d=  | +develop   | =i= web inspector, =c= JS console, =u= page source, =e= select element, =r= responsive design, =x= empty caches |
+
+=v p= isn't a menu item. Safari shows a speaker in the address field while the tab
+plays audio, which is all it tells other apps about playback, and only that
+speaker's context menu offers Enter Picture in Picture; =v p= right-clicks it and
+picks that item, then puts the pointer back. A muted video works, a silent one
+doesn't. The speaker goes away while the video floats, so =v p= then presses the
+Picture in Picture window's Restore button.
 
 =Cmd-Shift-, t s= is only enabled in full screen; the Window items =m z f c g= are
 disabled there. The Develop group needs Settings › Advanced › "Show features for

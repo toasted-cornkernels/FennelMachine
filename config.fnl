@@ -933,7 +933,10 @@
                   :items [{:key :r :title :reader :command :safari.view.reader}
                           {:key :d
                            :title :downloads
-                           :command :safari.view.downloads}]}
+                           :command :safari.view.downloads}
+                          {:key :p
+                           :title :picture-in-picture
+                           :command :safari.view.picture-in-picture}]}
                  {:key :z
                   :title :zoom
                   :items [{:key :i :title :in :command :safari.zoom.in}
