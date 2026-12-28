@@ -368,7 +368,9 @@ M-RET hovers.
   ;; this walks thousands of elements.
   (let [pid (and window (: window :pid))
         ;; Set by collect-candidates: possible scroll areas, kept for TAB.
-        scroll-acc budget.scroll-acc]
+        scroll-acc budget.scroll-acc
+        ;; And everything shown, whatever PICK? says, for `scan.repick`.
+        seen budget.seen]
     (fn visit [element clip occluders in-row? in-web? thin? parent-role]
       (c.assoc! budget :visited (+ budget.visited 1))
       (when (and (< budget.visited max-visited) (< (now) budget.deadline))
@@ -383,17 +385,22 @@ M-RET hovers.
                          (not (c.some #(contains? $ visible) occluders))))
             (let [shown (and visible (not (degenerate? frame))
                              (uncovered visible occluders))
-                  enough? (shown-enough? shown frame)]
-              (when (and enough?
+                  enough? (shown-enough? shown frame)
+                  cand (when enough?
+                         {: element
+                          : role
+                          : subrole
+                          :frame shown
+                          : window
+                          : panel
+                          :web? in-web?
+                          : in-row?
+                          : parent-role})]
+              (when (and seen cand) (c.conj! seen cand))
+              (when (and cand
                          ((or pick? clickable?) element role subrole in-row?
                                                 in-web? parent-role))
-                (c.conj! acc {: element
-                              : role
-                              : subrole
-                              :frame shown
-                              : window
-                              : panel
-                              :web? in-web?}))
+                (c.conj! acc cand))
               (when (and scroll-acc enough?
                          (or (= role :AXScrollArea)
                              (and in-web? (= role :AXGroup))))
@@ -765,6 +772,9 @@ M-RET hovers.
         windows (window-roots floating panels)
         ;; Each panel and window walked, with its possible scroll areas.
         scanned []
+        ;; What the walk showed, for `scan.repick`: :roots, from the panels
+        ;; and windows, and :chrome, from the menu bars and the Dock.
+        seen {:roots []}
         fresh (wake-web-content windows)
         ;; When each step of the walk ended, a transient.
         marks [[:setup (now)]]
@@ -772,6 +782,7 @@ M-RET hovers.
                 (let [result (f)]
                   (c.conj! marks [what (now)])
                   result))]
+    (c.assoc! budget :seen seen.roots)
     (doseq [root panels] (c.assoc! budget :scroll-acc [])
            (c.conj! scanned [root budget.scroll-acc])
            (timed :panels #(collect-tree root.element root acc budget ?pick)))
@@ -782,9 +793,13 @@ M-RET hovers.
                   #(collect-tree root.element root acc budget ?pick)))
     (c.assoc! budget :scroll-acc nil)
     (when (or (not ?pick) ?chrome?)
+      (c.assoc! seen :chrome [])
+      (c.assoc! budget :seen seen.chrome)
       (doseq [root
               (timed "menu bars" #(let [(roots hidden-bar) (chrome-roots clip)]
-                                    (doseq [cand hidden-bar] (c.conj! acc cand))
+                                    (doseq [cand hidden-bar] (c.conj! acc cand)
+                                           (c.conj! seen.chrome
+                                                    (c.assoc cand :keep? true)))
                                     roots))]
              (timed "menu bar items and Dock"
                     #(collect-tree root.element root acc budget ?pick))))
@@ -818,7 +833,27 @@ M-RET hovers.
                                                                  (c.take 4
                                                                          parts)))))
       (scan.short-timeouts false)
-      (values result {: fresh :web-pids budget.web-pids : web-hints : scanned}))))
+      (values result {: fresh
+                      :web-pids budget.web-pids
+                      : web-hints
+                      : scanned
+                      : seen}))))
+
+(fn scan.repick [seen ?pick ?chrome?]
+  "The candidates `collect-candidates` would find with ?PICK and ?CHROME?,
+  taken from SEEN, what an earlier walk showed, without walking again. Nil
+  when that walk left out the menu bar and the Dock, and they are wanted."
+  (let [chrome? (or (not ?pick) ?chrome?)
+        pick? (or ?pick clickable?)]
+    (when (or seen.chrome (not chrome?))
+      (let [acc []]
+        (doseq [e (if chrome? (c.concat seen.roots seen.chrome) seen.roots)]
+               (when (or e.keep?
+                         (pick? e.element e.role e.subrole e.in-row? e.web?
+                                e.parent-role))
+                 ;; A copy, as labels are set on candidates.
+                 (c.conj! acc (c.assoc e :label nil))))
+        (dedupe acc)))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Text, for copying a range of it
@@ -950,10 +985,11 @@ M-RET hovers.
                                line-end))))))
           lines))))
 
-(fn text-candidates []
+(fn text-candidates [?seen]
   "The text on screen: web text a line at a time, other text an element at a
-  time."
-  (let [candidates (collect-candidates text-target?)]
+  time. Taken from ?SEEN, what a walk showed (see `scan.repick`), if given."
+  (let [candidates (or (-?> ?seen (scan.repick text-target?))
+                       (collect-candidates text-target?))]
     (dedupe (c.mapcat #(if $.web? (text-lines $) [$]) candidates))))
 
 (fn drag-target? [element role subrole in-row? in-web?]
@@ -968,12 +1004,14 @@ M-RET hovers.
 
 (local drop-strip 24)
 
-(fn drag-candidates []
+(fn drag-candidates [?seen]
   "What can be dragged or dropped on. Web text is labelled where it starts,
   not at the left of the paragraph it wraps in, so is dragged from there. A
   list, such as a day of Calendar's month view, is labelled and dropped on
-  along its bottom, below what it holds, where there is usually room."
-  (let [candidates (collect-candidates drag-target? true)]
+  along its bottom, below what it holds, where there is usually room. Taken
+  from ?SEEN, what a walk showed (see `scan.repick`), if given."
+  (let [candidates (or (-?> ?seen (scan.repick drag-target? true))
+                       (collect-candidates drag-target? true))]
     (dedupe (c.map (fn [cand]
                      (let [line (and cand.web? (= cand.role :AXStaticText)
                                      (c.first (text-lines cand 1)))
@@ -1397,14 +1435,33 @@ M-RET hovers.
     (. (c.reduce place {:placed (c.transient {}) :taken (c.transient [])} hints)
        :placed)))
 
-(fn label-text [label typed]
-  (let [text (hs.styledtext.new label
-                                {:font {:name font-name :size font-size}
-                                 :color {:hex palette.fg}
-                                 :paragraphStyle {:alignment :center}})]
-    (if (> (length typed) 0)
-        (: text :setStyle {:color {:hex palette.typed}} 1 (length typed))
-        text)))
+;; MADE holds the label texts made so far, by label, how much of it is typed
+;; and the colours: a transient, emptied once it grows large.
+(local label-text (let [made (c.atom {:n 0})]
+                    (fn label-text [label typed]
+                      "LABEL with its TYPED start set apart, made once and reused: every
+  key typed draws all the labels again."
+                      (let [fg palette.fg
+                            typed-fg palette.typed
+                            key (.. label " " (length typed) " " (tostring fg)
+                                    " " (tostring typed-fg))]
+                        (or (. (c.deref made) key)
+                            (let [plain (hs.styledtext.new label
+                                                           {:font {:name font-name
+                                                                   :size font-size}
+                                                            :color {:hex fg}
+                                                            :paragraphStyle {:alignment :center}})
+                                  text (if (> (length typed) 0)
+                                           (: plain :setStyle
+                                              {:color {:hex typed-fg}} 1
+                                              (length typed))
+                                           plain)]
+                              (when (> (. (c.deref made) :n) 4096)
+                                (c.reset! made {:n 0}))
+                              (let [cache (c.deref made)]
+                                (c.assoc! cache key text)
+                                (c.assoc! cache :n (+ cache.n 1)))
+                              text))))))
 
 (fn element-text [element]
   "Text describing ELEMENT and its first two levels of children, e.g. a Finder
@@ -1676,24 +1733,39 @@ M-RET hovers.
     _ :click))
 
 (fn candidates-for [action]
-  "What ACTION labels: text to copy, things to drag, or what can be clicked."
-  (case (hint-set action)
-    :text (text-candidates)
-    :drag (drag-candidates)
-    _ (collect-candidates (?. (c.deref session) :pick))))
+  "What ACTION labels: text to copy, things to drag, or what can be clicked.
+  Each set is picked from what the session's walk showed, once."
+  (let [state (c.deref session)
+        kind (hint-set action)
+        seen (?. state :seen)
+        pick (?. state :pick)
+        found (or (?. state :picked kind)
+                  (case kind
+                    :text (text-candidates seen)
+                    :drag (drag-candidates seen)
+                    _ (or (-?> seen (scan.repick pick))
+                          (collect-candidates pick))))]
+    (when (?. state :picked)
+      (c.assoc! state.picked kind found))
+    found))
 
 (fn refresh [shown]
   "Relabel what is on screen now that an action may have changed it, unless
   the next label is already being typed, or its first pick made."
   (let [state (c.deref session)]
     (when (and (= state shown) (= state.typed "") (not state.from))
-      (let [candidates (candidates-for state.action)]
-        (if (= (length candidates) 0)
-            (hide-hints)
-            (do
-              (label! candidates)
-              (c.assoc! state :hints candidates)
-              (render)))))))
+      (let [(clickable info) (collect-candidates state.pick)]
+        ;; The other sets are picked again from what this walk showed.
+        (c.assoc! state :seen info.seen)
+        (c.assoc! state :scanned info.scanned)
+        (c.assoc! state :picked {:click clickable})
+        (let [candidates (candidates-for state.action)]
+          (if (= (length candidates) 0)
+              (hide-hints)
+              (do
+                (label! candidates)
+                (c.assoc! state :hints candidates)
+                (render))))))))
 
 (fn type-char [char flags]
   (let [state (c.deref session)
@@ -2257,6 +2329,9 @@ them up from noise.)"
       (when (> (length candidates) (length shown.hints))
         (label! candidates)
         (c.assoc! shown :hints candidates)
+        ;; The other sets are picked again from what this walk showed.
+        (c.assoc! shown :seen info.seen)
+        (c.assoc! shown :picked {:click candidates})
         (render))
       (not (settled? shown.fresh info previous)))))
 
@@ -2288,6 +2363,43 @@ them up from noise.)"
     (minibuffer.message "Secure keyboard entry is on (a password field?): hints can't read keys")
     true))
 
+(fn scan.present [candidates info pick ?picked]
+  "Label CANDIDATES, found with PICK, and wait for a label to be typed. INFO
+  is what `collect-candidates` gave with them; ?PICKED, the other sets of
+  hints already picked from what it saw (see `candidates-for`)."
+  (let [_ (label! candidates)
+        shown {:hints candidates
+               :scanned info.scanned
+               :seen info.seen
+               :picked (c.assoc (or ?picked {}) :click candidates)
+               : pick
+               :typed ""
+               :canvases (make-canvases)
+               :hud-screen (: (hs.screen.mainScreen) :id)
+               :tap (hs.eventtap.new [types.keyDown] on-key)
+               ;; Leave once keys stop reaching the hints.
+               :guard (hs.timer.doEvery 0.5
+                                        #(when (and (c.deref session)
+                                                    (scan.secure?))
+                                           (hide-hints)))}]
+    (c.reset! session shown)
+    ;; Taking keys first: Esc must close the labels whatever happens.
+    (: shown.tap :start)
+    (render)
+    ;; The window server lists the canvases only once they are drawn.
+    (c.assoc! shown :restack
+              (hs.timer.doAfter 0.1
+                                #(when (= (c.deref session) shown)
+                                   (render))))
+    (when (c.deref voice-next?)
+      (c.reset! voice-next? false)
+      (toggle-voice))
+    (when (next info.fresh)
+      (c.assoc! shown :fresh info.fresh)
+      (c.assoc! shown :web-hints info.web-hints)
+      (rescan-later shown (now) rescan-interval))
+    nil))
+
 (fn show-hints [?pick ?none ?retried]
   "Label every clickable element on screen and wait for a label to be typed.
   ?PICK replaces `clickable?` (see `collect-candidates`); ?NONE is the message
@@ -2305,35 +2417,7 @@ them up from noise.)"
         (do
           (c.reset! voice-next? false)
           (minibuffer.message (or ?none "No clickable elements found")))
-        (let [_ (label! candidates)
-              shown {:hints candidates
-                     :scanned info.scanned
-                     : pick
-                     :typed ""
-                     :canvases (make-canvases)
-                     :hud-screen (: (hs.screen.mainScreen) :id)
-                     :tap (hs.eventtap.new [types.keyDown] on-key)
-                     ;; Leave once keys stop reaching the hints.
-                     :guard (hs.timer.doEvery 0.5
-                                              #(when (and (c.deref session)
-                                                          (scan.secure?))
-                                                 (hide-hints)))}]
-          (c.reset! session shown)
-          ;; Taking keys first: Esc must close the labels whatever happens.
-          (: shown.tap :start)
-          (render)
-          ;; The window server lists the canvases only once they are drawn.
-          (c.assoc! shown :restack
-                    (hs.timer.doAfter 0.1
-                                      #(when (= (c.deref session) shown)
-                                         (render))))
-          (when (c.deref voice-next?)
-            (c.reset! voice-next? false)
-            (toggle-voice))
-          (when (next info.fresh)
-            (c.assoc! shown :fresh info.fresh)
-            (c.assoc! shown :web-hints info.web-hints)
-            (rescan-later shown (now) rescan-interval))))))
+        (scan.present candidates info pick))))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Scroll mode
@@ -2541,11 +2625,13 @@ them up from noise.)"
                      speed (* scroll-step (if fast? fast-factor 1))]
                  (scroll-at (center area.frame) (* dx speed) (* dy speed))))]
     (step)
+    (c.assoc! state :scrolled? true)
     (c.assoc! state :scroll-key key)
     (c.assoc! state :scroller (hs.timer.doEvery scroll-tick step))))
 
 (fn scroll-by [dy]
   (let [state (c.deref session)]
+    (c.assoc! state :scrolled? true)
     (scroll-at (center (. state.areas state.index :frame)) 0 dy)))
 
 (fn select-area [index]
@@ -2570,6 +2656,20 @@ them up from noise.)"
                                                                                      1))
         (c.assoc! state :typed typed))
     (render-scroll)))
+
+(fn scan.back-to-hints [state]
+  "Leave scroll mode STATE for hints. Unless something was scrolled, they are
+  the hints it was entered from, which needn't be looked for again."
+  (let [previous state.previous
+        hints (?. previous :picked :click)]
+    (if (and hints (not state.scrolled?) (> (length hints) 0))
+        (do
+          (hide-hints)
+          (scan.present hints {:scanned previous.scanned
+                               :seen previous.seen
+                               :fresh {}}
+                        previous.pick previous.picked))
+        (show-hints))))
 
 (fn on-scroll-key-down [key flags pending-g?]
   (let [state (c.deref session)
@@ -2602,7 +2702,7 @@ them up from noise.)"
           true)
         (and (= key :tab) (not (or flags.ctrl flags.alt)))
         (do
-          (show-hints) true)
+          (scan.back-to-hints state) true)
         (and (= key "/") flags.shift (not (or flags.ctrl flags.alt)))
         (do
           (toggle-hud)
@@ -2643,12 +2743,15 @@ them up from noise.)"
 (set scroll-mode (fn []
                    "Scroll any scroll area on screen from the keyboard, starting with the
   focused window's largest."
-                   (let [scanned (?. (c.deref session) :scanned)
+                   (let [previous (c.deref session)
                          _ (hide-hints)
-                         areas (scroll-areas scanned)]
+                         areas (scroll-areas (?. previous :scanned))]
                      (if (= (length areas) 0)
                          (minibuffer.message "Nothing to scroll")
                          (let [state {: areas
+                                      ;; The hints left, shown again by TAB.
+                                      :previous (when (?. previous :picked)
+                                                  previous)
                                       :index 1
                                       :typed ""
                                       :hud-screen (: (hs.screen.mainScreen) :id)
