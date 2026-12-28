@@ -7,6 +7,7 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 (local minibuffer (require :lib.minibuffer))
 (local menu-extras (require :lib.menu-extras))
 (local system-shortcuts (require :system-shortcuts))
+(local holders (require :lib.holders))
 
 (local blueutil (find-first #(hs.fs.attributes $1)
                             [(.. :/etc/profiles/per-user/ (os.getenv :USER)
@@ -20,6 +21,10 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 ;; "Turn Do Not Disturb On/Off" in Keyboard Shortcuts › Mission Control.
 (local do-not-disturb-hotkey 175)
+;; Set while Do Not Disturb is on because a holder turned it on; kept across
+;; reloads.
+(local do-not-disturb-owned :do-not-disturb.owned)
+(local do-not-disturb-linger 30)
 
 (fn on-off [on?] (if on? :on :off))
 
@@ -88,10 +93,44 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 
 (fn toggle-do-not-disturb []
   (let [was-on? (do-not-disturb?)]
+    ;; Turned by hand, it's no longer a holder's to turn back.
+    (hs.settings.set do-not-disturb-owned nil)
     (system-shortcuts.run do-not-disturb-hotkey)
     (minibuffer.message (if (= was-on? nil)
                             "Do Not Disturb toggled"
                             (.. "Do Not Disturb " (on-off (not was-on?)))))))
+
+(fn start-holding-do-not-disturb [holder]
+  (case (do-not-disturb?)
+    false (do
+            (hs.settings.set do-not-disturb-owned true)
+            (system-shortcuts.run do-not-disturb-hotkey)
+            (minibuffer.message (.. "Do Not Disturb on for the " holder)))
+    nil
+    (minibuffer.message "Can't tell whether Do Not Disturb is on: the menu bar can't be read")))
+
+(fn stop-holding-do-not-disturb []
+  "Turn Do Not Disturb back off, if a holder turned it on and it is still on."
+  (when (hs.settings.get do-not-disturb-owned)
+    (hs.settings.set do-not-disturb-owned nil)
+    (when (do-not-disturb?)
+      (system-shortcuts.run do-not-disturb-hotkey)
+      (minibuffer.message "Do Not Disturb off"))))
+
+(local do-not-disturb-holders
+       (holders.new {:acquire start-holding-do-not-disturb
+                     :release stop-holding-do-not-disturb
+                     :linger do-not-disturb-linger}))
+
+(fn hold-do-not-disturb [holder]
+  "Keep Do Not Disturb on on behalf of HOLDER, e.g. :call, turning it on if
+  it's off. Once no holder remains for a grace period, it goes back off, unless
+  it was on already or was turned by hand meanwhile."
+  (do-not-disturb-holders.hold holder))
+
+(fn release-do-not-disturb [holder]
+  "Drop HOLDER's claim on Do Not Disturb."
+  (do-not-disturb-holders.release holder))
 
 (fn toggle-keep-awake []
   (minibuffer.message (if (hs.caffeinate.toggle :displayIdle)
@@ -138,6 +177,8 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
                              #(set-power :off)) (set-power :on))))
 
 {: do-not-disturb?
+ : hold-do-not-disturb
+ : release-do-not-disturb
  : toggle-dark-mode
  : toggle-dock-autohide
  : toggle-menu-bar-autohide

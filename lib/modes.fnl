@@ -30,7 +30,10 @@ titles change, which is how a browser shows that it navigated.
 
 Global minor modes, config.fnl's :global-minor-modes, are {:title :on?} tables
 whose :on? takes no app: system states such as Do Not Disturb. Like Emacs'
-global minor modes, their titles follow the local ones in the modeline.
+global minor modes, their titles follow the local ones in the modeline. They
+can have :on-enable and :on-disable hooks too, called without an app; as
+nothing here watches what their :on? reads, the module that knows when it
+changes calls `recheck-hooks`.
 
 Commands are {:title str :fn (fn [app] ...)} tables keyed by a dotted id. They
 receive the application they act on and can be run without a key sequence via
@@ -520,6 +523,9 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
   (filter #(and (seq (or $1.bundle-ids [])) (seq (hooked-minor-modes $1)))
           (deref modes)))
 
+(fn hooked-global-minor-modes []
+  (filter #(or $1.on-enable $1.on-disable) (deref global-minor-modes)))
+
 (fn run-hook [minor hook app]
   (when-let [f (. minor hook)]
             (let [(ok err) (pcall f app)]
@@ -527,20 +533,31 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
                 (log.ef "%s %s hook failed: %s" minor.title hook err)))))
 
 (fn minor-states []
-  "Each hooked minor mode of a running app, with whether it is on."
-  (mapcat (fn [mode]
-            (let [app (running-app mode)]
-              (map (fn [minor]
-                     {:key (.. mode.id "/" minor.title)
-                      : minor
-                      : app
-                      :on? (and app
-                                (let [(ok? on?) (pcall minor.on? app)]
-                                  (and ok? on?)))})
-                   (hooked-minor-modes mode)))) (hooked-modes)))
+  "Each hooked minor mode of a running app, and each hooked global minor
+  mode, with whether it is on."
+  (concat (mapcat (fn [mode]
+                    (let [app (running-app mode)]
+                      (map (fn [minor]
+                             {:key (.. mode.id "/" minor.title)
+                              : minor
+                              : app
+                              :on? (and app
+                                        (let [(ok? on?) (pcall minor.on? app)]
+                                          (and ok? on?)))})
+                           (hooked-minor-modes mode))))
+                  (hooked-modes))
+          (map (fn [minor]
+                 {:key (.. :global/ minor.title)
+                  : minor
+                  :on? (let [(ok? on?) (pcall minor.on?)]
+                         (and ok? on?))})
+               (hooked-global-minor-modes))))
 
 (fn schedule-hooks []
-  (when-let [timer (. (deref hooks) :timer)] (: timer :start)))
+  "Check the minor modes with hooks again shortly, running the hooks of those
+  that turned on or off."
+  (when-let [timer (. (deref hooks) :timer)] (: timer :start))
+  nil)
 
 (fn observe-apps [apps]
   "Watch the window titles of APPS, and stop watching apps no longer in it."
@@ -594,7 +611,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 
 (fn start-hooks []
   (stop-hooks)
-  (when (seq (hooked-modes))
+  (when (or (seq (hooked-modes)) (seq (hooked-global-minor-modes)))
     (swap! hooks assoc :timer (hs.timer.delayed.new 0.5 update-hooks) :watcher
            (doto (hs.application.watcher.new (fn [_ event _]
                                                (when (includes? [hs.application.watcher.launched
@@ -630,6 +647,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
  : active-minor-modes
  : active-global-minor-modes
  : hook-transitions
+ :recheck-hooks schedule-hooks
  : describe-mode
  : describe-key
  : list-commands

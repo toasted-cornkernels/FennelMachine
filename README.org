@@ -1005,6 +1005,20 @@ keeps reusing its HTTP/3 connection from before the tunnel, which still goes
 out over the normal network, and Laftel keeps blocking it. That restart
 interrupts downloads and streams in other Safari tabs.
 
+Global minor modes can have hooks too. =Call= is on while you're on a call, and
+turns Do Not Disturb on for it. A call is a video call app (FaceTime, Zoom,
+Teams, Slack, Discord, Webex, KakaoTalk, WhatsApp, LINE, Signal, Skype, Chime)
+or a browser recording from the microphone for 3 seconds or more, so web calls
+in Meet, Teams or Zoom count, but Hammerspoon's own voice input and a moment
+of dictation don't. =calls.fnl= finds who records with a small helper,
+=bin/mic-users.swift=, built on first use like the window pinner's, which asks
+Core Audio for the processes recording and credits each to its app (Safari for
+its WebKit processes). It runs when a microphone goes into or out of use and
+every 5 seconds while one is in use. Do Not Disturb goes back off 30 seconds
+after the call ends, but only if it was off before the call and you haven't
+toggled it (=SPC T n=) meanwhile. An app that stops recording while muted ends
+the call as far as =Call= can tell.
+
 ** Which-key panel
 
 Leader menus are drawn by =lib/which-key.fnl= as an Emacs which-key style panel along
@@ -1027,9 +1041,9 @@ minor modes that are on (=Safari Reader= while Safari shows Reader), and the
 clock, followed by compact Wi-Fi, Bluetooth and battery status fields. A
 document window's title is preceded by Emacs' modified flag: =**= with unsaved
 changes, =%%= when its file is locked, =--= when saved. Global minor modes that
-are on, such as =DND=, =Awake= and =ClipPause=, follow the app's minor modes;
-=:global-minor-modes= in =config.fnl= lists them as ={:title :on?}= tables
-whose =:on?= takes no argument. It uses
+are on, such as =DND=, =Call=, =Awake= and =ClipPause=, follow the app's minor
+modes; =:global-minor-modes= in =config.fnl= lists them as ={:title :on?}=
+tables whose =:on?= takes no argument. It uses
 text labels rather than system-tray icons and follows the current theme. Set
 =:modeline false= in =config.fnl= to disable it. Bluetooth status is shown as
 =BT:?= when =blueutil= is not installed in a standard Homebrew location.
@@ -1199,8 +1213,10 @@ list =:minor-modes=, ={:title :on? :keymap :on-enable :on-disable}= tables,
 where =:on?= takes the app and the rest are optional. The hooks take the app
 (=nil= once it has quit) and run when the minor mode turns on or off, whether or
 not the app is frontmost: =lib.modes= checks hooked minor modes when apps
-launch, quit or switch and when a hooked app's window titles change.
-=safari.on-site?= makes an =:on?= for a site:
+launch, quit or switch and when a hooked app's window titles change. Global
+minor modes take the same hooks, called without an app; nothing watches what
+their =:on?= reads, so the module that knows calls =modes.recheck-hooks= when
+it changes, as =calls.fnl= does. =safari.on-site?= makes an =:on?= for a site:
 
 #+begin_src fennel
 {:title :Laftel

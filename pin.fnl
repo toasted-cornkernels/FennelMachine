@@ -13,30 +13,27 @@ last until the window closes or is unpinned, and survive reloads.
 (local {: keys
         : vals
         : keep
-        : find-first
         : count
         : get
         : assoc
         : dissoc
-        : update
-        : conj
         : atom
         : deref
         : swap!
         : reset!} (require :lib.core))
 
 (local str (require :lib.string))
+
 (local minibuffer (require :lib.minibuffer))
+(local swift (require :lib.swift))
 
 (local log (hs.logger.new :pin :info))
 
-(local source (.. hs.configdir :/bin/pin-window.swift))
-(local helper (.. (os.getenv :HOME) :/.cache/fennelmachine/pin-window))
+(local helper (swift.helper-path :pin-window))
 (local setting :pin.windows)
 
 ;; Window id -> {:task :title}
 (local pins (atom {}))
-(local building (atom {:task nil :waiting []}))
 
 (fn pidfile [] (.. (hs.fs.temporaryDirectory) :pin-window.pids))
 
@@ -65,60 +62,14 @@ last until the window closes or is unpinned, and survive reloads.
                   (hs.execute (.. "/bin/kill " pid))))) (f:close)
             (os.remove (pidfile))))
 
-(fn stale? []
-  (let [built (hs.fs.attributes helper :modification)
-        written (hs.fs.attributes source :modification)]
-    (or (not built) (and written (< built written)))))
-
-(fn swiftc []
-  "The Swift compiler of the selected Xcode or command line tools, or nil.
-  Never /usr/bin/swiftc: without the tools, that shim pops up an installer."
-  (let [(dir ok) (hs.execute "/usr/bin/xcode-select -p 2>/dev/null")
-        dir (and ok (str.trim dir))]
-    (when (and dir (not= dir ""))
-      (find-first #(hs.fs.attributes $1)
-                  [(.. dir :/usr/bin/swiftc)
-                   (.. dir :/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc)]))))
-
 (fn unavailable [why quiet?]
   (log.w "can't pin windows:" why)
   (when (not quiet?)
     (minibuffer.message (.. "Always on top is unavailable: " why))))
 
-(fn finish-build [code stderr]
-  (let [{: waiting} (deref building)]
-    (reset! building {:task nil :waiting []})
-    (if (or (= code 0) (hs.fs.attributes helper))
-        (do
-          (when (not= code 0)
-            (log.w "swiftc failed; using the previous build:" stderr))
-          (doseq [w waiting] (w.then)))
-        (do
-          (log.e "swiftc:" stderr)
-          (doseq [w waiting]
-                 (unavailable "the helper didn't build; see the console"
-                              w.quiet?))))))
-
-(fn with-helper [then quiet?]
-  "Call THEN once the helper is built, building it if the source is newer.
-  Without a compiler (no Xcode tools, as on a managed Mac), an earlier build
-  still works; with neither, say so (unless QUIET?) and do nothing."
-  (let [compiler (and (stale?) (hs.fs.attributes source) (swiftc))]
-    (if (not (stale?)) (then) (not compiler)
-        (if (hs.fs.attributes helper) (then)
-            (unavailable "it needs the Xcode command line tools (xcode-select --install)"
-                         quiet?))
-        (do
-          (swap! building update :waiting conj {: then : quiet?})
-          (when (not (. (deref building) :task))
-            (when (not quiet?)
-              (minibuffer.message "Building the window pinner…"))
-            (hs.fs.mkdir (helper:match "(.*)/"))
-            (let [(ok task) (pcall hs.task.new compiler #(finish-build $1 $3)
-                                   [:-O :-swift-version :5 :-o helper source])]
-              (swap! building assoc :task (and ok task))
-              (when (not (and ok task (task:start)))
-                (finish-build -1 (tostring task)))))))))
+(local with-helper (swift.builder {:name :pin-window
+                                   :building-message "Building the window pinner…"
+                                   : unavailable}))
 
 (fn unpin [id]
   (when-let [pin (get (deref pins) id)] (swap! pins dissoc id)

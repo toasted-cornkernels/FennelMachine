@@ -12,18 +12,11 @@ connection counts as ready once the exit address changes.
 "
 
 (require-macros :lib.clojure)
-(local {: atom
-        : deref
-        : swap!
-        : assoc
-        : dissoc
-        : update
-        : concat
-        : empty?
-        : keys} (require :lib.core))
+(local {: concat} (require :lib.core))
 
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
+(local holders (require :lib.holders))
 
 (local log (hs.logger.new :vpn.fnl :info))
 
@@ -34,9 +27,6 @@ connection counts as ready once the exit address changes.
 (local tunnel-wait 20)
 (local trace-url "https://1.1.1.1/cdn-cgi/trace")
 (local owned-key :vpn.owned)
-
-;; :holders maps holder names to true; :timer is the pending disconnection.
-(local state (atom {:holders {} :timer nil}))
 
 (fn message [text]
   (minibuffer.message (.. "VPN: " text)))
@@ -91,9 +81,12 @@ connection counts as ready once the exit address changes.
 
     (poll)))
 
+;; The holders, made below from `connect` and `disconnect`.
+(var vpn nil)
+
 (fn notify-holders []
   "Call the :on-ready callbacks of the current holders."
-  (doseq [[_ on-ready] (. (deref state) :holders)]
+  (doseq [[_ on-ready] (vpn.held)]
          (when (= :function (type on-ready))
            (let [(ok err) (pcall on-ready)]
              (when (not ok) (log.ef "on-ready failed: %s" err))))))
@@ -129,35 +122,17 @@ connection counts as ready once the exit address changes.
     (scutil [:stop service]))
   nil)
 
-(fn cancel-timer []
-  (when-let [timer (. (deref state) :timer)] (: timer :stop)
-            (swap! state assoc :timer nil)))
+(set vpn (holders.new {:acquire connect :release disconnect : linger}))
 
 (fn hold [holder ?on-ready]
   "Keep the VPN connected on behalf of HOLDER, connecting it if needed. When
   this connects it, ?ON-READY is called once traffic flows through the tunnel,
   e.g. to reload a page that loaded before."
-  (cancel-timer)
-  (let [first? (empty? (. (deref state) :holders))]
-    (swap! state update :holders assoc holder (or ?on-ready true))
-    (when first? (connect holder)))
-  nil)
+  (vpn.hold holder ?on-ready))
 
 (fn release [holder]
-  "Drop HOLDER's claim; disconnect after a grace period once none remain."
-  (swap! state update :holders dissoc holder)
-  (when (and (empty? (. (deref state) :holders)) (owned?)
-             (not (. (deref state) :timer)))
-    (swap! state assoc :timer
-           (hs.timer.doAfter linger
-                             (fn []
-                               (swap! state assoc :timer nil)
-                               (when (empty? (. (deref state) :holders))
-                                 (disconnect))))))
-  nil)
+  "Drop HOLDER's claim; disconnect after a grace period once none remain, if
+  this module connected it."
+  (vpn.release holder))
 
-(fn holders []
-  "The names of the current holders."
-  (keys (. (deref state) :holders)))
-
-{: hold : release : holders : status : owned?}
+{: hold : release :holders vpn.holders : status : owned?}

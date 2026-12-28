@@ -1743,6 +1743,15 @@
                :global-minor-modes [{:title :DND
                                      :on? #((. (require :toggles)
                                                :do-not-disturb?))}
+                                    ;; On while a call app or browser records
+                                    ;; from the microphone: Do Not Disturb
+                                    ;; for the call's length.
+                                    {:title :Call
+                                     :on? #((. (require :calls) :in-call?))
+                                     :on-enable #((. (require :toggles)
+                                                     :hold-do-not-disturb) :call)
+                                     :on-disable #((. (require :toggles)
+                                                      :release-do-not-disturb) :call)}
                                     {:title :Awake
                                      :on? #(hs.caffeinate.get :displayIdle)}
                                     {:title :ClipPause
