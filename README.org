@@ -1222,32 +1222,42 @@ Behaviour:
 #+end_src
 
 A mode can also name a =:parent= to inherit its keymap and minor modes, and
-list =:minor-modes=, ={:title :when :keymap :on-enable :on-disable}= tables,
-where only =:title= and =:when= are required. =:when= says when the minor mode
-is on as the body of a Datalog rule (=lib/datalog.fnl=), with =?app= bound to
-the app, over the rules in =world.fnl=: =[:shows ?app ?site]=, =[:reader
-?app]=, =[:do-not-disturb]=, =[:call]=, =[:keeping-awake]= and
-=[:clipboard-paused]=. Each asks the module that knows, and only when the
-question gets that far. A function =:on?= taking the app still works in place
-of =:when=. A rule that fails its check, or a question that errors, leaves the
-minor mode off and logs why. The hooks take the app
-(=nil= once it has quit) and run when the minor mode turns on or off, whether or
-not the app is frontmost: =lib.modes= checks hooked minor modes when apps
-launch, quit or switch and when a hooked app's window titles change. Global
-minor modes take the same hooks, called without an app; nothing watches what
-their =:on?= reads, so the module that knows calls =modes.recheck-hooks= when
-it changes, as =calls.fnl= does. Global minor modes' =:when= has no =?app=.
-Hooks can ask the same questions with =world.holds?=:
+list =:minor-modes=, ={:title :when :keymap}= tables, where =:keymap= is
+optional. =:when= says when the minor mode is on as the body of a Datalog rule
+(=lib/datalog.fnl=), with =?app= bound to the app, over the rules in
+=world.fnl=: =[:shows ?app ?site]=, =[:reader ?app]=, =[:do-not-disturb]=,
+=[:call]=, =[:keeping-awake]= and =[:clipboard-paused]=. Each asks the module
+that knows, and only when the question gets that far. A function =:on?= taking
+the app still works in place of =:when=. A rule that fails its check, or a
+question that errors, leaves the minor mode off and logs why. Global minor
+modes' =:when= has no =?app=.
+
+Minor modes have hooks, as in Emacs, named after their titles: Laftel turning
+on runs =:laftel-mode-on-hook= and turning off =:laftel-mode-off-hook=, each
+with the app (=nil= once it has quit), and either runs =:laftel-mode-hook=
+with the app and whether it's on. =ClipPause='s are =:clip-pause-mode-…=.
+Functions are added to them with =add-hook= from =lib/hooks.fnl=, as in an
+Emacs init file; the minor mode doesn't know who listens. They run whether or
+not the app is frontmost: =lib.modes= checks the minor modes whose hooks have
+functions when apps launch, quit or switch and when such an app's window
+titles change. Nothing watches what a global minor mode's =:when= reads, so the
+module that knows calls =modes.recheck-hooks= when it changes, as =calls.fnl=
+does. A hook asks the world in the same Datalog through the macros of
+=world-macros.fnl=: =when-holds= and =if-holds= bind a query's =?x= symbols to
+its first answer, and =doq= runs once per answer. From =config.fnl='s Hooks
+section:
 
 #+begin_src fennel
-{:title :Laftel
- :when [[:shows :?app :laftel.net]]
- :on-enable (fn [app] (vpn.hold :Laftel #(reload-through-vpn app)))
- :on-disable #(vpn.release :Laftel)}
+(require-macros :world-macros)
 
-(fn reload-through-vpn [app]
-  (when (world.holds? [:shows app :laftel.net])
+(fn reload-laftel [app]
+  (when-holds [[:shows app :laftel.net]]
     (safari.reset-connections #(reload-safari app))))
+
+(add-hook :laftel-mode-on-hook (fn [app] (vpn.hold :Laftel #(reload-laftel app))))
+(add-hook :laftel-mode-off-hook #(vpn.release :Laftel))
+
+(doq [[:mic-call-by ?app]] (log.i "on a call in" ?app))  ; one pass per answer
 #+end_src
 
 The keymap is the single source of truth for dispatch and help. Commands can be

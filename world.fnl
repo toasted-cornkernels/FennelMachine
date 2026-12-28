@@ -1,6 +1,7 @@
 "
 What FennelMachine knows of the world, as Datalog rules (lib/datalog.fnl) for
-minor modes' :when bodies and hooks to ask about.
+minor modes' :when bodies and hooks to ask about, the latter with the macros
+of world-macros.fnl.
 
 Each predicate names a state and asks the module that knows it, through a
 function, only when a question reaches it:
@@ -44,4 +45,9 @@ function, only when a question reaches it:
   [:shows app :laftel.net]."
   (datalog.holds? theory question))
 
-{: rules : holds? : within?}
+(fn ask [body]
+  "The ways the world's rules prove BODY, literals as in a rule's body, each a
+  map from the names of their variables to values."
+  (datalog.ask theory body))
+
+{: rules : holds? : ask : within?}

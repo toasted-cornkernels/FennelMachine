@@ -424,4 +424,17 @@ adds facts for a query, and (query theory question) answers it.
   "Whether THEORY proves QUESTION, a literal."
   (not (empty? (prove theory question))))
 
-{: theory : with-facts : prove : query : holds? : var?}
+(fn ask [theory body]
+  "The ways THEORY proves BODY, literals as in a rule's body, each a map from
+  the names of their variables to values. BODY is checked as a rule's is, its
+  variables bound only by its own literals."
+  (let [body (parse body)
+        vars (distinct (filter named-var? (vars-of body)))
+        question (concat [:datalog/ask] vars)]
+    (check-body (concat [[:datalog/ask]] body))
+    (map (fn [answer]
+           (reduce #(assoc $1 (. vars $2 :name) (. answer (+ $2 1))) {}
+                   (fcollect [i 1 (length vars)] i)))
+         (prove (index theory [{:head question : body}]) question))))
+
+{: theory : with-facts : prove : query : holds? : ask : var?}

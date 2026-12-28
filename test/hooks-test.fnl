@@ -1,0 +1,57 @@
+(require-macros :lib.clojure)
+(require-macros :world-macros)
+(local is (require :lib.testing.assert))
+(local {: add-hook : remove-hook : run-hooks : hook-functions : hooked?}
+       (require :lib.hooks))
+
+(local datalog (require :lib.datalog))
+(local {: map : sort} (require :lib.core))
+(local str (require :lib.string))
+
+(describe :Hooks (fn []
+                   (it "adds, orders, removes and runs functions"
+                       (fn []
+                         (let [ran []
+                               a #(table.insert ran (.. :a $1 $2))
+                               b #(table.insert ran (.. :b $1))
+                               c #(error :boom)]
+                           (add-hook :test-hook a)
+                           (add-hook :test-hook a)
+                           (add-hook :test-hook c)
+                           (add-hook :test-hook b :first)
+                           (is.eq? (length (hook-functions :test-hook)) 3
+                                   "added once each")
+                           (run-hooks :test-hook 1 2)
+                           (is.eq? (str.join " " ran) "b1 a12"
+                                   "in order, with arguments, past an error")
+                           (doseq [f [a b c]] (remove-hook :test-hook f))
+                           (is.eq? (hooked? :test-hook) false :removed))))
+                   (it "asks a body of literals"
+                       (fn []
+                         (let [thy (datalog.theory [[[:parent :alice :bob]]
+                                                    [[:parent :bob :carol]]])]
+                           (is.eq? (str.join " "
+                                             (sort (map #(.. $1.?x ">" $1.?z)
+                                                        (datalog.ask thy
+                                                                     [[:parent
+                                                                       :?x
+                                                                       :?y]
+                                                                      [:parent
+                                                                       :?y
+                                                                       :?z]]))))
+                                   :alice>carol "a join")
+                           (is.eq? (pcall datalog.ask thy
+                                          [[:not [:parent :?x :bob]]])
+                                   false "checked as a rule's body"))))
+                   (it "binds variables in when-holds, if-holds and doq"
+                       (fn []
+                         (let [sums []]
+                           (doq [[[#(values 1 2)] ?a ?b] [#(< $1 $2) ?a ?b]]
+                                (table.insert sums (+ ?a ?b)))
+                           (is.eq? (str.join " " sums) :3 :doq)
+                           (is.eq? (when-holds [[[#(values 5)] ?x]] (* ?x 2))
+                                   10 :when-holds)
+                           (is.eq? (if-holds [[[#nil] ?x]] :yes :no) :no
+                                   "if-holds, else")
+                           (is.eq? (if-holds [[[#(values 1 2)] _ ?y]] ?y :no) 2
+                                   "if-holds with _"))))))

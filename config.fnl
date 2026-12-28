@@ -1,3 +1,4 @@
+(require-macros :world-macros)
 (local windows (require :windows))
 (local emacs (require :emacs))
 (local slack (require :slack))
@@ -819,16 +820,6 @@
                   :title :history
                   :items [{:key :h :title :show :command :firefox.history.show}]}]})
 
-(local world (require :world))
-(local reload-safari (. (require :safari) :commands :safari.reload.page :fn))
-
-(fn reload-through-vpn [app]
-  "Reload Laftel in APP, Safari, through the VPN that just came up, if it still
-  shows it. Safari keeps using connections made before the tunnel, so they are
-  dropped first."
-  (when (world.holds? [:shows app :laftel.net])
-    ((. (require :safari) :reset-connections) #(reload-safari app))))
-
 (local safari-mode
        {:id :safari-mode
         :title :Safari
@@ -847,15 +838,8 @@
                                 {:key "-"
                                  :title :text-smaller
                                  :command :safari.zoom.text-smaller}]}
-                      ;; Laftel streams only in Korea: hold Proton VPN while
-                      ;; Safari shows it. Proton connects to the server last
-                      ;; chosen in its app, so choose a Korean one there.
-                      {:title :Laftel
-                       :when [[:shows :?app :laftel.net]]
-                       :on-enable (fn [app]
-                                    ((. (require :vpn) :hold) :Laftel
-                                                              #(reload-through-vpn app)))
-                       :on-disable #((. (require :vpn) :release) :Laftel)}]
+                      ;; Its hooks hold the VPN; see Hooks below.
+                      {:title :Laftel :when [[:shows :?app :laftel.net]]}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}
                  {:key "[" :title :back :command :safari.back}
@@ -1739,25 +1723,52 @@
                        finder-mode
                        netnewswire-mode
                        emacs-mode]
+               ;; What :when bodies of minor modes can ask about (world.fnl).
+               :rules (. (require :world) :rules)
                ;; System states, shown after the modes in the modeline like
                ;; Emacs' global minor modes; toggled under SPC T.
-               ;; What :when bodies of minor modes can ask about (world.fnl).
-               :rules world.rules
                :global-minor-modes [{:title :DND :when [[:do-not-disturb]]}
-                                    ;; On during a call, as calls.fnl decides:
-                                    ;; Do Not Disturb for the call's length.
-                                    {:title :Call
-                                     :when [[:call]]
-                                     :on-enable #((. (require :toggles)
-                                                     :hold-do-not-disturb) :call)
-                                     :on-disable #((. (require :toggles)
-                                                      :release-do-not-disturb) :call)}
+                                    ;; On during a call, as calls.fnl decides.
+                                    {:title :Call :when [[:call]]}
                                     {:title :Awake :when [[:keeping-awake]]}
                                     {:title :ClipPause
                                      :when [[:clipboard-paused]]}]
                :hyper {:key :F18}
                :grid {:size :4x2}
                :modules {:windows {:center-ratio "80:50"}}})
+
+;; Hooks ============================================
+;; ==================================================
+
+;; As in an Emacs init file: functions added to the hooks that minor modes run
+;; when they turn on or off (lib/hooks.fnl). They ask the world in Datalog
+;; (world.fnl) with when-holds and the other macros of world-macros.fnl.
+
+(local {: add-hook} (require :lib.hooks))
+(local vpn (require :vpn))
+(local safari (require :safari))
+(local toggles (require :toggles))
+
+;; Laftel streams only in Korea: hold Proton VPN while Safari shows it. Proton
+;; connects to the server last chosen in its app, so choose a Korean one there.
+;; Once traffic flows through it, reload Laftel if Safari still shows it,
+;; dropping first the connections Safari made before the tunnel, which would
+;; otherwise keep going around it.
+(fn reload-laftel [app]
+  "Reload Laftel in APP, Safari, if it still shows it."
+  (when-holds [[:shows app :laftel.net]]
+              (safari.reset-connections #((. safari.commands
+                                             :safari.reload.page :fn) app))))
+
+(add-hook :laftel-mode-on-hook
+          (fn [app]
+            (vpn.hold :Laftel #(reload-laftel app))))
+
+(add-hook :laftel-mode-off-hook #(vpn.release :Laftel))
+
+;; Do Not Disturb for a call's length.
+(add-hook :call-mode-on-hook #(toggles.hold-do-not-disturb :call))
+(add-hook :call-mode-off-hook #(toggles.release-do-not-disturb :call))
 
 ;; REPL =============================================
 ;; ==================================================

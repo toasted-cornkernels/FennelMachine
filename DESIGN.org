@@ -58,7 +58,7 @@ follow the same mapping:
 | an app's special mode (Safari Reader)  | minor mode                   | a mode's =:minor-modes=       |
 | what a family of apps shares           | parent mode                  | a mode's =:parent=            |
 | a browser's address                    | buffer-file-name             | =safari.url=                  |
-| reacting to a mode turning on or off   | mode hooks                   | =:on-enable=, =:on-disable=   |
+| reacting to a mode turning on or off   | mode hooks, =add-hook=       | =lib/hooks.fnl=               |
 | being on a call                        | a global minor mode (=Call=) | =calls.fnl=                   |
 | a document's file                      | buffer-file-name, dired-jump | =files.fnl=                   |
 | a document's Edited or Locked state    | modified flag (=**=, =%%=)   | =lib.modeline=                |
@@ -121,18 +121,30 @@ mode it came from, which =describe-mode= shows. The local leader only asks
 minor modes that have a keymap whether they're on, as each question costs a
 menu read.
 
-Minor modes with =:on-enable= or =:on-disable= hooks are watched instead of
-asked: an application watcher and an AX observer on each hooked app's title
-changes (navigating changes a browser window's title) schedule a debounced
-check, which asks only the hooked minor modes and runs the hooks of those that
-turned on or off. The decision is the pure =hook-transitions=; the hooks own
-their effects. Safari's =Laftel= mode, on while Safari shows laftel.net, holds
+Hooks are Emacs': =lib/hooks.fnl= keeps named lists of functions, which
+=add-hook= adds to and =run-hooks= runs, so what runs a hook and what reacts
+to it only share its name. A minor mode's hooks are named after its title
+(=:laftel-mode-on-hook=, =-off-hook=, =-hook=), and =config.fnl= adds to them in
+its Hooks section, as an Emacs init file does; a mode definition no longer
+says what happens when it turns on. A minor mode whose hooks have functions is
+watched instead of asked: an application watcher and an AX observer on such an
+app's title changes (navigating changes a browser window's title) schedule a
+debounced check, which asks only those minor modes and runs the hooks of the
+ones that turned on or off. Which ones are watched is decided at each check,
+so a hook added later counts. The decision is the pure =hook-transitions=; the
+functions own their effects, and one that fails is logged without stopping
+the rest. A function reads the world in the Datalog of the minor modes'
+=:when=, through =world-macros.fnl=: =when-holds=, =if-holds= and =doq=
+turn a query's =?x= symbols into variables, ask =world.ask= (=datalog.ask=,
+which proves a whole body), and bind the answers to locals of the same names.
+
+Safari's =Laftel= mode, on while Safari shows laftel.net, has hooks that hold
 the VPN through =vpn.fnl=, which counts holders, connects only when it isn't
 connected, and disconnects only a connection it made, after a grace period.
 A holder can pass a callback for when traffic flows, which isn't when
-=scutil= says Connected but when the exit address changes. Laftel's restarts
-Safari's networking process and reloads: connections made before a tunnel
-keep going around it.
+=scutil= says Connected but when the exit address changes. Laftel's asks
+=when-holds [[:shows app :laftel.net]]=, then restarts Safari's networking
+process and reloads: connections made before a tunnel keep going around it.
 
 =lib.modes= turns each =:when= into an =:on?= when a mode is registered: a
 rule =[:on ?app]= (=[:on]= for a global minor mode), with the =:when= as its
@@ -180,9 +192,9 @@ Disturb by hand gives it back to the user.
 Other places where hooks would fit, each a minor mode whose hooks hand a
 shared resource to the mode while it's on and give it back when it's off:
 
-| Minor mode                              | :on-enable / :on-disable                                    | Builds on                         |
+| Minor mode                              | -mode-on-hook / -mode-off-hook                              | Builds on                         |
 |-----------------------------------------+-------------------------------------------------------------+-----------------------------------|
-| A site that needs a VPN region          | hold / release the VPN, as Laftel does                      | =vpn.fnl=, =safari.on-site?=      |
+| A site that needs a VPN region          | hold / release the VPN, as Laftel does                      | =vpn.fnl=, =world.fnl= =:shows=   |
 | A private browsing window               | pause / resume clipboard history                            | =clipboard.fnl= =set-paused=      |
 | A slideshow playing (Keynote, Preview)  | keep the display awake and hold Do Not Disturb / let go     | =hs.caffeinate=, =toggles.fnl=    |
 | A Korean or Japanese site or document   | switch the input source / switch back                       | =hs.keycodes.currentSourceID=     |

@@ -101,6 +101,12 @@
                            (is.eq? (broken.on?) false "a broken rule is off")
                            (is.eq? (modes.with-when rules plain) plain
                                    ":on? is kept"))))
+                   (it "names minor modes' hooks as Emacs does"
+                       (fn []
+                         (is.eq? (modes.hook-name {:title :ClipPause} :-on-hook)
+                                 :clip-pause-mode-on-hook "kebab case")
+                         (is.eq? (modes.hook-name {:title :DND} :-hook)
+                                 :dnd-mode-hook "an acronym")))
                    (it "runs minor-mode hooks only on transitions"
                        (fn []
                          (let [laftel {:title :Laftel}
@@ -108,9 +114,11 @@
                                gone {:title :Gone}
                                hooks-of (fn [active states]
                                           (str.join " "
-                                                    (map (fn [[hook minor app]]
-                                                           (.. hook ":"
-                                                               minor.title ":"
+                                                    (map (fn [[on? minor app]]
+                                                           (.. (if on? :on
+                                                                   :off)
+                                                               ":" minor.title
+                                                               ":"
                                                                (tostring app)))
                                                          (modes.hook-transitions active
                                                                                  states))))]
@@ -119,7 +127,7 @@
                                                :minor laftel
                                                :app :safari
                                                :on? true}])
-                                   "on-enable:Laftel:safari" "turning on")
+                                   "on:Laftel:safari" "turning on")
                            (is.eq? (hooks-of {:s/Laftel laftel}
                                              [{:key :s/Laftel
                                                :minor laftel
@@ -130,13 +138,13 @@
                                              [{:key :s/Laftel
                                                :minor laftel
                                                :on? false}])
-                                   "on-disable:Laftel:nil" "app quit")
+                                   "off:Laftel:nil" "app quit")
                            (is.eq? (hooks-of {:s/Gone gone}
                                              [{:key :s/Reader
                                                :minor reader
                                                :app :safari
                                                :on? false}])
-                                   "on-disable:Gone:nil" "mode gone"))))
+                                   "off:Gone:nil" "mode gone"))))
                    (it "reads hosts from Safari's address field"
                        (fn []
                          (let [safari (require :safari)]
