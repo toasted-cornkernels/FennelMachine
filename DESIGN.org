@@ -123,8 +123,10 @@ menu read.
 
 Hooks are Emacs': =lib/hooks.fnl= keeps named lists of functions, which
 =add-hook= adds to and =run-hooks= runs, so what runs a hook and what reacts
-to it only share its name. A minor mode's hooks are named after its title
-(=:laftel-mode-on-hook=, =-off-hook=, =-hook=), and =config.fnl= adds to them in
+to it only share its name. Whatever runs a hook documents it with
+=define-hook=, as Emacs' =defvar= does, so =describe-variable= lists it before
+anything is added. A minor mode's hooks are named after its title
+(=:laftel-mode-on-hook=, =-off-hook=, =-hook=) and documented when it's registered, and =config.fnl= adds to them in
 its Hooks section, as an Emacs init file does; a mode definition no longer
 says what happens when it turns on. A minor mode whose hooks have functions is
 watched instead of asked: an application watcher and an AX observer on such an

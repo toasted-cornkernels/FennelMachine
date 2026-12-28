@@ -262,7 +262,8 @@ between time zones), Hammerspoon itself (reload, relaunch, quit, its console), t
 leader's commands below (switching apps and windows, file, bookmark, macro, shell
 and window-picking commands, menu search, link hints, repeating the minibuffer,
 clearing history),
-every Keyboard Shortcuts command, and =Quit=, =Hide=, =Force Quit= and =Relaunch=
+every Keyboard Shortcuts command, every leader command by its function's name
+as with Emacs' =M-x= (=describe-variable= for =describe:describe-variable=), and =Quit=, =Hide=, =Force Quit= and =Relaunch=
 for each running app. The ones you pick most often
 move to the top. Depending on what you type, it also offers:
 
@@ -926,6 +927,7 @@ ones open a less-like help HUD (=lib/help.fnl=).
 | =b= | describe-bindings  | Every binding active in the frontmost app                          |
 | =w= | where-is           | Pick a command in the minibuffer and show its keys                 |
 | =f= | describe-function  | Pick a command or Hammerspoon API function: docs, keys and source  |
+| =v= | describe-variable  | A hook and its functions, or a value such as =config:hyper=        |
 | =a= | apropos-command    | Commands whose name, title or docs contain all the words you type  |
 | =e= | =*Messages*=       | Echo-area messages and errors since the last config reload         |
 | =.= | describe-element   | The focused accessibility element                                  |
@@ -1244,7 +1246,9 @@ titles change. Nothing watches what a global minor mode's =:when= reads, so the
 module that knows calls =modes.recheck-hooks= when it changes, as =calls.fnl=
 does. A hook asks the world in the same Datalog through the macros of
 =world-macros.fnl=: =when-holds= and =if-holds= bind a query's =?x= symbols to
-its first answer, and =doq= runs once per answer. From =config.fnl='s Hooks
+its first answer, and =doq= runs once per answer. =describe-variable=
+(=Cmd-SPC h v=) lists every hook with its documentation and functions;
+=define-hook= documents a new one, as =defvar= does. From =config.fnl='s Hooks
 section:
 
 #+begin_src fennel

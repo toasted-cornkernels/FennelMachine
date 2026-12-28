@@ -6,6 +6,9 @@ hooks when it turns on or off, whoever has added functions to them.
 
   (add-hook :call-mode-on-hook #(toggles.hold-do-not-disturb :call))
 
+Whatever runs a hook documents it with `define-hook`, as Emacs' defvar does,
+so describe-variable can list it before anything is added to it.
+
 A function is added once; adding it again does nothing. Functions run in the
 order they were added, or first if added with ?DEPTH :first, and one that
 errors is logged and doesn't stop the others.
@@ -20,11 +23,30 @@ errors is logged and doesn't stop the others.
         : concat
         : remove
         : includes?
-        : seq} (require :lib.core))
+        : seq
+        : assoc
+        : keys
+        : distinct
+        : sort} (require :lib.core))
 
 (local log (hs.logger.new :hooks.fnl :info))
 
 (local hooks (atom {}))
+(local docs (atom {}))
+
+(fn define-hook [hook doc]
+  "Document HOOK with DOC, for describe-variable."
+  (swap! docs assoc hook doc)
+  nil)
+
+(fn hook-doc [hook]
+  "HOOK's documentation, or nil."
+  (. (deref docs) hook))
+
+(fn hook-names []
+  "The hooks defined or with functions, sorted."
+  (sort (distinct (concat (or (keys (deref docs)) [])
+                          (or (keys (deref hooks)) [])))))
 
 (fn hook-functions [hook]
   "The functions added to HOOK, in the order they run."
@@ -58,4 +80,11 @@ errors is logged and doesn't stop the others.
                (log.ef "%s: %s" hook err)))))
   nil)
 
-{: add-hook : remove-hook : run-hooks : hook-functions : hooked?}
+{: add-hook
+ : remove-hook
+ : run-hooks
+ : hook-functions
+ : hooked?
+ : define-hook
+ : hook-doc
+ : hook-names}

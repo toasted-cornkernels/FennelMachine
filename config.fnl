@@ -316,6 +316,9 @@
         {:key :f
          :title "Describe Function"
          :action "describe:describe-function"}
+        {:key :v
+         :title "Describe Variable"
+         :action "describe:describe-variable"}
         {:key :a :title "Apropos Command" :action "describe:apropos-command"}
         {:key :e :title :Messages :action "describe:view-echo-area-messages"}
         {:key "=" :title "Describe Char" :action "describe:describe-char"}

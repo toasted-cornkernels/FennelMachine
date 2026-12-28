@@ -12,6 +12,8 @@ Emacs-style help commands, under `Cmd-SPC h`:
   m  describe-mode       the frontmost app's mode keymap
   f  describe-function   a command, config function or Hammerspoon API item:
                          its documentation, source and keys
+  v  describe-variable   a hook, with its functions, or a value a module
+                         exports, such as config.fnl's options
   a  apropos-command     commands whose name or documentation has some words
   e  view-echo-area-messages   past echo area messages and errors (*Messages*)
   =  describe-char       the character after the insertion point, or each one
@@ -213,24 +215,43 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         (action-entry keys :leader (str.join " › " (conj path title))
                       item.action))))
 
-(fn leader-entries []
-  (fn walk [menu prefix path]
-    (mapcat (fn [item]
-              (let [keys (.. prefix " " (chord-of item))]
-                (if (or item.items item.menu-fn)
-                    (when-let [sub (submenu-of item)]
-                              (walk sub keys
-                                    (conj path (clean-title item.title))))
-                    [(leaf-entry keys path item)])))
-            (filter #(and (bound? $1) (not= $1.action :previous))
-                    (or menu.items []))))
+(fn walk-menu [menu prefix path]
+  "The entries of MENU's commands, its submenus' included, under the keys PREFIX
+  and the titles PATH."
+  (mapcat (fn [item]
+            (let [keys (.. prefix " " (chord-of item))]
+              (if (or item.items item.menu-fn)
+                  (when-let [sub (submenu-of item)]
+                            (walk-menu sub keys
+                                       (conj path (clean-title item.title))))
+                  [(leaf-entry keys path item)])))
+          (filter #(and (bound? $1) (not= $1.action :previous))
+                  (or menu.items []))))
 
-  (concat (when-let [chord (leader-chord)] (walk (leader-root) chord []))
+(fn leader-entries []
+  (concat (when-let [chord (leader-chord)] (walk-menu (leader-root) chord []))
           ;; The local leader opens the frontmost app's mode keymap.
           (let [local-chord (leader-chord local-leader-action)
                 menu (and local-chord (modes.local-leader true))]
             (when menu
-              (walk menu local-chord [:Mode])))))
+              (walk-menu menu local-chord [:Mode])))))
+
+(fn leader-commands []
+  "The leader menu's commands named module:fn, once each, with their keys and
+  titles, for the launcher (M-x)."
+  (let [chord (leader-chord)]
+    (->> (if chord (walk-menu (get-config) chord []) [])
+         (filter #(and $1.fn (= (type $1.name) :string)
+                       ($1.name:match "^[%w_.-]+:[%w_!?<>*+=-]+$")))
+         (group-by #(. $1 :name))
+         (map (fn [[name es]]
+                (let [e (. es 1)]
+                  {: name
+                   :title e.title
+                   :fn e.fn
+                   :doc e.doc
+                   :keys (map #(. $1 :keys) es)})))
+         (sort-by #(. $1 :name)))))
 
 (fn hotkey-entry [record]
   (fn-entry record.chord :hotkey record.message nil record.fn
@@ -260,15 +281,15 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                    106 :down
                    107 :pagedown})
 
-(local function-chars {0xF700 :up
-                       0xF701 :down
-                       0xF702 :left
-                       0xF703 :right
-                       0xF728 :forwarddelete
-                       0xF729 :home
-                       0xF72B :end
-                       0xF72C :pageup
-                       0xF72D :pagedown})
+(local function-chars {63232 :up
+                       63233 :down
+                       63234 :left
+                       63235 :right
+                       63272 :forwarddelete
+                       63273 :home
+                       63275 :end
+                       63276 :pageup
+                       63277 :pagedown})
 
 (local control-chars {"\t" :tab
                       "\r" :return
@@ -315,7 +336,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
         named (or (glyph-key item.AXMenuItemCmdGlyph)
                   (when code
                     (or (. function-chars code)
-                        (when (<= 0xF704 code 0xF71B) (.. :f (- code 0xF703)))
+                        (when (<= 63236 code 63259) (.. :f (- code 63235)))
                         (. control-chars char))))
         ;; A shifted character is its base key with shift.
         base (when (and code (not named)) (. shifted-chars char))
@@ -1066,6 +1087,121 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                                                 (minibuffer.message :Quit)))}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+;; describe-variable
+;;
+;; Variables are {:name :kind :value :doc} where :kind is :hook (lib/hooks.fnl)
+;; or :variable, a value other than a function exported by one of the
+;; config's modules, such as config.fnl's options (config:hyper).
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+
+(fn own-module? [module-name]
+  (let [(ok path) (pcall fennel.searchModule module-name)]
+    (and ok (own-file? path))))
+
+(fn module-variables []
+  "Values other than functions exported by the config's own modules."
+  (mapcat (fn [[module-name module]]
+            (when (and (= (type module-name) :string) (= (type module) :table)
+                       (own-module? module-name))
+              (let [(ok? vars) (pcall keep
+                                      (fn [[k v]]
+                                        (when (and (= (type k) :string)
+                                                   (not= (type v) :function))
+                                          {:name (.. module-name ":" k)
+                                           :kind :variable
+                                           :value v}))
+                                      module)]
+                (when ok? vars)))) package.loaded))
+
+(fn hook-variables []
+  (let [hooks (require :lib.hooks)]
+    (map (fn [name]
+           {: name
+            :kind :hook
+            :value (hooks.hook-functions name)
+            :doc (hooks.hook-doc name)}) (hooks.hook-names))))
+
+(fn variables []
+  "The hooks and the config's modules' variables, sorted by name."
+  (sort-by #(. $1 :name) (concat (hook-variables) (module-variables))))
+
+(fn atom? [v]
+  "Whether V is a lib.atom atom: {:state … :watchers {…}}."
+  (and (= (type v) :table) (= (type (rawget v :watchers)) :table)
+       (every? (fn [[k]] (or (= k :state) (= k :watchers))) v)))
+
+(local max-value-lines 40)
+
+(fn value-lines [value]
+  "VALUE as indented lines, at most `max-value-lines` of them."
+  (let [lines (str.split (fennel.view value {:depth 4}) "\n")]
+    (concat (map #[[(.. "  " $1) :fg]] (take max-value-lines lines))
+            (when (> (length lines) max-value-lines)
+              [[[(.. "  … " (- (length lines) max-value-lines) " more lines")
+                 :dim]]]))))
+
+(fn hook-function-lines [fns]
+  (if (empty? fns)
+      [[["  No functions have been added to it." :dim]]]
+      (map (fn [f]
+             (let [name (function-name f)
+                   loc (location-string (hotkeys.fn-location f))
+                   doc (first-line (hotkeys.docstring f))]
+               [[(.. "  " (or name loc "an anonymous function")) :key]
+                [(if (and name loc) (.. "  " loc) "") :dim]
+                [(if doc (.. "  " doc) "") :fg]])) fns)))
+
+(fn describe-variable-lines [v]
+  (concat [[[v.name :heading]
+            [(if (= v.kind :hook)
+                 " is a hook."
+                 (.. " is a variable in "
+                     (or (v.name:match "^(.-):") "the config") "."))
+             :fg]]
+           ""]
+          (if (= v.kind :hook)
+              (concat [[["Its functions, in the order they run:" :fg]]]
+                      (hook-function-lines v.value))
+              (atom? v.value)
+              (concat [[["It's an atom holding:" :fg]]]
+                      (value-lines (deref v.value)))
+              (concat [[["Its value is:" :fg]]] (value-lines v.value)))
+          [""] (if v.doc
+                  (indented-lines v.doc)
+                  [[["  Not documented." :dim]]])))
+
+(fn variable-annotation [v]
+  (if (= v.kind :hook)
+      (let [n (length v.value)]
+        (.. (if (= n 1) "1 function" (.. n " functions")) "  "
+            (one-line (or (first-line v.doc) "") 60)))
+      (atom? v.value)
+      (.. "atom  "
+          (one-line (fennel.view (deref v.value) {:one-line? true}) 60))
+      (one-line (fennel.view v.value {:one-line? true :depth 2}) 70)))
+
+(fn describe-variable []
+  "Read a hook or a variable of the config's modules and describe it: its
+  value, or for a hook its functions, and its documentation."
+  (help.close)
+  (minibuffer.completing-read "Describe variable: "
+                              (map (fn [v]
+                                     {:text v.name
+                                      :annotation (variable-annotation v)
+                                      :variable v})
+                                   (variables))
+                              {:on-accept (fn [candidate input]
+                                            (if candidate
+                                                (help.show {:title (.. "describe-variable: "
+                                                                       candidate.variable.name)
+                                                            :lines (describe-variable-lines candidate.variable)})
+                                                (when (and input
+                                                           (not= input ""))
+                                                  (minibuffer.message (.. "No variable named "
+                                                                          input)))))})
+  nil)
+
+;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; view-echo-area-messages
 ;;
 ;; minibuffer.message prints every message to the console, which therefore
@@ -1137,7 +1273,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
                                           &until index]
                                (if (>= seen units)
                                    (values seen i)
-                                   (values (+ seen (if (>= c 0x10000) 2 1)) nil))))]
+                                   (values (+ seen (if (>= c 65536) 2 1)) nil))))]
     (when ok index)))
 
 (fn text-at-point []
@@ -1174,7 +1310,7 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
   "How to show codepoint CP: control characters as ^X, combining marks on ◌."
   (if (< cp 32) (.. "^" (utf8.char (+ cp 64)))
       (= cp 127) "^?"
-      (or (<= 0x0300 cp 0x036F) (<= 0x20D0 cp 0x20FF)) (.. "◌" (utf8.char cp))
+      (or (<= 768 cp 879) (<= 8400 cp 8447)) (.. "◌" (utf8.char cp))
       (utf8.char cp)))
 
 (fn char-info [cp name]
@@ -1374,6 +1510,9 @@ Short answers go to the echo area, long ones to the help viewer (lib/help.fnl).
  : describe-element-at-pointer
  : describe-mode
  : describe-function
+ : describe-variable
+ : variables
+ : leader-commands
  : apropos-command
  : view-echo-area-messages
  : describe-char

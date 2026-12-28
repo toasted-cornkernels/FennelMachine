@@ -33,6 +33,7 @@ The items you pick most often move to the top.
         : take
         : sort-by
         : count
+        : frequencies
         : empty?
         : string?
         : conj
@@ -395,6 +396,27 @@ The items you pick most often move to the top.
   (when (not (deref apps-cache)) (reset! apps-cache (scan-apps)))
   (deref apps-cache))
 
+;; The leader's commands, read once: walking the leader menu takes about 100 ms.
+(local hammerspoon-cache (atom nil))
+
+(fn hammerspoon-command [short-names c]
+  (let [short (c.name:match ":(.+)$")]
+    {:text (if (= (. short-names short) 1) short c.name)
+     :annotation (.. (or c.title "") "  " (str.join ", " c.keys))
+     :keywords (.. c.name " " (or c.title ""))
+     :kind :command
+     :run c.fn
+     :id (.. "hs-command:" c.name)}))
+
+(fn hammerspoon-commands []
+  "The leader's Hammerspoon commands by their names, like M-x: describe-variable
+  for describe:describe-variable, or the full name when two modules share it."
+  (when (not (deref hammerspoon-cache))
+    (let [cs ((. (require :describe) :leader-commands))
+          short-names (frequencies (map #($1.name:match ":(.+)$") cs))]
+      (reset! hammerspoon-cache (map #(hammerspoon-command short-names $1) cs))))
+  (deref hammerspoon-cache))
+
 (fn source-items [source]
   "The candidates of SOURCE, none if it fails."
   (let [(ok items) (pcall source)]
@@ -410,7 +432,8 @@ The items you pick most often move to the top.
         system-commands
         volume-commands
         shortcut-commands
-        running-app-commands]
+        running-app-commands
+        hammerspoon-commands]
        (mapcat source-items)
        (by-usage)))
 

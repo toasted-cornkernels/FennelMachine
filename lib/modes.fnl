@@ -83,7 +83,7 @@ its keymap through lib.modal, which handles display, Back and Escape.
 
 (local str (require :lib.string))
 (local datalog (require :lib.datalog))
-(local {: run-hooks : hooked?} (require :lib.hooks))
+(local {: run-hooks : hooked? : define-hook} (require :lib.hooks))
 (local modal (require :lib.modal))
 (local which-key (require :lib.which-key))
 
@@ -201,6 +201,26 @@ its keymap through lib.modal, which handles display, Back and Escape.
                                             (if ?global [:on] [:on app]))]
                        (if ok? on? (fail on?)))))))))
 
+(fn hook-name [minor suffix]
+  "The name of MINOR's hook ending in SUFFIX, as Emacs names them: the title in
+  kebab case, then -mode and SUFFIX, so ClipPause's -on-hook is
+  :clip-pause-mode-on-hook."
+  (.. (string.lower (string.gsub minor.title "(%l)(%u)" "%1-%2")) :-mode suffix))
+
+(fn define-minor-hooks [minor ?global]
+  "Document MINOR's hooks, as Emacs' define-minor-mode does."
+  (let [mode (.. minor.title " mode")
+        with (if ?global "with no arguments"
+                 "with the app, nil once it has quit")]
+    (define-hook (hook-name minor :-on-hook)
+      (.. "Hook run after " mode " turns on, " with "."))
+    (define-hook (hook-name minor :-off-hook)
+      (.. "Hook run after " mode " turns off, " with "."))
+    (define-hook (hook-name minor :-hook)
+      (.. "Hook run after " mode
+          " turns on or off, after its -on-hook or -off-hook, " with
+          ", and whether it's on."))))
+
 (fn register-mode [mode]
   "Add MODE and its commands to the registry, replacing a mode with its id."
   (let [mode (if mode.minor-modes
@@ -217,7 +237,7 @@ its keymap through lib.modal, which handles display, Back and Escape.
            (swap! commands assoc id (merge command {: id :mode mode.id})))
     (check-keymap mode (or mode.keymap []))
     (doseq [minor (or mode.minor-modes [])]
-           (check-keymap mode (or minor.keymap [])))))
+           (check-keymap mode (or minor.keymap [])) (define-minor-hooks minor))))
 
 (fn execute-command [id app]
   "
@@ -551,12 +571,6 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
                             :AXFocusedWindowChanged
                             :AXMainWindowChanged])
 
-(fn hook-name [minor suffix]
-  "The name of MINOR's hook ending in SUFFIX, as Emacs names them: the title in
-  kebab case, then -mode and SUFFIX, so ClipPause's -on-hook is
-  :clip-pause-mode-on-hook."
-  (.. (string.lower (string.gsub minor.title "(%l)(%u)" "%1-%2")) :-mode suffix))
-
 (fn hooked-minor? [minor]
   (or (hooked? (hook-name minor :-hook)) (hooked? (hook-name minor :-on-hook))
       (hooked? (hook-name minor :-off-hook))))
@@ -677,6 +691,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
   (reset! global-minor-modes
           (map #(with-when (deref rules) $1 true)
                (or config.global-minor-modes [])))
+  (doseq [minor (deref global-minor-modes)] (define-minor-hooks minor true))
   (start-hooks)
   stop-hooks)
 

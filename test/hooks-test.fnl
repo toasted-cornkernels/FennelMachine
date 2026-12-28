@@ -1,8 +1,14 @@
 (require-macros :lib.clojure)
 (require-macros :world-macros)
 (local is (require :lib.testing.assert))
-(local {: add-hook : remove-hook : run-hooks : hook-functions : hooked?}
-       (require :lib.hooks))
+(local {: add-hook
+        : remove-hook
+        : run-hooks
+        : hook-functions
+        : hooked?
+        : define-hook
+        : hook-doc
+        : hook-names} (require :lib.hooks))
 
 (local datalog (require :lib.datalog))
 (local {: map : sort} (require :lib.core))
@@ -43,6 +49,38 @@
                            (is.eq? (pcall datalog.ask thy
                                           [[:not [:parent :?x :bob]]])
                                    false "checked as a rule's body"))))
+                   (it "documents hooks and lists them for describe-variable"
+                       (fn []
+                         (define-hook :test-documented-hook "Run in tests.")
+                         (add-hook :test-undocumented-hook #nil)
+                         (is.eq? (hook-doc :test-documented-hook)
+                                 "Run in tests." :hook-doc)
+                         (is.eq? (hook-doc :test-undocumented-hook) nil
+                                 "no doc")
+                         (let [names (hook-names)
+                               index (collect [i n (ipairs names)] n i)]
+                           (is.ok? (and (. index :test-documented-hook)
+                                        (. index :test-undocumented-hook))
+                                   "defined and added hooks")
+                           (is.eq? (str.join " " names)
+                                   (str.join " " (sort (map #$1 names))) :sorted))
+                         (remove-hook :test-undocumented-hook
+                                      (. (hook-functions :test-undocumented-hook)
+                                         1))))
+                   (it "describes minor modes' hooks and the config's variables"
+                       (fn []
+                         (let [vars ((. (require :describe) :variables))
+                               by-name (collect [_ v (ipairs vars)] v.name v)
+                               on (. by-name :laftel-mode-on-hook)]
+                           (is.eq? (?. on :kind) :hook "a minor mode's hook")
+                           (is.ok? (?. on :doc)
+                                   "documented by define-minor-hooks")
+                           (is.eq? (?. by-name :call-mode-hook :kind) :hook
+                                   "a global minor mode's hook")
+                           (is.eq? (?. by-name "config:hyper" :kind) :variable
+                                   "a config option")
+                           (is.eq? (. by-name "describe:describe-variable") nil
+                                   "functions are left out"))))
                    (it "binds variables in when-holds, if-holds and doq"
                        (fn []
                          (let [sums []]
