@@ -35,6 +35,114 @@
 (local {: ordered-windows} (require :lib.ordered-windows))
 (local canvas (require :hs.canvas))
 
+;; Target ===========================================
+;; ==================================================
+
+;; The window the window menu's commands act on when it isn't the focused one,
+;; such as Picture in Picture, which never takes focus. Picked in the menu and
+;; dropped when it closes.
+(local selection (atom nil))
+
+(fn pip-window []
+  "The Picture in Picture window, if one is open."
+  (-?> (hs.application.get :com.apple.PIPAgent)
+       (: :allWindows)
+       (. 1)))
+
+(fn target-window []
+  "The window picked in the window menu, if it's still open, else the focused
+  window."
+  (or (when-let [w (deref selection)] (when (w:isVisible) w))
+      (hs.window.focusedWindow)))
+
+(fn select-pip-window []
+  "Make the window menu's commands act on the Picture in Picture window until
+  the menu closes, as it never takes focus."
+  (if-let [w (pip-window)]
+          (do
+            (reset! selection w)
+            (minibuffer.message "Window commands act on Picture in Picture"))
+          (minibuffer.message "No Picture in Picture window"))
+  nil)
+
+(fn near? [a b]
+  (<= (math.abs (- a b)) 1))
+
+(fn same-size? [a b]
+  (and (near? a.w b.w) (near? a.h b.h)))
+
+(fn at? [frame point]
+  (and (near? frame.x point.x) (near? frame.y point.y)))
+
+;; Picture in Picture keeps its aspect ratio and has a maximum size, resizes
+;; asynchronously and meanwhile stays docked at a corner, which any resize
+;; snaps it back to. So it's scaled as a whole and placed once its size settles.
+
+(fn pip? [window]
+  (= (-?> (window:application) (: :bundleID)) :com.apple.PIPAgent))
+
+(fn scaled-size [before target]
+  "BEFORE's size scaled to cover TARGET when TARGET grows, to fit when it shrinks."
+  (let [sx (/ target.w before.w)
+        sy (/ target.h before.h)
+        s (if (or (> sx 1) (> sy 1)) (math.max sx sy) (math.min sx sy))]
+    {:w (* before.w s) :h (* before.h s)}))
+
+(fn axis-start [b0 blen t0 tlen len lo hi]
+  "Where a LEN long span starts on one axis: at the edge of TARGET (T0, TLEN)
+  that BEFORE (B0, BLEN) also had, else centered, and within LO..HI."
+  (let [start (if (near? t0 b0) t0
+                  (near? (+ t0 tlen) (+ b0 blen)) (- (+ t0 tlen) len)
+                  (+ t0 (/ (- tlen len) 2)))]
+    (math.max lo (math.min start (- hi len)))))
+
+(fn placed [before target size bounds]
+  "The top-left corner of a SIZE window that was BEFORE and is sent to TARGET."
+  {:x (axis-start before.x before.w target.x target.w size.w bounds.x
+                  (+ bounds.x bounds.w))
+   :y (axis-start before.y before.h target.y target.h size.h bounds.y
+                  (+ bounds.y bounds.h))})
+
+;; The timer placing Picture in Picture once its resize settles.
+(local settling (atom nil))
+
+(fn settle [window before target bounds]
+  "Place WINDOW for TARGET once its size stops changing, for up to 1.5 s."
+  (when-let [timer (deref settling)] (timer:stop))
+  (let [last-size (atom nil)
+        tries (atom 0)
+        stop #(do
+                (: (deref settling) :stop)
+                (reset! settling nil))]
+    (reset! settling
+            (hs.timer.doEvery 0.05
+                              (fn []
+                                (swap! tries #(+ $1 1))
+                                (let [now (window:frame)
+                                      point (placed before target now bounds)]
+                                  (if (or (at? now point) (< 30 (deref tries)))
+                                      (stop)
+                                      (when-let [size (deref last-size)]
+                                                (when (same-size? size now)
+                                                  (window:setTopLeft point))))
+                                  (reset! last-size now)))))))
+
+(fn set-pip-frame [window frame]
+  (let [before (window:frame)
+        bounds (: (window:screen) :frame)]
+    (if (same-size? before frame)
+        (window:setTopLeft {:x frame.x :y frame.y})
+        (let [size (scaled-size before frame)]
+          (window:setSize size)
+          (settle window before frame bounds)))))
+
+(fn set-frame [window frame ?duration]
+  "Set WINDOW's FRAME, animated over ?DURATION seconds; Picture in Picture is
+  scaled and placed as close to FRAME as it goes."
+  (if (pip? window)
+      (set-pip-frame window frame)
+      (window:setFrame frame ?duration)))
+
 ;; History ==========================================
 ;; ==================================================
 
@@ -54,8 +162,8 @@
                                        a b))))
 
 (fn push-history! [?wins]
-  "Record the frames of ?WINS (the focused window by default) before a change."
-  (let [step (snapshot (or ?wins [(hs.window.focusedWindow)]))]
+  "Record the frames of ?WINS (the target window by default) before a change."
+  (let [step (snapshot (or ?wins [(target-window)]))]
     (swap! history (fn [{: undo}]
                      {:undo (if (and (seq step)
                                      (not (same-step? step (last undo))))
@@ -72,7 +180,7 @@
             (let [back (keep (fn [e]
                                (when-let [w (hs.window.get e.id)]
                                          (let [frame (w:frame)]
-                                           (w:setFrame e.frame)
+                                           (set-frame w e.frame)
                                            {:id e.id : frame})))
                              step)]
               (swap! history update to conj back)
@@ -191,15 +299,12 @@
   (window-adjustment (window:frame) (usable-frame (window:screen))))
 
 (fn apply-once [window-adjustment]
-  "Apply `window-adjustment` to the focused window a single time."
-  (when-let [window (hs.window.focusedWindow)] (push-history!)
-            (window:setFrame (target-frame window window-adjustment))))
+  "Apply `window-adjustment` to the target window a single time."
+  (when-let [window (target-window)] (push-history!)
+            (set-frame window (target-frame window window-adjustment))))
 
 ;; Do it repeatedly =================================
 ;; ==================================================
-
-(fn near? [a b]
-  (<= (math.abs (- a b)) 1))
 
 (fn same-frame? [a b]
   (and (near? a.x b.x) (near? a.y b.y) (near? a.w b.w) (near? a.h b.h)))
@@ -227,18 +332,23 @@
   window is neither at the target nor stuck where the previous attempt left
   it. Some apps clamp position against their old size, so one setFrame can
   land short; apps that snap to a grid stop changing and end the loop."
-  (when-let [window (hs.window.focusedWindow)] (push-history!)
+  (when-let [window (target-window)] (push-history!)
             (let [before (window:frame)
                   target (target-frame window window-adjustment)]
-              (loop [previous nil tries 0]
-                    (when (and (< tries 5)
-                               (not (same-frame? (window:frame) target))
-                               (not (and previous
-                                         (same-frame? (window:frame) previous))))
-                      (let [current (window:frame)]
-                        (window:setFrame target 0)
-                        (recur current (+ tries 1)))))
-              (keep-anchors window before target))))
+              (if (pip? window)
+                  ;; It doesn't move while resizing; set-frame waits for that.
+                  (set-frame window target)
+                  (do
+                    (loop [previous nil tries 0]
+                          (when (and (< tries 5)
+                                     (not (same-frame? (window:frame) target))
+                                     (not (and previous
+                                               (same-frame? (window:frame)
+                                                            previous))))
+                            (let [current (window:frame)]
+                              (set-frame window target 0)
+                              (recur current (+ tries 1)))))
+                    (keep-anchors window before target))))))
 
 (local window-adjusters
        (reduce-kv (fn [adjusters name window-adjustment]
@@ -253,7 +363,10 @@
 
 (fn maximize-window-frame []
   (push-history!)
-  (: (hs.window.focusedWindow) :maximize 0))
+  (when-let [window (target-window)]
+            (if (pip? window)
+                (set-frame window (usable-frame (window:screen)))
+                (window:maximize 0))))
 
 (fn minimize-window-frame []
   (: (hs.window.focusedWindow) :minimize))
@@ -275,7 +388,7 @@
 
 (fn center-window-frame []
   (push-history!)
-  (let [win (hs.window.focusedWindow)
+  (let [win (target-window)
         prev-duration hs.window.animationDuration
         config (get-config)
         ratio (or (get-in config [:modules :windows :center-ratio]) "80:50")
@@ -498,14 +611,14 @@
   height Takes a rectangle table Performs side-effects to move or
   resize the active window and update history.  Returns nil"
   (push-history!)
-  (when-let [win (hs.window.focusedWindow)] (: win :move rct)))
+  (when-let [win (target-window)] (: win :move rct)))
 
 ;; Move to screen ==================================
 ;; ==================================================
 
 (fn move-to-screen [screen]
   "Moves current window onto given hs.screen instance"
-  (let [w (hs.window.focusedWindow)
+  (let [w (target-window)
         no-resize true]
     (: w :moveToScreen screen no-resize)))
 
@@ -540,9 +653,9 @@
   nil)
 
 (fn move-to-other-frame []
-  "Move the focused window to the next display, keeping its size."
+  "Move the target window to the next display, keeping its size."
   (when-let [screen (other-screen)]
-            (if (hs.window.focusedWindow)
+            (if (target-window)
                 (do
                   (push-history!)
                   (move-to-screen screen))
@@ -629,6 +742,10 @@
   - Removes previous monitor items if any were added
   Returns mutated modal menu table-map for threading or chaining"
   (hide-display-numbers)
+  ;; A key that closes the menu runs its command 0.01 s later (lib/modal.fnl),
+  ;; so the picked window is dropped once that command has run.
+  (when (deref selection)
+    (hs.timer.doAfter 0.1 #(reset! selection nil)))
   menu)
 
 ;; Initialization ===================================
@@ -654,6 +771,10 @@
         : exit-window-menu
         : hide-display-numbers
         : init
+        : select-pip-window
+        : target-window
+        : scaled-size
+        : placed
         : jump-to-last-window
         : close-window
         : delete-other-windows

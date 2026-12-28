@@ -117,6 +117,10 @@
                          :title :Center
                          :action "windows:center-enlarge-with-rate-repeatedly"}
                         {:key :g :title :Grid :action "windows:show-grid"}
+                        {:key :i
+                         :title "Picture in Picture"
+                         :action "windows:select-pip-window"
+                         :repeatable true}
                         {:key :d :title :Close :action "windows:close-window"}
                         {:mods [:shift]
                          :key :d

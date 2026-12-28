@@ -356,6 +356,7 @@ and winner-mode.
 | =m= / =M=       | maximize / minimize                                     |
 | =c=             | center and enlarge                                      |
 | =g=             | the grid                                                |
+| =i=             | act on the Picture in Picture window instead            |
 | =d=             | close the window                                        |
 | =f=             | toggle full screen                                      |
 | =t= / =T=       | keep the window on top of all others / unpin all        |
@@ -380,6 +381,13 @@ left edge, then top. =Cmd-SPC j w= is =a= too.
 =O= minimizes the other windows on the focused window's display, in the current
 Space, and maximizes it, like =C-x 1=. =O= again on the same window brings them
 back and gives it its old frame.
+
+=i= points the menu's moving and sizing commands at the floating Picture in
+Picture video (Safari's =v p=, QuickTime, …) until the menu closes: =w i M-h M-h=
+nudges it left, =w i H= sends it to the left half. The video never takes focus,
+so it can't have a mode of its own. It keeps its aspect ratio and macOS caps its
+size, so a resize scales it as a whole, keeping the edges the command left
+alone, and stays on the screen.
 
 Displays are frames (=Cmd-SPC F=), each with its own Spaces as an Emacs frame has
 its own tab-bar tabs: =F o= focuses the frontmost window of the next display, like
