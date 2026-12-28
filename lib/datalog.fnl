@@ -3,9 +3,10 @@ A small Datalog, answering queries top-down with tabling (SLG resolution):
 recursive rules terminate, and a rule's body is solved left to right and only
 as far as it succeeds, so a costly check can wait until the cheap ones pass.
 
-A literal is a vector, [:parent :?x :bob]: a predicate, then its terms. A
-string starting with `?` is a variable, `_` a fresh variable wherever it
-appears, and anything else a constant. A rule is [head & body], and a fact a
+A literal is a vector, [:parent :?x :bob]: a predicate, then its terms. In
+rules and questions, a string starting with `?` is a variable, `_` a fresh
+variable wherever it appears, and anything else a constant; facts and the
+values functions return are always constants. A rule is [head & body], and a fact a
 rule without a body. Besides literals, a body can hold:
 
 - [:not literal], which succeeds when LITERAL can't be proved. Its variables
@@ -16,8 +17,12 @@ rule without a body. Besides literals, a body can hold:
 - [f & args], which calls the function F with the values of ARGS, bound by
   then, and succeeds when it returns a true value, and [[f & args] & answers],
   which binds ANSWERS to the values F returns, as Datomic's function
-  expressions do. F is called each time the body reaches it, so it can look at
-  the world.
+  expressions do; a nil value is no answer. F is called each time the body
+  reaches it, so it can look at the world.
+
+A variable of a rule's head counts as bound in its body, since a question can
+bind it, as with Datomic's rule arguments; a question that doesn't, when the
+body needs it, is an error, insufficient binding.
 
 (theory rules) checks the rules and indexes them, (with-facts theory facts)
 adds facts for a query, and (query theory question) answers it.
@@ -65,11 +70,8 @@ adds facts for a query, and (query theory question) answers it.
         : conj!
         : update
         : conj
-        : empty?
-        : atom
-        : deref
-        : swap!
-        : inc} (require :lib.core))
+        : concat
+        : empty?} (require :lib.core))
 
 (local str (require :lib.string))
 
@@ -77,9 +79,20 @@ adds facts for a query, and (query theory question) answers it.
 ;; Terms and literals
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+;; Variables are tables of their own, made when rules and questions are read,
+;; so that a value from the world, such as a window titled "?", is never taken
+;; for one.
+(local var-meta {:__tostring #$1.name :__fennelview #$1.name})
+
+(fn make-var [name ?anonymous]
+  (setmetatable {: name :anonymous? ?anonymous} var-meta))
+
 (fn var? [t]
   "Whether the term T is a variable."
-  (and (= (type t) :string) (= (t:sub 1 1) "?")))
+  (= (getmetatable t) var-meta))
+
+(fn named-var? [t]
+  (and (var? t) (not t.anonymous?)))
 
 (fn kind [lit]
   (let [head (. lit 1)]
@@ -94,22 +107,44 @@ adds facts for a query, and (query theory question) answers it.
         "!="
         :literal)))
 
+(fn map-from [f v start]
+  (fcollect [i 1 (length v)]
+    (if (< i start) (. v i) (f (. v i)))))
+
+(fn map-terms [f lit]
+  "LIT with F applied to each of its terms, leaving predicates and functions."
+  (case (kind lit)
+    :not [:not (map-terms f (. lit 2))]
+    :external (if (= (type (. lit 1)) :function) (map-from f lit 2)
+                  (fcollect [i 1 (length lit)]
+                    (if (= i 1) (map-from f (. lit 1) 2) (f (. lit i)))))
+    _ (map-from f lit 2)))
+
+(fn terms-of [lit]
+  "LIT's terms."
+  (case (kind lit)
+    :not (terms-of (. lit 2))
+    :external (if (= (type (. lit 1)) :function) (subvec lit 1)
+                  (concat (subvec (. lit 1) 1) (subvec lit 1)))
+    _ (subvec lit 1)))
+
+(fn show-term [t]
+  (if (var? t) t.name
+      (= (type t) :function) "#<fn>"
+      (= (type t) :string) (.. ":" t)
+      (= (type t) :table) (.. "[" (str.join " " (map show-term t)) "]")
+      (tostring t)))
+
 (fn show [lit]
-  (.. "[" (str.join " " (map #(if (= (type $1) :table) (show $1)
-                                  (= (type $1) :function) "#<fn>"
-                                  (= (type $1) :string) (.. ":" $1)
-                                  (tostring $1))
-                             lit)) "]"))
+  (show-term lit))
 
 (fn literal-key [lit]
   "The predicate of LIT and its arity, as parent/2."
   (.. (tostring (. lit 1)) "/" (- (length lit) 1)))
 
-(fn vars-of [x]
-  "The variables in X, a term or a literal, with repeats."
-  (if (= (type x) :table) (mapcat vars-of x)
-      (var? x) [x]
-      []))
+(fn vars-of [lits]
+  "The variables in LITS, with repeats."
+  (filter var? (mapcat terms-of lits)))
 
 (fn split-answers [lit]
   "An external LIT's function, its argument terms and its answer terms, or nil
@@ -117,6 +152,17 @@ adds facts for a query, and (query theory question) answers it.
   (let [head (. lit 1)]
     (if (= (type head) :function) (values head (subvec lit 1) nil)
         (values (. head 1) (subvec head 1) (subvec lit 1)))))
+
+(fn parse [lits]
+  "LITS, literals, with each ?name made a variable, the same one throughout
+  LITS, and each _ a variable of its own. Variables already made are kept."
+  (let [named {}
+        term #(if (= $1 "_") (make-var "_" true)
+                  (and (= (type $1) :string) (= ($1:sub 1 1) "?"))
+                  (or (. named $1) (let [v (make-var $1)]
+                                     (tset named $1 v)
+                                     v)) $1)]
+    (map #(map-terms term $1) lits)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Unification (private/unify.rkt, private/subst.rkt)
@@ -140,17 +186,18 @@ adds facts for a query, and (query theory question) answers it.
           (if (or (= env nil) (> i (length as))) env
               (recur (unify-term env (. as i) (. bs i)) (+ i 1))))))
 
-(fn subst [env x]
-  "X, a term or a literal, with the variables ENV binds replaced."
-  (if (= (type x) :table) (map #(subst env $1) x) (walk env x)))
+(fn subst [env lit]
+  "LIT with the variables ENV binds replaced."
+  (map-terms #(walk env $1) lit))
 
 (fn subst-clause [env {: head : body}]
   {:head (subst env head) :body (map #(subst env $1) body)})
 
-(fn rename [clause fresh]
-  "CLAUSE with its variables renamed apart, through FRESH."
-  (let [vars (distinct (mapcat vars-of [clause.head (table.unpack clause.body)]))]
-    (subst-clause (reduce #(assoc! $1 $2 (fresh $2)) {} vars) clause)))
+(fn rename [clause]
+  "CLAUSE with its variables renamed apart."
+  (let [vars (distinct (vars-of [clause.head (table.unpack clause.body)]))]
+    (subst-clause (reduce #(assoc! $1 $2 (make-var $2.name $2.anonymous?)) {}
+                          vars) clause)))
 
 (fn term-key [t]
   (if (= (type t) :number) (string.format "n%.17g" t)
@@ -173,53 +220,39 @@ adds facts for a query, and (query theory question) answers it.
 ;; Theories
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(fn anonymous? [t]
-  (and (var? t) (= (t:sub 1 2) "?_")))
-
-(fn anonymize [rule n]
-  "RULE with each _ replaced by a variable of its own, numbered from N."
-  (let [counter (atom n)
-        fresh #(if (= $1 "_") (.. "?_" (deref (swap! counter inc))) $1)]
-    (fn walk-term [x]
-      (if (= (type x) :table) (map walk-term x) (fresh x)))
-
-    (map walk-term rule)))
-
 (fn check-body [rule]
-  "Error unless every variable of RULE's head, of a :not or :!=, and of an
-  external's arguments is bound by the literals before it (Racket's
-  safe-clause?, made stricter for what it doesn't have)."
+  "Error unless every variable of a :not or :!=, and of an external's
+  arguments, is bound by the literals before it or by the head, which a
+  question can bind, as Datomic's rule arguments are. Whether the question
+  does is checked as the rule is used."
   (let [[head & body] rule
         bound-vars (fn [bound terms]
                      (every? #(or (not (var? $1)) (. bound $1)) terms))
         bind (fn [bound terms]
                (reduce #(if (var? $2) (assoc $1 $2 true) $1) bound terms))
-        fail #(error (.. "datalog: " $1 " in " (show rule)) 0)
-        bound (reduce (fn [bound lit]
-                        (case (kind lit)
-                          :literal (bind bound lit)
-                          :not (if (not= (kind (. lit 2)) :literal)
-                                   (fail "only a literal can be negated")
-                                   (not (bound-vars bound
-                                                    (filter #(not (anonymous? $1))
-                                                            (. lit 2))))
-                                   (fail "a variable of a :not is unbound")
-                                   bound)
-                          "!=" (if (bound-vars bound lit) bound
-                                   (fail "a variable of a :!= is unbound"))
-                          "=" (if (or (bound-vars bound [(. lit 2)])
-                                      (bound-vars bound [(. lit 3)]))
-                                  (bind bound lit)
-                                  (fail "both sides of a := are unbound"))
-                          :external (let [(_ args answers) (split-answers lit)]
-                                      (if (bound-vars bound args)
-                                          (bind bound (or answers []))
-                                          (fail "an argument of a function is unbound")))))
-                      {} body)]
-    (when (= (type (. head 1)) :function)
+        fail #(error (.. "datalog: " $1 " in " (show rule)) 0)]
+    (when (not= (kind head) :literal)
       (fail "a rule's head must be a literal"))
-    (when (not (bound-vars bound head))
-      (fail "a variable of the head isn't bound by the body"))
+    (reduce (fn [bound lit]
+              (case (kind lit)
+                :literal (bind bound (terms-of lit))
+                :not (if (not= (kind (. lit 2)) :literal)
+                         (fail "only a literal can be negated")
+                         (not (bound-vars bound
+                                          (filter named-var? (terms-of lit))))
+                         (fail "a variable of a :not is unbound")
+                         bound)
+                "!=" (if (bound-vars bound (terms-of lit)) bound
+                         (fail "a variable of a :!= is unbound"))
+                "=" (if (or (bound-vars bound [(. lit 2)])
+                            (bound-vars bound [(. lit 3)]))
+                        (bind bound (terms-of lit))
+                        (fail "both sides of a := are unbound"))
+                :external (let [(_ args answers) (split-answers lit)]
+                            (if (bound-vars bound args)
+                                (bind bound (or answers []))
+                                (fail "an argument of a function is unbound")))))
+            (bind {} (terms-of head)) body)
     rule))
 
 (fn depends-on [rules]
@@ -269,26 +302,30 @@ adds facts for a query, and (query theory question) answers it.
   "A theory from RULES, [head & body] vectors, after checking that each binds
   its variables in time and that no predicate depends on itself through a
   :not."
-  (let [rules (check-strata (map #(check-body (anonymize $1 0)) rules))]
+  (let [rules (check-strata (map #(check-body (parse $1)) rules))]
     (index {} (map (fn [[head & body]] {: head : body}) rules))))
 
 (fn with-facts [theory facts]
-  "THEORY with FACTS, ground literals, added."
-  (when-let [open (some #(when (some var? $1) $1) facts)]
-            (error (.. "datalog: a fact has a variable: " (show open)) 0))
+  "THEORY with FACTS added: literals taken as they are, so a string starting
+  with ? is a value in them, not a variable."
   (index theory (map (fn [fact] {:head fact :body []}) facts)))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Proving (runtime.rkt)
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
+(fn ground! [terms what lit]
+  "Error unless TERMS, of LIT, are bound but for _s: a question left a variable
+  of a rule's head unbound that WHAT needs."
+  (when (some named-var? terms)
+    (error (.. "datalog: insufficient binding for " what ": " (show lit)) 0)))
+
 (fn prove [theory question]
   "The instances of QUESTION, a literal, that THEORY proves."
   ;; The tables of subgoals and their answers are built in place, as Racket's
   ;; are, and dropped when this returns.
-  (let [subgoals {}
-        counter (atom 0)
-        fresh #(.. $1 "#" (deref (swap! counter inc)))
+  (let [[question] (parse [question])
+        subgoals {}
         rest-of (fn [env clause]
                   (subst-clause env
                                 {:head clause.head
@@ -296,15 +333,12 @@ adds facts for a query, and (query theory question) answers it.
     (var add-clause! nil)
 
     (fn resolve [clause fact]
-      "CLAUSE with its first literal resolved against FACT, or nil."
-      (when-let [env
-                 (unify-terms {} (. clause.body 1)
-                              (subst (reduce #(assoc! $1 $2 (fresh $2)) {}
-                                             (vars-of fact))
-                                     fact))]
+      "CLAUSE with its first literal resolved against FACT, ground, or nil."
+      (when-let [env (unify-terms {} (. clause.body 1) fact)]
                 (rest-of env clause)))
 
     (fn fact! [subgoal lit]
+      (ground! (terms-of lit) "a fact" lit)
       (let [key (variant-key lit)]
         (when (not (. subgoal.seen key))
           (tset subgoal.seen key true)
@@ -317,7 +351,7 @@ adds facts for a query, and (query theory question) answers it.
     (fn search! [subgoal]
       (let [question subgoal.question]
         (each [_ clause (ipairs (or (. theory (literal-key question)) []))]
-          (let [renamed (rename clause fresh)]
+          (let [renamed (rename clause)]
             (when-let [env (unify-terms {} question renamed.head)]
                       (add-clause! subgoal (subst-clause env renamed)))))))
 
@@ -338,16 +372,21 @@ adds facts for a query, and (query theory question) answers it.
               (search! new)))))
 
     (fn external! [subgoal clause selected]
-      (let [(f args answers) (split-answers selected)
-            results (table.pack (f (table.unpack args)))]
-        (if (not answers)
-            (when (. results 1)
-              (add-clause! subgoal (rest-of {} clause)))
-            (when-let [env
-                       (unify-terms {} answers
-                                    (fcollect [i 1 results.n]
-                                      (. results i)))]
-                      (add-clause! subgoal (rest-of env clause))))))
+      (let [(f args answers) (split-answers selected)]
+        (ground! args "a function's arguments" selected)
+        (let [results (table.pack (f (table.unpack args)))]
+          (if (not answers)
+              (when (. results 1)
+                (add-clause! subgoal (rest-of {} clause)))
+              ;; A function answering nil, or fewer values than asked, has no
+              ;; answer; values past those asked for are dropped.
+              (when-let [env
+                         (and (every? #(not= nil (. results $1))
+                                      (fcollect [i 1 (length answers)] i))
+                              (unify-terms {} answers
+                                           (fcollect [i 1 (length answers)]
+                                             (. results i))))]
+                        (add-clause! subgoal (rest-of env clause)))))))
 
     (set add-clause!
          (fn [subgoal clause]
@@ -356,25 +395,30 @@ adds facts for a query, and (query theory question) answers it.
                nil (fact! subgoal clause.head)
                :literal (rule! subgoal clause selected)
                :external (external! subgoal clause selected)
-               :not (when (empty? (prove theory (. selected 2)))
-                      (add-clause! subgoal (rest-of {} clause)))
+               :not (do
+                      (ground! (terms-of selected) "a :not" selected)
+                      (when (empty? (prove theory (. selected 2)))
+                        (add-clause! subgoal (rest-of {} clause))))
                "=" (when-let [env
                               (unify-term {} (. selected 2) (. selected 3))]
                              (add-clause! subgoal (rest-of env clause)))
-               "!=" (when (not= (. selected 2) (. selected 3))
-                      (add-clause! subgoal (rest-of {} clause)))))))
+               "!=" (do
+                      (ground! (terms-of selected) "a :!=" selected)
+                      (when (not= (. selected 2) (. selected 3))
+                        (add-clause! subgoal (rest-of {} clause))))))))
     (let [top {: question :facts [] :seen {} :waiters []}]
       (tset subgoals (variant-key question) top)
       (search! top)
       top.facts)))
 
 (fn query [theory question]
-  "The ways THEORY proves QUESTION, a literal, each a map from QUESTION's
-  variables to their values."
-  (map (fn [answer]
-         (let [env (unify-terms {} question answer)]
-           (reduce #(assoc $1 $2 (walk env $2)) {} (vars-of question))))
-       (prove theory question)))
+  "The ways THEORY proves QUESTION, a literal, each a map from the names of
+  QUESTION's variables, such as :?x, to their values."
+  (let [[question] (parse [question])]
+    (map (fn [answer]
+           (let [env (unify-terms {} question answer)]
+             (reduce #(if $2.anonymous? $1 (assoc $1 $2.name (walk env $2))) {}
+                     (vars-of [question])))) (prove theory question))))
 
 (fn holds? [theory question]
   "Whether THEORY proves QUESTION, a literal."

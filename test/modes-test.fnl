@@ -78,6 +78,29 @@
                                                                                  {:title :ClipPause
                                                                                   :on? #true}])))
                                  "DND ClipPause" "errors count as off")))
+                   (it "asks minor modes' :when bodies"
+                       (fn []
+                         (let [rules [[[:shows :?app :?site]
+                                       [:host :?app :?site]]
+                                      [[:host :safari :laftel.net]]
+                                      [[:quiet]]]
+                               laftel (modes.with-when rules
+                                        {:title :Laftel
+                                         :when [[:shows :?app :laftel.net]]})
+                               quiet (modes.with-when rules
+                                       {:title :Quiet :when [[:quiet]]}
+                                       true)
+                               broken (modes.with-when rules
+                                        {:title :Broken
+                                         :when [[:not [:host :?a :?b]]]}
+                                        true)
+                               plain {:title :Plain :on? #true}]
+                           (is.eq? (laftel.on? :safari) true "local, on")
+                           (is.eq? (laftel.on? :firefox) false "local, off")
+                           (is.eq? (quiet.on?) true :global)
+                           (is.eq? (broken.on?) false "a broken rule is off")
+                           (is.eq? (modes.with-when rules plain) plain
+                                   ":on? is kept"))))
                    (it "runs minor-mode hooks only on transitions"
                        (fn []
                          (let [laftel {:title :Laftel}

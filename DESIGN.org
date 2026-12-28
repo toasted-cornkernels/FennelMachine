@@ -72,8 +72,9 @@ follow the same mapping:
 
 So the modeline reads as Emacs' does: the window title as the buffer name,
 then the major mode followed by the minor modes that are on (=Safari Reader=).
-A mode's =:minor-modes= are ={:title :on?}= tables, where =:on?= takes the app
-and reads its state, usually from its menus. Those reads are slow, so the
+A mode's =:minor-modes= are ={:title :when}= tables, where =:when= is the body
+of a Datalog rule over =world.fnl='s predicates, with =?app= bound to the app,
+whose functions read its state, usually from its menus. Those reads are slow, so the
 modeline caches them and refreshes the cache off the keypress path.
 
 The modeline also shows the buffer's modified flag before its name: =**= while
@@ -82,7 +83,7 @@ it's saved, read from the document-actions button in the window's title bar,
 whose title macOS sets to Edited or Locked. Windows that aren't documents show
 no flag. Global minor modes, =config.fnl='s =:global-minor-modes=, are system
 states that belong to no app, such as Do Not Disturb or keeping the display
-awake. They are ={:title :on?}= tables whose =:on?= takes no argument; the
+awake. They are ={:title :when}= tables whose =:when= has no =?app=; the
 modeline lists the ones that are on after the app's minor modes, refreshed with
 the system status, and =describe-mode= lists them all.
 
@@ -133,8 +134,16 @@ A holder can pass a callback for when traffic flows, which isn't when
 Safari's networking process and reloads: connections made before a tunnel
 keep going around it.
 
+=lib.modes= turns each =:when= into an =:on?= when a mode is registered: a
+rule =[:on ?app]= (=[:on]= for a global minor mode), with the =:when= as its
+body, joins =config.fnl='s =:rules= in a theory of its own. Asking it is
+=holds?= on =[:on app]=, a fraction of a millisecond. =world.fnl='s rules wrap
+the modules that know, required lazily, so a module's state is read only when
+a question reaches it. A hook asks the same questions through =world.holds?=,
+as Laftel's reload does: still on Laftel, once the tunnel is up?
+
 Global minor modes take hooks too, called without an app. Nothing generic
-watches what their =:on?= reads, so the module that knows when it changes calls
+watches what their =:when= reads, so the module that knows when it changes calls
 =modes.recheck-hooks=. =Call= is the first. Whether there's a call is a
 Datalog program in =calls.fnl= (=rules=), over facts gathered each time it
 decides: which apps record and since when, which play, whether a camera is on,
@@ -152,7 +161,14 @@ once the literals before it hold; that's how =Call= asks a browser for its
 tabs' addresses only when it's playing and recording without a camera, rather
 than every time. Negation (=[:not …]=) is stratified, and =theory= rejects a
 rule that binds a variable too late or a predicate that depends on itself
-through a =:not=.
+through a =:not=. A rule's head can leave its arguments for the question to
+bind, as Datomic's rules can: =[:shows ?app ?site]= compares the host with
+=?site= in a function, so it must come bound, and asking with it unbound is an
+error ("insufficient binding") when the function is reached, as is a rule
+proving a fact with a variable in it. Variables are made when rules and
+questions are read (=?x=, and =_= for one of its own), so a value from the
+world is never one, even a window titled =?=. A function answering =nil= has
+no answer.
 
 Holding is =lib.holders=: a resource acquired for its first holder and let go
 once none has remained for a grace period, a holder coming back within it

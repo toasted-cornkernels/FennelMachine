@@ -57,14 +57,67 @@
                      (it "rejects variables bound too late"
                          (fn []
                            (is.eq? (pcall datalog.theory
-                                          [[[:p :?x] [:not [:q :?x]]]])
+                                          [[[:p :?x] [:not [:q :?y]] [:r :?y]]])
                                    false "unbound :not")
                            (is.eq? (pcall datalog.theory
-                                          [[[:p :?x :?y] [:q :?x]]])
-                                   false "unbound head")
-                           (is.eq? (pcall datalog.theory
-                                          [[[:p :?x] [#(> $1 1) :?x] [:q :?x]]])
-                                   false "unbound argument")))
+                                          [[[:p :?x] [#(> $1 1) :?y] [:q :?y]]])
+                                   false "unbound argument")
+                           (let [thy (datalog.theory [[[:p :?x :?y] [:q :?x]]
+                                                      [[:q 1]]])
+                                 (ok? err) (pcall datalog.query thy [:p 1 :?y])]
+                             (is.eq? ok? false "head left unbound")
+                             (is.ok? (err:find "insufficient binding" 1 true)
+                                     err))))
+                     (it "lets a question bind a rule's arguments"
+                         (fn []
+                           (let [thy (datalog.theory [[[:within
+                                                        :?host
+                                                        :?domain]
+                                                       [#(= (: $1 :sub
+                                                               (- (length $2)))
+                                                            $2)
+                                                        :?host
+                                                        :?domain]]
+                                                      [[:site :?s]
+                                                       [:host :?s]
+                                                       [:within
+                                                        :?s
+                                                        :laftel.net]]
+                                                      [[:host :www.laftel.net]]
+                                                      [[:host :example.com]]])]
+                             (is.eq? (answers thy [:site :?s] :?s)
+                                     :www.laftel.net :bound)
+                             (is.eq? (pcall datalog.query thy
+                                            [:within :?h :laftel.net])
+                                     false "unbound argument"))))
+                     (it "keeps values from the world as values"
+                         (fn []
+                           (let [titles [:?A :?B "_"]
+                                 thy (datalog.theory [[[:title :?t]
+                                                       [:window :?w]
+                                                       [[#(. titles $1) :?w]
+                                                        :?t]]
+                                                      [[:blocked :?t]
+                                                       [:title :?t]
+                                                       [:deny :?t]]
+                                                      [[:missing :?x]
+                                                       [:window :?w]
+                                                       [[#nil :?w] :?x]]
+                                                      [[:first :?x]
+                                                       [[#(values 1 2)] :?x]]])
+                                 with (datalog.with-facts thy
+                                        [[:window 1]
+                                         [:window 2]
+                                         [:window 3]
+                                         [:deny :spam]])]
+                             (is.eq? (answers with [:title :?t] :?t) "?A ?B _"
+                                     "strings that look like variables")
+                             (is.eq? (answers with [:blocked :?t] :?t) ""
+                                     "match only themselves")
+                             (is.eq? (answers with [:missing :?x] :?x) ""
+                                     "nil is no answer")
+                             (is.eq? (answers with [:first :?x] :?x) :1
+                                     "extra values are dropped"))))
                      (it "calls functions as tests and for answers"
                          (fn []
                            (let [thy (datalog.theory [[[:age :alice 30]]

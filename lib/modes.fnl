@@ -28,10 +28,15 @@ minor mode turns on or off in its app, whether or not the app is frontmost:
 they're checked when apps launch, quit or switch, and when an app's window
 titles change, which is how a browser shows that it navigated.
 
+Instead of :on?, a minor mode can say when it's on with :when, the body of a
+Datalog rule (lib/datalog.fnl) over config.fnl's :rules, with ?app bound to
+the app: [[:shows :?app :laftel.net]].
+
 Global minor modes, config.fnl's :global-minor-modes, are {:title :on?} tables
 whose :on? takes no app: system states such as Do Not Disturb. Like Emacs'
 global minor modes, their titles follow the local ones in the modeline. They
-can have :on-enable and :on-disable hooks too, called without an app; as
+can have :on-enable and :on-disable hooks too, called without an app, and a
+:when, without ?app; as
 nothing here watches what their :on? reads, the module that knows when it
 changes calls `recheck-hooks`.
 
@@ -75,6 +80,7 @@ its keymap through lib.modal, which handles display, Back and Escape.
         : reduce-kv} (require :lib.core))
 
 (local str (require :lib.string))
+(local datalog (require :lib.datalog))
 (local modal (require :lib.modal))
 (local which-key (require :lib.which-key))
 
@@ -84,6 +90,7 @@ its keymap through lib.modal, which handles display, Back and Escape.
 
 (local modes (atom []))
 (local global-minor-modes (atom []))
+(local rules (atom []))
 (local commands (atom {}))
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -170,19 +177,44 @@ its keymap through lib.modal, which handles display, Back and Escape.
              (log.wf "%s: key %s references unknown command %s" mode.id
                      node.key (tostring node.command)))))
 
+(fn with-when [rules minor ?global]
+  "MINOR with an :on? asking whether its :when holds, if it has one, as the
+  rule [:on ?app] alongside RULES, or [:on] when ?GLOBAL. A rule that doesn't
+  check makes the minor mode off, as an error asking it does; both are logged."
+  (if (not minor.when)
+      minor
+      (let [(ok? theory) (pcall datalog.theory
+                                (conj rules
+                                      (concat [(if ?global [:on] [:on :?app])]
+                                              minor.when)))
+            fail #(do
+                    (log.ef "%s minor mode: %s" minor.title $1)
+                    false)]
+        (assoc minor :on?
+               (if (not ok?)
+                   #(fail theory)
+                   (fn [app]
+                     (let [(ok? on?) (pcall datalog.holds? theory
+                                            (if ?global [:on] [:on app]))]
+                       (if ok? on? (fail on?)))))))))
+
 (fn register-mode [mode]
   "Add MODE and its commands to the registry, replacing a mode with its id."
-  (swap! modes #(conj (remove (fn [registered] (= registered.id mode.id)) $1)
-                      mode))
-  (doseq [[id command] (or mode.commands {})]
-         (when-let [existing (get (deref commands) id)]
-                   (when (not= existing.mode mode.id)
-                     (log.wf "Command %s from %s overrides %s" id mode.id
-                             existing.mode)))
-         (swap! commands assoc id (merge command {: id :mode mode.id})))
-  (check-keymap mode (or mode.keymap []))
-  (doseq [minor (or mode.minor-modes [])]
-         (check-keymap mode (or minor.keymap []))))
+  (let [mode (if mode.minor-modes
+                 (assoc mode :minor-modes
+                        (map #(with-when (deref rules) $1) mode.minor-modes))
+                 mode)]
+    (swap! modes #(conj (remove (fn [registered] (= registered.id mode.id)) $1)
+                        mode))
+    (doseq [[id command] (or mode.commands {})]
+           (when-let [existing (get (deref commands) id)]
+                     (when (not= existing.mode mode.id)
+                       (log.wf "Command %s from %s overrides %s" id mode.id
+                               existing.mode)))
+           (swap! commands assoc id (merge command {: id :mode mode.id})))
+    (check-keymap mode (or mode.keymap []))
+    (doseq [minor (or mode.minor-modes [])]
+           (check-keymap mode (or minor.keymap [])))))
 
 (fn execute-command [id app]
   "
@@ -624,9 +656,13 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 
 (fn init [config]
   "Register the modes listed under :modes in config.fnl and start watching
-  the minor modes that have hooks; return the cleanup."
+  the minor modes that have hooks; return the cleanup. Minor modes' :when
+  bodies use config.fnl's :rules."
+  (reset! rules (or config.rules []))
   (doseq [mode (or config.modes [])] (register-mode mode))
-  (reset! global-minor-modes (or config.global-minor-modes []))
+  (reset! global-minor-modes
+          (map #(with-when (deref rules) $1 true)
+               (or config.global-minor-modes [])))
   (start-hooks)
   stop-hooks)
 
@@ -644,6 +680,7 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
  : merge-keymaps
  : keymap-of
  : minor-modes-of
+ : with-when
  : active-minor-modes
  : active-global-minor-modes
  : hook-transitions

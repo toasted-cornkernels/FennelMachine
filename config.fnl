@@ -819,13 +819,14 @@
                   :title :history
                   :items [{:key :h :title :show :command :firefox.history.show}]}]})
 
-(local on-laftel? ((. (require :safari) :on-site?) :laftel.net))
+(local world (require :world))
 (local reload-safari (. (require :safari) :commands :safari.reload.page :fn))
 
 (fn reload-through-vpn [app]
-  "Reload Laftel in APP, Safari, through the VPN that just came up. Safari keeps
-  using connections made before the tunnel, so they are dropped first."
-  (when (on-laftel? app)
+  "Reload Laftel in APP, Safari, through the VPN that just came up, if it still
+  shows it. Safari keeps using connections made before the tunnel, so they are
+  dropped first."
+  (when (world.holds? [:shows app :laftel.net])
     ((. (require :safari) :reset-connections) #(reload-safari app))))
 
 (local safari-mode
@@ -836,7 +837,7 @@
         :commands (. (require :safari) :commands)
         ;; Like view-mode: while Reader shows, q leaves it.
         :minor-modes [{:title :Reader
-                       :on? (. (require :safari) :reader?)
+                       :when [[:reader :?app]]
                        :keymap [{:key :q
                                  :title :quit-reader
                                  :command :safari.view.reader}
@@ -850,7 +851,7 @@
                       ;; Safari shows it. Proton connects to the server last
                       ;; chosen in its app, so choose a Korean one there.
                       {:title :Laftel
-                       :on? on-laftel?
+                       :when [[:shows :?app :laftel.net]]
                        :on-enable (fn [app]
                                     ((. (require :vpn) :hold) :Laftel
                                                               #(reload-through-vpn app)))
@@ -1740,22 +1741,20 @@
                        emacs-mode]
                ;; System states, shown after the modes in the modeline like
                ;; Emacs' global minor modes; toggled under SPC T.
-               :global-minor-modes [{:title :DND
-                                     :on? #((. (require :toggles)
-                                               :do-not-disturb?))}
-                                    ;; On while a call app or browser records
-                                    ;; from the microphone: Do Not Disturb
-                                    ;; for the call's length.
+               ;; What :when bodies of minor modes can ask about (world.fnl).
+               :rules world.rules
+               :global-minor-modes [{:title :DND :when [[:do-not-disturb]]}
+                                    ;; On during a call, as calls.fnl decides:
+                                    ;; Do Not Disturb for the call's length.
                                     {:title :Call
-                                     :on? #((. (require :calls) :in-call?))
+                                     :when [[:call]]
                                      :on-enable #((. (require :toggles)
                                                      :hold-do-not-disturb) :call)
                                      :on-disable #((. (require :toggles)
                                                       :release-do-not-disturb) :call)}
-                                    {:title :Awake
-                                     :on? #(hs.caffeinate.get :displayIdle)}
+                                    {:title :Awake :when [[:keeping-awake]]}
                                     {:title :ClipPause
-                                     :on? #((. (require :clipboard) :paused?))}]
+                                     :when [[:clipboard-paused]]}]
                :hyper {:key :F18}
                :grid {:size :4x2}
                :modules {:windows {:center-ratio "80:50"}}})
