@@ -135,12 +135,24 @@ keep going around it.
 
 Global minor modes take hooks too, called without an app. Nothing generic
 watches what their =:on?= reads, so the module that knows when it changes calls
-=modes.recheck-hooks=. =Call= is the first: =calls.fnl= watches the input
-devices going into and out of use, and polls while one is, running
-=bin/mic-users.swift= (built by =lib.swift=, as the window pinner is) to list
-the processes recording, each credited to its responsible app, so Safari's
-WebKit processes count as Safari. A call app or browser that has recorded for
-a few seconds makes =Call= on, and its hooks hold Do Not Disturb.
+=modes.recheck-hooks=. =Call= is the first. Whether there's a call is a
+Datalog program in =calls.fnl= (=rules=), over facts gathered each time it
+decides: which apps record and since when, which play, whether a camera is on,
+and whether there was a call the time before, which lets a call that has
+started go on on weaker evidence than it took to start. =calls.fnl= watches
+input devices and cameras going into and out of use, and polls while a
+microphone is, running =bin/mic-users.swift= (built by =lib.swift=, as the
+window pinner is) to list the processes recording and playing, each credited
+to its responsible app, so Safari's WebKit processes count as Safari.
+
+=lib/datalog.fnl= is a port of Racket's datalog: top-down with tabling (SLG
+resolution), so recursive rules terminate and a body is solved left to right
+only as far as it succeeds. A rule can call a Fennel function, which runs only
+once the literals before it hold; that's how =Call= asks a browser for its
+tabs' addresses only when it's playing and recording without a camera, rather
+than every time. Negation (=[:not …]=) is stratified, and =theory= rejects a
+rule that binds a variable too late or a predicate that depends on itself
+through a =:not=.
 
 Holding is =lib.holders=: a resource acquired for its first holder and let go
 once none has remained for a grace period, a holder coming back within it

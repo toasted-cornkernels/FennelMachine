@@ -1,6 +1,8 @@
-// Prints the processes recording from an audio input, one per line: the pid
-// of the app responsible for the process (Safari for its WebKit helpers), a
-// tab, and the process's own pid. Needs macOS 14's audio process objects.
+// Prints the processes recording from an audio input or playing to an output,
+// one per line, tab-separated: the pid of the app responsible for the process
+// (Safari for its WebKit helpers), the process's own pid, and whether it
+// records and whether it plays, as 1 or 0. Needs macOS 14's audio process
+// objects.
 import CoreAudio
 import Foundation
 
@@ -31,8 +33,10 @@ func processes() -> [AudioObjectID] {
 }
 
 for process in processes() {
-    guard let input = scalar(process, kAudioProcessPropertyIsRunningInput, UInt32.self), input != 0,
+    let input = scalar(process, kAudioProcessPropertyIsRunningInput, UInt32.self) ?? 0
+    let output = scalar(process, kAudioProcessPropertyIsRunningOutput, UInt32.self) ?? 0
+    guard input != 0 || output != 0,
           let pid = scalar(process, kAudioProcessPropertyPID, Int32.self) else { continue }
     let responsible = responsiblePid(pid)
-    print("\(responsible > 0 ? responsible : pid)\t\(pid)")
+    print("\(responsible > 0 ? responsible : pid)\t\(pid)\t\(input != 0 ? 1 : 0)\t\(output != 0 ? 1 : 0)")
 }

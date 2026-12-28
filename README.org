@@ -12,7 +12,9 @@ Also borrowed, with thanks:
   is kept in =hints.fnl=);
 - the batppuccin themes' colours: [[https://github.com/catppuccin/palette][Catppuccin]]'s palette (MIT), given roles as
   Bozhidar Batsov's [[https://github.com/bbatsov/batppuccin-emacs][batppuccin-emacs]] does;
-- the tron-legacy theme's colours, from Ian Y.E. Pan's [[https://github.com/ianyepan/tron-legacy-emacs-theme][tron-legacy-emacs-theme]].
+- the tron-legacy theme's colours, from Ian Y.E. Pan's [[https://github.com/ianyepan/tron-legacy-emacs-theme][tron-legacy-emacs-theme]];
+- the Datalog engine (=lib/datalog.fnl=), ported from Jay McCarthy's [[https://github.com/racket/datalog][Racket
+  datalog]] (MIT; its notice is kept in the file).
 
 ** Caveats
 
@@ -1005,19 +1007,30 @@ keeps reusing its HTTP/3 connection from before the tunnel, which still goes
 out over the normal network, and Laftel keeps blocking it. That restart
 interrupts downloads and streams in other Safari tabs.
 
-Global minor modes can have hooks too. =Call= is on while you're on a call, and
-turns Do Not Disturb on for it. A call is a video call app (FaceTime, Zoom,
-Teams, Slack, Discord, Webex, KakaoTalk, WhatsApp, LINE, Signal, Skype, Chime)
-or a browser recording from the microphone for 3 seconds or more, so web calls
-in Meet, Teams or Zoom count, but Hammerspoon's own voice input and a moment
-of dictation don't. =calls.fnl= finds who records with a small helper,
-=bin/mic-users.swift=, built on first use like the window pinner's, which asks
-Core Audio for the processes recording and credits each to its app (Safari for
-its WebKit processes). It runs when a microphone goes into or out of use and
-every 5 seconds while one is in use. Do Not Disturb goes back off 30 seconds
-after the call ends, but only if it was off before the call and you haven't
-toggled it (=SPC T n=) meanwhile. An app that stops recording while muted ends
-the call as far as =Call= can tell.
+Global minor modes can have hooks too. =Call= is on while you're on a call,
+and turns Do Not Disturb on for it. =calls.fnl= decides with a few rules in a
+small Datalog (=lib/datalog.fnl=):
+
+- A video call app (FaceTime, Zoom, Teams, Slack, Discord, Webex, KakaoTalk,
+  WhatsApp, LINE, Signal, Skype, Chime) recording from the microphone for 3
+  seconds starts a call, so a voice message doesn't.
+- A browser recording needs more, or dictation on a web page would count: a
+  camera on as well, or, for a call without video, playing sound as it
+  records with a call site (Meet, Teams, Zoom, Slack, Discord, Whereby, Jitsi,
+  Webex, FaceTime, Chime) open in one of its tabs. Safari and the Chromium
+  browsers are asked for their tabs' addresses; Firefox's window titles are
+  matched instead.
+- Once started, a call goes on while a call app or browser records or a camera
+  is on, so muting with the camera on doesn't end it.
+
+A small helper, =bin/mic-users.swift=, built on first use like the window
+pinner's, asks Core Audio which processes record and play and credits each to
+its app (Safari for its WebKit processes). It runs when a microphone goes into
+or out of use and every 5 seconds while one is; a camera going on or off
+decides again. Do Not Disturb goes back off 30 seconds after the call ends, but
+only if it was off before the call and you haven't toggled it (=SPC T n=)
+meanwhile. An app that stops recording while muted, with no camera on, ends the
+call as far as =Call= can tell.
 
 ** Which-key panel
 
