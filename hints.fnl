@@ -95,7 +95,33 @@ M-RET hovers.
              ;; The time budget (ns) of a rescan. Keys typed during a scan wait
              ;; for it, and if it takes too long, macOS stops waiting and sends
              ;; them on to the app.
-             :rescan-ns 4e8})
+             :rescan-ns 4e8
+             ;; Roles whose subrole no pick, action or scroll area looks at:
+             ;; the walk doesn't ask theirs, a request each.
+             :plain-roles {:AXLink true
+                           :AXStaticText true
+                           :AXHeading true
+                           :AXImage true
+                           :AXRow true
+                           :AXCell true
+                           :AXColumn true
+                           :AXWebArea true
+                           :AXScrollArea true
+                           :AXScrollBar true
+                           :AXSplitter true
+                           :AXSplitGroup true
+                           :AXToolbar true
+                           :AXTabGroup true
+                           :AXMenuButton true
+                           :AXPopUpButton true
+                           :AXComboBox true
+                           :AXTextArea true
+                           :AXCheckBox true
+                           :AXRadioButton true
+                           :AXMenuBar true
+                           :AXMenuItem true
+                           :AXTable true
+                           :AXOutline true}})
 
 ;; Label colours come from the theme's hint-* roles (lib/theme.fnl), read as
 ;; drawn: labels take the colour of the pending action, or the parked one while
@@ -374,60 +400,64 @@ M-RET hovers.
     (fn visit [element clip occluders in-row? in-web? thin? parent-role]
       (c.assoc! budget :visited (+ budget.visited 1))
       (when (and (< budget.visited max-visited) (< (now) budget.deadline))
-        (let [role (attr element :AXRole)
-              subrole (attr element :AXSubrole)
-              frame (attr element :AXFrame)
+        ;; The frame first: an element out of sight or covered costs no
+        ;; more requests.
+        (let [frame (attr element :AXFrame)
               visible (and frame (intersection frame clip))
               pass-through? (and frame (degenerate? frame) (not thin?)
                                  (inside? clip frame))]
           (when (or (= frame nil) pass-through?
                     (and visible (not (degenerate? frame))
                          (not (c.some #(contains? $ visible) occluders))))
-            (let [shown (and visible (not (degenerate? frame))
-                             (uncovered visible occluders))
-                  enough? (shown-enough? shown frame)
-                  cand (when enough?
-                         {: element
-                          : role
-                          : subrole
-                          :frame shown
-                          : window
-                          : panel
-                          :web? in-web?
-                          : in-row?
-                          : parent-role})]
-              (when (and seen cand) (c.conj! seen cand))
-              (when (and cand
-                         ((or pick? clickable?) element role subrole in-row?
-                                                in-web? parent-role))
-                (c.conj! acc cand))
-              (when (and scroll-acc enough?
-                         (or (= role :AXScrollArea)
-                             (and in-web? (= role :AXGroup))))
-                (c.conj! scroll-acc
-                         {: element
-                          : role
-                          : subrole
-                          :frame shown
-                          : window
-                          : panel
-                          :web? in-web?})))
-            (when (and pid budget.web-pids (= role :AXWebArea))
-              (c.assoc! budget.web-pids pid true))
-            ;; A menu bar item's menu is only worth walking while it is open.
-            (when (or (not (. leaf-roles role))
-                      (and (= role :AXMenuBarItem) (attr element :AXSelected)))
-              (let [clip (if (and visible (= role :AXScrollArea)) visible clip)
-                    in-row? (or in-row? (= role :AXRow))
-                    in-web? (or in-web? (and (= role :AXWebArea) element))
-                    (header covered) (when (. table-roles role)
-                                       (header-extent element))
-                    under-header (if covered (c.conj occluders covered)
-                                     occluders)]
-                (doseq [child (or (attr element :AXChildren) [])]
-                       (visit child clip
-                              (if (= child header) occluders under-header)
-                              in-row? in-web? (or thin? pass-through?) role))))))))
+            (let [role (attr element :AXRole)
+                  subrole (when (not (. scan.plain-roles role))
+                            (attr element :AXSubrole))]
+              (let [shown (and visible (not (degenerate? frame))
+                               (uncovered visible occluders))
+                    enough? (shown-enough? shown frame)
+                    cand (when enough?
+                           {: element
+                            : role
+                            : subrole
+                            :frame shown
+                            : window
+                            : panel
+                            :web? in-web?
+                            : in-row?
+                            : parent-role})]
+                (when (and seen cand) (c.conj! seen cand))
+                (when (and cand
+                           ((or pick? clickable?) element role subrole in-row?
+                                                  in-web? parent-role))
+                  (c.conj! acc cand))
+                (when (and scroll-acc enough?
+                           (or (= role :AXScrollArea)
+                               (and in-web? (= role :AXGroup))))
+                  (c.conj! scroll-acc
+                           {: element
+                            : role
+                            : subrole
+                            :frame shown
+                            : window
+                            : panel
+                            :web? in-web?})))
+              (when (and pid budget.web-pids (= role :AXWebArea))
+                (c.assoc! budget.web-pids pid true))
+              ;; A menu bar item's menu is only worth walking while it is open.
+              (when (or (not (. leaf-roles role))
+                        (and (= role :AXMenuBarItem) (attr element :AXSelected)))
+                (let [clip (if (and visible (= role :AXScrollArea)) visible
+                               clip)
+                      in-row? (or in-row? (= role :AXRow))
+                      in-web? (or in-web? (and (= role :AXWebArea) element))
+                      (header covered) (when (. table-roles role)
+                                         (header-extent element))
+                      under-header (if covered (c.conj occluders covered)
+                                       occluders)]
+                  (doseq [child (or (attr element :AXChildren) [])]
+                         (visit child clip
+                                (if (= child header) occluders under-header)
+                                in-row? in-web? (or thin? pass-through?) role)))))))))
 
     (visit root clip occluders false false false)))
 
@@ -473,7 +503,10 @@ M-RET hovers.
   Looking the owners up by pid also beats listing all running apps, which
   takes tens of milliseconds when its cache is cold."
   (->> infos
-       (c.keep #(when (or (= nil ?layer) (= $.kCGWindowLayer ?layer))
+       ;; The window server's own windows, such as the menu bar's backdrop
+       ;; while Control Center is open, belong to no app.
+       (c.keep #(when (and (or (= nil ?layer) (= $.kCGWindowLayer ?layer))
+                           (not= $.kCGWindowOwnerName "Window Server"))
                   $.kCGWindowOwnerPID))
        (c.distinct)
        (c.keep hs.application.applicationForPID)))
@@ -598,7 +631,8 @@ M-RET hovers.
   system alerts such as a crash report. A popover can extend far past its
   anchor window, so each panel is clipped to the bounds of its window and
   popovers. Panels are taken front to back, each covered by those in front,
-  as alerts pile up in the middle of the screen. Returns the roots and the
+  as alerts pile up in the middle of the screen. Apps with windows only on
+  the status item layer are left to `chrome-roots`. Returns the roots and the
   frames they cover. INFOS is `hs.window.list`'s for the windows on screen."
   (let [order (window-order infos)
         panel (fn [win]
@@ -616,7 +650,11 @@ M-RET hovers.
                      : covered
                      : id
                      :rank (or (and id (. order id)) math.huge)})))
-        panels (->> (scan.window-owners infos)
+        ;; Status items are the menu bar's (see `chrome-roots`): on macOS 27,
+        ;; MenuBarAgent draws them all, on windows as wide as the menu bar.
+        panels (->> (scan.window-owners (c.remove #(= $.kCGWindowLayer
+                                                      status-layer)
+                                                  infos))
                     (c.mapcat (fn [app]
                                 ;; Hammerspoon is an agent app too: skip our own overlays.
                                 (if (and (= (: app :kind) 0)
@@ -672,19 +710,19 @@ M-RET hovers.
                      :w frame.w
                      :h frame.h}))) (hs.screen.allScreens)))))
 
-(fn chrome-roots [clip]
+(fn chrome-roots [clip infos]
   "The frontmost app's menu bar, every app's status menu items and the Dock.
   Status items of a hidden menu bar are returned as candidates of their own,
-  labelled where they will show: pressing one brings the menu bar back."
+  labelled where they will show: pressing one brings the menu bar back.
+  INFOS is `(hs.window.list true)`'s, which lists the status items' windows
+  whether the menu bar shows or not."
   (let [root (fn [element] {: element : clip :occluders []})
         menubar (-?> (hs.application.frontmostApplication)
                      (hs.axuielement.applicationElement)
                      (attr :AXMenuBar))
         ;; Each status item, as a root, or as a candidate where it shows once
         ;; its hidden bar does; app by app, each item read as it's found.
-        ;; Off screen too: a hidden menu bar's items are.
-        items (->> (scan.window-owners (or (hs.window.list false) [])
-                                       status-layer)
+        items (->> (scan.window-owners infos status-layer)
                    ;; Background-only processes never own menu extras.
                    (c.filter #(>= (: $ :kind) 0))
                    (c.mapcat (fn [app]
@@ -817,7 +855,8 @@ M-RET hovers.
       (c.assoc! seen :chrome [])
       (c.assoc! budget :seen seen.chrome)
       (doseq [root
-              (timed "menu bars" #(let [(roots hidden-bar) (chrome-roots clip)]
+              (timed "menu bars" #(let [(roots hidden-bar) (chrome-roots clip
+                                                                         infos)]
                                     (doseq [cand hidden-bar] (c.conj! acc cand)
                                            (c.conj! seen.chrome
                                                     (c.assoc cand :keep? true)))
@@ -1585,31 +1624,66 @@ M-RET hovers.
    ["?" "hide this HUD"]
    ["ESC C-g q" :leave]])
 
-(fn hud-text [title-text title-color bindings]
-  "The HUD's text: TITLE-TEXT, then BINDINGS, [key description key-color]
-  rows, where a row without a key is a subsection heading, with a blank line
-  before it."
-  (let [width (c.reduce (fn [w [key]]
-                          (math.max w (length (or key ""))))
-                        0 bindings)
-        font {:name font-name :size hud.font-size}
-        styled (fn [text color]
-                 (hs.styledtext.new text {: font :color {:hex color}}))]
-    (c.reduce (fn [text [key desc key-color]]
-                (if key
-                    (.. text
-                        (styled (.. "\n" key
-                                    (string.rep " " (- width (length key))) "  ")
-                                (or key-color hud.palette.key))
-                        (styled desc hud.palette.fg))
-                    (.. text (styled (.. "\n\n" desc) hud.palette.dim))))
-              (styled title-text title-color) bindings)))
+(local hud-text (let [made (c.atom {:n 0})]
+                  (fn hud-text [title-text title-color bindings]
+                    "The HUD's text and its drawing size: TITLE-TEXT, then BINDINGS,
+  [key description key-color] rows, where a row without a key is a subsection
+  heading, with a blank line before it. Made once for each content and
+  palette and reused, as every key typed draws the HUD again."
+                    (let [{: fg : dim : key} hud.palette
+                          cache-key (str.join "\t"
+                                              (c.into-vec [title-text
+                                                           title-color
+                                                           fg
+                                                           dim
+                                                           key]
+                                                          (c.mapcat #[(or (. $
+                                                                             1)
+                                                                          "")
+                                                                      (. $ 2)
+                                                                      (or (. $
+                                                                             3)
+                                                                          "")]
+                                                                    bindings)))]
+                      (or (. (c.deref made) cache-key)
+                          (let [width (c.reduce #(math.max $1
+                                                           (length (or (. $2 1)
+                                                                       "")))
+                                                0 bindings)
+                                font {:name font-name :size hud.font-size}
+                                styled #(hs.styledtext.new $1
+                                                           {: font
+                                                            :color {:hex $2}})
+                                text (c.reduce (fn [text [k desc key-color]]
+                                                 (if k
+                                                     (.. text
+                                                         (styled (.. "\n" k
+                                                                     (string.rep " "
+                                                                                 (- width
+                                                                                    (length k)))
+                                                                     "  ")
+                                                                 (or key-color
+                                                                     key))
+                                                         (styled desc fg))
+                                                     (.. text
+                                                         (styled (.. "\n\n"
+                                                                     desc)
+                                                                 dim))))
+                                               (styled title-text title-color)
+                                               bindings)
+                                made-text [text
+                                           (hs.drawing.getTextDrawingSize text)]]
+                            (when (> (. (c.deref made) :n) 64)
+                              (c.reset! made {:n 0}))
+                            (let [cache (c.deref made)]
+                              (c.assoc! cache cache-key made-text)
+                              (c.assoc! cache :n (+ cache.n 1)))
+                            made-text))))))
 
 (fn hud-elements [canvas-frame screen-frame title-text title-color bindings]
   "Canvas elements for a HUD listing BINDINGS in the bottom right corner of
   SCREEN-FRAME, the part of the screen CANVAS-FRAME covers below the menu bar."
-  (let [text (hud-text title-text title-color bindings)
-        size (hs.drawing.getTextDrawingSize text)
+  (let [[text size] (hud-text title-text title-color bindings)
         w (+ (math.ceil size.w) (* 2 hud.pad-x))
         h (+ (math.ceil size.h) (* 2 hud.pad-y))
         x (- (+ screen-frame.x screen-frame.w) canvas-frame.x w hud.margin)
@@ -1647,10 +1721,20 @@ M-RET hovers.
 (fn render []
   (let [state (c.deref session)
         visible (visible-hints)
-        outside (outside-labels visible (or (windows-above) []))
+        ;; Nothing is above canvases the window server doesn't list yet.
+        outside (outside-labels visible
+                                (or (when state.listed? (windows-above)) []))
         label-color (or (. palette state.action)
                         (if state.parked? palette.parked palette.bg))]
     (doseq [{: canvas : frame : screen} state.canvases]
+           ;; The labels' look, set once on the canvas rather than on each
+           ;; label: every attribute an element carries costs its conversion,
+           ;; which is most of the drawing.
+           (doto canvas
+             (: :canvasDefaultFor :fillColor {:hex label-color})
+             (: :canvasDefaultFor :strokeColor {:hex palette.border :alpha 0.6})
+             (: :canvasDefaultFor :strokeWidth 1)
+             (: :canvasDefaultFor :roundedRectRadii {:xRadius 3 :yRadius 3}))
            (let [hud-shown (if (and (c.deref hud-shown?)
                                     (= (: screen :id) state.hud-screen))
                                (hud-elements frame
@@ -1686,13 +1770,7 @@ M-RET hovers.
                                                              :w r.w
                                                              :h r.h}]
                                             [{:type :rectangle
-                                              :frame local-frame
-                                              :roundedRectRadii {:xRadius 3
-                                                                 :yRadius 3}
-                                              :fillColor {:hex label-color}
-                                              :strokeColor {:hex palette.border
-                                                            :alpha 0.6}
-                                              :strokeWidth 1}
+                                              :frame local-frame}
                                              {:type :text
                                               :frame {:x local-frame.x
                                                       :y (+ local-frame.y pad-y)
@@ -2417,6 +2495,7 @@ them up from noise.)"
     (c.assoc! shown :restack
               (hs.timer.doAfter 0.1
                                 #(when (= (c.deref session) shown)
+                                   (c.assoc! shown :listed? true)
                                    (render))))
     (when (c.deref voice-next?)
       (c.reset! voice-next? false)
@@ -3850,4 +3929,5 @@ them up from noise.)"
  : scroll-mode
  : search
  : make-labels
- :current (fn [] (c.deref session))}
+ :current (fn [] (c.deref session))
+ :collect collect-candidates}
