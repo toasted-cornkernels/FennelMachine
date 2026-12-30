@@ -71,7 +71,7 @@
                        (fn []
                          (let [vars ((. (require :describe) :variables))
                                by-name (collect [_ v (ipairs vars)] v.name v)
-                               on (. by-name :laftel-mode-on-hook)]
+                               on (. by-name :vpn-mode-on-hook)]
                            (is.eq? (?. on :kind) :hook "a minor mode's hook")
                            (is.ok? (?. on :doc)
                                    "documented by define-minor-hooks")
@@ -93,3 +93,33 @@
                                    "if-holds, else")
                            (is.eq? (if-holds [[[#(values 1 2)] _ ?y]] ?y :no) 2
                                    "if-holds with _"))))))
+
+(local world (require :world))
+
+(describe :World (fn []
+                   (it "tells a title's language by its script"
+                       (fn []
+                         (is.eq? (world.title-language "'絕': 네이버 한자사전")
+                                 :ko :Hangul)
+                         (is.eq? (world.title-language "ニュース - 東京")
+                                 :ja :kana)
+                         (is.eq? (world.title-language "東京大学") nil
+                                 "kanji alone")
+                         (is.eq? (world.title-language "Start Page") nil
+                                 :English)
+                         (is.eq? (world.title-language "가 hello") nil
+                                 "one Hangul character")))
+                   (it "tells a host's language by its country domain"
+                       (fn []
+                         (is.eq? (world.host-language :www.naver.co.kr) :ko
+                                 :.kr)
+                         (is.eq? (world.host-language :www.yahoo.co.jp) :ja
+                                 :.jp)
+                         (is.eq? (world.host-language :example.com) nil :.com)))
+                   (it "knows VPN sites and their regions"
+                       (fn []
+                         (is.eq? (. (world.ask [[:vpn-site
+                                                 :laftel.net
+                                                 :?region]])
+                                    1 :?region)
+                                 :KR :Laftel)))))

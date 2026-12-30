@@ -25,6 +25,9 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 ;; reloads.
 (local do-not-disturb-owned :do-not-disturb.owned)
 (local do-not-disturb-linger 30)
+;; The same for keeping the display awake.
+(local keep-awake-owned :keep-awake.owned)
+(local keep-awake-linger 10)
 
 (fn on-off [on?] (if on? :on :off))
 
@@ -133,9 +136,40 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
   (do-not-disturb-holders.release holder))
 
 (fn toggle-keep-awake []
+  ;; Turned by hand, it's no longer a holder's to turn back.
+  (hs.settings.set keep-awake-owned nil)
   (minibuffer.message (if (hs.caffeinate.toggle :displayIdle)
                           "Keeping the Mac awake"
                           "The Mac may sleep again")))
+
+(fn start-keeping-awake [holder]
+  (when (not (hs.caffeinate.get :displayIdle))
+    (hs.settings.set keep-awake-owned true)
+    (hs.caffeinate.set :displayIdle true)
+    (minibuffer.message (.. "Keeping the display awake for the " holder))))
+
+(fn stop-keeping-awake []
+  "Let the display sleep again, if a holder kept it awake and it still is."
+  (when (hs.settings.get keep-awake-owned)
+    (hs.settings.set keep-awake-owned nil)
+    (when (hs.caffeinate.get :displayIdle)
+      (hs.caffeinate.set :displayIdle false)
+      (minibuffer.message "The display may sleep again"))))
+
+(local keep-awake-holders
+       (holders.new {:acquire start-keeping-awake
+                     :release stop-keeping-awake
+                     :linger keep-awake-linger}))
+
+(fn hold-keep-awake [holder]
+  "Keep the display awake on behalf of HOLDER, e.g. :slideshow. Once no holder
+  remains for a grace period, it may sleep again, unless it was kept awake
+  already or keeping it awake was toggled by hand meanwhile."
+  (keep-awake-holders.hold holder))
+
+(fn release-keep-awake [holder]
+  "Drop HOLDER's claim on keeping the display awake."
+  (keep-awake-holders.release holder))
 
 (fn toggle-mute []
   (if-let [device (hs.audiodevice.defaultOutputDevice)]
@@ -179,6 +213,8 @@ Bluetooth. Each echoes the new state; turning a connection off asks first."
 {: do-not-disturb?
  : hold-do-not-disturb
  : release-do-not-disturb
+ : hold-keep-awake
+ : release-keep-awake
  : toggle-dark-mode
  : toggle-dock-autohide
  : toggle-menu-bar-autohide

@@ -779,6 +779,14 @@
         :title :Browser
         :bundle-ids []
         :commands (. (require :browser) :commands)
+        ;; Their hooks pause clipboard history and switch the input source;
+        ;; see Hooks below. Each is on only while the browser is frontmost.
+        :minor-modes [{:title :Private
+                       :when [[:frontmost :?app] [:private :?app]]}
+                      {:title :Korean
+                       :when [[:frontmost :?app] [:language :?app :ko]]}
+                      {:title :Japanese
+                       :when [[:frontmost :?app] [:language :?app :ja]]}]
         :keymap [{:key :l :title :address :command :browser.focus-address}
                  {:key :f :title :find :command :browser.find}
                  {:key "[" :title :back :command :browser.back}
@@ -845,8 +853,10 @@
                                 {:key "-"
                                  :title :text-smaller
                                  :command :safari.zoom.text-smaller}]}
-                      ;; Its hooks hold the VPN; see Hooks below.
-                      {:title :Laftel :when [[:shows :?app :laftel.net]]}]
+                      ;; On while Safari shows a site that needs a VPN region
+                      ;; (world.fnl's :vpn-site facts); its hooks hold the VPN.
+                      {:title :VPN
+                       :when [[:vpn-site :?site "_"] [:shows :?app :?site]]}]
         :keymap [{:key :l :title :address :command :safari.focus-address}
                  {:key :f :title :find :command :safari.find}
                  {:key "[" :title :back :command :safari.back}
@@ -1030,6 +1040,15 @@
         :keymap [{:key :n :title :new-call :command :facetime.new-call}
                  {:key :m :title :mute :command :facetime.mute}
                  {:key :t :title :on-top :command :facetime.toggle-on-top}]})
+
+(local preview-mode
+       {:id :preview-mode
+        :title :Preview
+        :bundle-ids [:com.apple.Preview]
+        :commands (. (require :preview) :commands)
+        ;; Its hooks keep the display awake and hold Do Not Disturb.
+        :minor-modes [{:title :Slideshow :when [[:slideshow :?app]]}]
+        :keymap [{:key :s :title :slideshow :command :preview.slideshow}]})
 
 (local finder-mode
        {:id :finder-mode
@@ -1730,6 +1749,7 @@
                        firefox-mode
                        chatgpt-mode
                        facetime-mode
+                       preview-mode
                        finder-mode
                        netnewswire-mode
                        emacs-mode]
@@ -1758,23 +1778,54 @@
 (local vpn (require :vpn))
 (local safari (require :safari))
 (local toggles (require :toggles))
+(local clipboard (require :clipboard))
 
-;; Laftel streams only in Korea: hold Proton VPN while Safari shows it. Proton
-;; connects to the server last chosen in its app, so choose a Korean one there.
-;; Once traffic flows through it, reload Laftel if Safari still shows it,
+;; A site that streams only in a region, such as Laftel in Korea: hold Proton
+;; VPN while Safari shows it, telling which region it needs. Proton connects to
+;; the server last chosen in its app, so choose one in the region there. Once
+;; traffic flows through it, reload the site if Safari still shows it,
 ;; dropping first the connections Safari made before the tunnel, which would
 ;; otherwise keep going around it.
-(fn reload-laftel [app]
-  "Reload Laftel in APP, Safari, if it still shows it."
-  (when-holds [[:shows app :laftel.net]]
+(fn reload-site [app site]
+  "Reload SITE in APP, Safari, if it still shows it."
+  (when-holds [[:shows app site]]
               (safari.reset-connections #((. safari.commands
                                              :safari.reload.page :fn) app))))
 
-(add-hook :laftel-mode-on-hook
+(add-hook :vpn-mode-on-hook
           (fn [app]
-            (vpn.hold :Laftel #(reload-laftel app))))
+            (when-holds [[:vpn-site ?site ?region] [:shows app ?site]]
+                        (vpn.hold ?site #(reload-site app ?site) ?region))))
 
-(add-hook :laftel-mode-off-hook #(vpn.release :Laftel))
+(add-hook :vpn-mode-off-hook #(doq [[:vpn-site ?site _]] (vpn.release ?site)))
+
+;; Keep a private window's copies out of clipboard history.
+(add-hook :private-mode-on-hook #(clipboard.hold-pause "private window"))
+(add-hook :private-mode-off-hook #(clipboard.release-pause "private window"))
+
+;; Type in a site's language, and back in what was used before on leaving it.
+(add-hook :korean-mode-on-hook
+          #(when-holds [[:input-source :ko ?id]]
+                       (input-method.hold-source :Korean ?id)))
+
+(add-hook :korean-mode-off-hook #(input-method.release-source :Korean))
+(add-hook :japanese-mode-on-hook
+          #(when-holds [[:input-source :ja ?id]]
+                       (input-method.hold-source :Japanese ?id)))
+
+(add-hook :japanese-mode-off-hook #(input-method.release-source :Japanese))
+
+;; A slideshow keeps the display awake and notifications away. (Video players
+;; keep the display awake on their own while they play.)
+(add-hook :slideshow-mode-on-hook
+          #(do
+             (toggles.hold-keep-awake :slideshow)
+             (toggles.hold-do-not-disturb :slideshow)))
+
+(add-hook :slideshow-mode-off-hook
+          #(do
+             (toggles.release-keep-awake :slideshow)
+             (toggles.release-do-not-disturb :slideshow)))
 
 ;; Do Not Disturb for a call's length.
 (add-hook :call-mode-on-hook #(toggles.hold-do-not-disturb :call))

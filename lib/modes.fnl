@@ -567,9 +567,11 @@ Cmd chords pass through so shortcuts like Cmd-, keep working.
 ;; :observers the AX observers watching hooked apps' titles, keyed by pid.
 (local hooks (atom {:active {} :observers {} :watcher nil :timer nil}))
 
+;; A window resizing tells, e.g., of a slideshow going full screen.
 (local title-notifications [:AXTitleChanged
                             :AXFocusedWindowChanged
-                            :AXMainWindowChanged])
+                            :AXMainWindowChanged
+                            :AXWindowResized])
 
 (fn hooked-minor? [minor]
   (or (hooked? (hook-name minor :-hook)) (hooked? (hook-name minor :-on-hook))

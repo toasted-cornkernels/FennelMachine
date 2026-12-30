@@ -18,6 +18,7 @@ it, a copy is not recorded when:
 
 (require-macros :lib.clojure)
 (local minibuffer (require :lib.minibuffer))
+(local holders (require :lib.holders))
 (local large-type (require :lib.large-type))
 (local {: some
         : reduce
@@ -81,7 +82,13 @@ it, a copy is not recorded when:
                      :private_key
                      :credential])
 
-(local state (atom {:entries [] :paused false :ignore-until 0}))
+(local state (atom {:entries []
+                    :paused false
+                    ;; Whether a holder paused it (see `hold-pause`).
+                    :pause-owned false
+                    :ignore-until 0}))
+
+(local pause-linger 2)
 ;; Holds the watcher, so that it isn't collected.
 (local watcher (atom nil))
 
@@ -158,10 +165,13 @@ quoted, or unquoted with a digit (so code like token = get_token() passes)."
 
 (fn pause []
   "Stop recording the clipboard."
+  ;; Paused or resumed by hand, the pause is no longer a holder's to undo.
+  (swap! state assoc :pause-owned false)
   (set-paused true))
 
 (fn resume []
   "Record the clipboard again."
+  (swap! state assoc :pause-owned false)
   (set-paused false))
 
 (fn ignore-for [seconds]
@@ -172,7 +182,35 @@ quoted, or unquoted with a digit (so code like token = get_token() passes)."
 
 (fn toggle-pause []
   "Pause or resume recording the clipboard."
+  (swap! state assoc :pause-owned false)
   (set-paused (not (paused?))))
+
+(fn start-holding-pause [holder]
+  (when (not (paused?))
+    (swap! state assoc :pause-owned true)
+    (swap! state assoc :paused true)
+    (minibuffer.message (.. "Clipboard history paused for the " holder))))
+
+(fn stop-holding-pause []
+  "Record the clipboard again, if a holder paused it and it still is."
+  (when (. (deref state) :pause-owned)
+    (swap! state assoc :pause-owned false)
+    (when (paused?)
+      (set-paused false))))
+
+(local pause-holders (holders.new {:acquire start-holding-pause
+                                   :release stop-holding-pause
+                                   :linger pause-linger}))
+
+(fn hold-pause [holder]
+  "Keep clipboard history paused on behalf of HOLDER, e.g. a private window,
+  pausing it if it records. Once no holder remains for a moment, it records
+  again, unless it was paused already or was toggled by hand meanwhile."
+  (pause-holders.hold holder))
+
+(fn release-pause [holder]
+  "Drop HOLDER's claim on pausing clipboard history."
+  (pause-holders.release holder))
 
 (fn ago [time]
   (let [s (- (os.time) (or time 0))]
@@ -234,5 +272,7 @@ quoted, or unquoted with a digit (so code like token = get_token() passes)."
  : pause
  : resume
  : toggle-pause
+ : hold-pause
+ : release-pause
  : ignore-for
  : secret?}

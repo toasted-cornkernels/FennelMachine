@@ -9,10 +9,15 @@ the Proton VPN app (`scutil --nc`), which goes through the server last
 selected in the app. The app must be running for traffic to flow, so it is
 started hidden first. `scutil` reports Connected before traffic flows, so a
 connection counts as ready once the exit address changes.
+
+A holder can name the region, the country the traffic should leave from, as a
+code such as KR. Which server Proton VPN connects to is chosen in its app, so
+the region is only checked, once traffic flows, and a holder whose region the
+exit isn't in is told to choose another server there.
 "
 
 (require-macros :lib.clojure)
-(local {: concat} (require :lib.core))
+(local {: concat : atom : deref : reset!} (require :lib.core))
 
 (local str (require :lib.string))
 (local minibuffer (require :lib.minibuffer))
@@ -61,12 +66,15 @@ connection counts as ready once the exit address changes.
                             #(hs.timer.doAfter 3 f) 0.5))))
 
 (fn exit-ip [callback]
-  "Call CALLBACK with the address the internet sees, or nil. Connection: close
-  keeps the check from reusing a connection made before the tunnel."
+  "Call CALLBACK with the address the internet sees and the country it's in,
+  or nil. Connection: close keeps the check from reusing a connection made
+  before the tunnel."
   (hs.http.asyncGet trace-url {:Connection :close}
                     (fn [code body _]
-                      (callback (and (= code 200)
-                                     (string.match (or body "") "ip=([^\n]+)")))
+                      (if (= code 200)
+                          (let [field #(string.match body (.. $1 "=([^\n]+)"))]
+                            (callback (field :ip) (field :loc)))
+                          (callback nil nil))
                       nil)))
 
 (fn wait-for-tunnel [before on-ready on-timeout]
@@ -74,8 +82,8 @@ connection counts as ready once the exit address changes.
   is when traffic flows through the tunnel, or ON-TIMEOUT after `tunnel-wait`."
   (let [started (hs.timer.secondsSinceEpoch)]
     (fn poll []
-      (exit-ip (fn [ip]
-                 (if (and ip (not= ip before)) (on-ready ip)
+      (exit-ip (fn [ip loc]
+                 (if (and ip (not= ip before)) (on-ready ip loc)
                      (> (- (hs.timer.secondsSinceEpoch) started) tunnel-wait) (on-timeout)
                      (hs.timer.doAfter 1 poll)))))
 
@@ -84,9 +92,20 @@ connection counts as ready once the exit address changes.
 ;; The holders, made below from `connect` and `disconnect`.
 (var vpn nil)
 
-(fn notify-holders []
-  "Call the :on-ready callbacks of the current holders."
-  (doseq [[_ on-ready] (vpn.held)]
+(fn check-region [holder region loc]
+  "Tell HOLDER's user if traffic leaves from LOC rather than REGION."
+  (when (and region loc (not= region loc))
+    (message (.. "traffic leaves from " loc ", but " holder " needs " region
+                 ": choose a server there in Proton VPN"))))
+
+;; Whether this module is connecting, until traffic flows or it gives up.
+(local connecting (atom false))
+
+(fn notify-holders [loc]
+  "Check the current holders' regions against LOC, then call their
+  :on-ready callbacks."
+  (doseq [[holder {: on-ready : region}] (vpn.held)]
+         (check-region holder region loc)
          (when (= :function (type on-ready))
            (let [(ok err) (pcall on-ready)]
              (when (not ok) (log.ef "on-ready failed: %s" err))))))
@@ -97,12 +116,18 @@ connection counts as ready once the exit address changes.
   (scutil [:start service]
           (fn [code _ err]
             (if (not= code 0)
-                (message (.. "couldn't connect: " err))
+                (do
+                  (reset! connecting false)
+                  (message (.. "couldn't connect: " err)))
                 (wait-for-tunnel before
-                                 (fn [ip]
-                                   (message (.. "connected as " ip))
-                                   (notify-holders))
-                                 #(message "connected, but no traffic goes through it"))))))
+                                 (fn [ip loc]
+                                   (reset! connecting false)
+                                   (message (.. "connected as " ip
+                                                (if loc (.. " in " loc) "")))
+                                   (notify-holders loc))
+                                 #(do
+                                    (reset! connecting false)
+                                    (message "connected, but no traffic goes through it")))))))
 
 (fn connect [holder]
   (status (fn [current]
@@ -110,6 +135,7 @@ connection counts as ready once the exit address changes.
                 (log.i "already connected; leaving the connection alone")
                 (do
                   (message (.. "connecting for " holder "…"))
+                  (reset! connecting true)
                   (hs.settings.set owned-key true)
                   (exit-ip (fn [before]
                              (when-app-running #(start-tunnel before))))))))
@@ -124,11 +150,19 @@ connection counts as ready once the exit address changes.
 
 (set vpn (holders.new {:acquire connect :release disconnect : linger}))
 
-(fn hold [holder ?on-ready]
+(fn hold [holder ?on-ready ?region]
   "Keep the VPN connected on behalf of HOLDER, connecting it if needed. When
   this connects it, ?ON-READY is called once traffic flows through the tunnel,
-  e.g. to reload a page that loaded before."
-  (vpn.hold holder ?on-ready))
+  e.g. to reload a page that loaded before. With ?REGION, a country code such
+  as KR, HOLDER is told if traffic leaves from elsewhere: once it flows, or at
+  once if the VPN is up already."
+  (vpn.hold holder {:on-ready ?on-ready :region ?region})
+  (when ?region
+    (status (fn [current]
+              (when (and (= current :Connected) (not (deref connecting)))
+                (exit-ip (fn [_ loc]
+                           (check-region holder ?region loc)))))))
+  nil)
 
 (fn release [holder]
   "Drop HOLDER's claim; disconnect after a grace period once none remain, if

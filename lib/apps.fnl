@@ -340,16 +340,18 @@ returning the next state the statemachine is in.
   (let [cleanup-ref (atom {})]
     ;; Return a subscriber function
     (fn [{: prev-state : next-state : action : effect : extra}]
-      ;; Call the cleanup function for this app if it's set
-      (let [cleanup (. (deref cleanup-ref) extra)]
-        (when (fn? cleanup) (cleanup)))
-      (let [cleanup-map (deref cleanup-ref)
-            effect-func (. effect-map effect)]
-        ;; Update the cleanup entry for this app with a new func or nil
-        (reset! cleanup-ref
-                (merge cleanup-map
-                       {extra (when (fn? effect-func)
-                                (effect-func next-state extra))}))))))
+      ;; An app can quit without a name, e.g. Photo Booth: key it as "".
+      (let [key (or extra "")]
+        ;; Call the cleanup function for this app if it's set
+        (let [cleanup (. (deref cleanup-ref) key)]
+          (when (fn? cleanup) (cleanup)))
+        (let [cleanup-map (deref cleanup-ref)
+              effect-func (. effect-map effect)]
+          ;; Update the cleanup entry for this app with a new func or nil
+          (reset! cleanup-ref
+                  (merge cleanup-map
+                         {key (when (fn? effect-func)
+                                (effect-func next-state extra))})))))))
 
 (local apps-effect
        (app-effect-handler {:enter-app-effect (fn [state extra]

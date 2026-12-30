@@ -1000,13 +1000,15 @@ Reader, the local leader adds =q= (leave Reader) and ~=~ / =-= (text size), as i
 Emacs' =view-mode=. =C-h m= (=describe-mode=) lists a mode's parents, its minor
 modes and whether they're on, and each key with the mode it comes from.
 
-Minor modes can also run hooks, like Emacs' mode hooks. Safari's =Laftel= minor
-mode is on while Safari's focused window shows [[https://laftel.net][laftel.net]], a streaming service
-available only in Korea, and holds [[https://protonvpn.com][Proton VPN]] while it's on: the VPN connects
-when you open Laftel and disconnects 30 seconds after you leave, unless it was
-already connected. =vpn.fnl= drives the Proton VPN app's macOS network service
+Minor modes can also run hooks, like Emacs' mode hooks. Safari's =VPN= minor
+mode is on while Safari's focused window shows a site that needs a VPN, such
+as [[https://laftel.net][laftel.net]], a streaming service available only in Korea, and holds [[https://protonvpn.com][Proton VPN]]
+while it's on: the VPN connects when you open the site and disconnects 30
+seconds after you leave, unless it was already connected. Sites and the
+countries they need are =[:vpn-site site region]= facts in =world.fnl=; when
+traffic leaves from another country, a message says so. =vpn.fnl= drives the Proton VPN app's macOS network service
 (=scutil --nc start ProtonVPN=), which connects to the server last chosen in
-the app, so pick a Korean server there once. The app is started hidden when it
+the app, so pick a server in the site's country there once. The app is started hidden when it
 isn't running, because the tunnel passes no traffic without it.
 
 Laftel's first load happens before the tunnel is up, so it shows Laftel's
@@ -1016,6 +1018,21 @@ Before that, Safari's WebKit networking process is restarted: otherwise Safari
 keeps reusing its HTTP/3 connection from before the tunnel, which still goes
 out over the normal network, and Laftel keeps blocking it. That restart
 interrupts downloads and streams in other Safari tabs.
+
+Other minor modes with hooks:
+
+- =Private= (Safari, Firefox): while a private window is in front, clipboard
+  history is paused, and resumed 2 seconds after you leave it, unless you had
+  paused it yourself.
+- =Korean= and =Japanese= (Safari, Firefox): while the page in front is in
+  Korean or Japanese, by its title's script or its =.kr= / =.jp= domain, the
+  input source switches to 2-Set Korean or macSKK's hiragana, and back to the
+  one before when you leave, unless you switched it meanwhile. The sources
+  are =[:input-source lang id]= facts in =world.fnl=.
+- =Slideshow= (Preview): while a slideshow plays, the display is kept awake
+  and Do Not Disturb is on, each let go of after a grace period unless it was
+  already on. Video players need no mode: mpv and Safari keep the display
+  awake themselves while video plays.
 
 Global minor modes can have hooks too. =Call= is on while you're on a call,
 and turns Do Not Disturb on for it. =calls.fnl= decides with a few rules in a
@@ -1087,6 +1104,7 @@ points, as Emacs's are, so it looks equally spacious on Retina and 5K displays.
 | =facetime-mode= | =n=     | =facetime.new-call=          | Presses the toolbar's New button            |
 |                 | =m=     | =facetime.mute=              | Video › Mute (only during a call)           |
 |                 | =t=     | =facetime.toggle-on-top=     | Video › Always on Top (toggle)              |
+| =preview-mode=  | =s=     | =preview.slideshow=          | View › Slideshow                            |
 | =finder-mode=   | see below | =finder.*=                 | Finder menu items (table below)             |
 | =netnewswire-mode= | see below | =netnewswire.*=         | NetNewsWire menu items, AX pane focus       |
 | =emacs-mode=    | see below | =emacs.*=                  | Emacs commands via =emacsclient=            |
@@ -1242,24 +1260,26 @@ A mode can also name a =:parent= to inherit its keymap and minor modes, and
 list =:minor-modes=, ={:title :when :keymap}= tables, where =:keymap= is
 optional. =:when= says when the minor mode is on as the body of a Datalog rule
 (=lib/datalog.fnl=), with =?app= bound to the app, over the rules in
-=world.fnl=: =[:shows ?app ?site]=, =[:reader ?app]=, =[:do-not-disturb]=,
+=world.fnl=: =[:shows ?app ?site]=, =[:reader ?app]=, =[:private ?app]=,
+=[:language ?app ?lang]=, =[:frontmost ?app]=, =[:slideshow ?app]=,
+=[:vpn-site ?site ?region]=, =[:do-not-disturb]=,
 =[:call]=, =[:keeping-awake]= and =[:clipboard-paused]=. Each asks the module
 that knows, and only when the question gets that far. A function =:on?= taking
 the app still works in place of =:when=. A rule that fails its check, or a
 question that errors, leaves the minor mode off and logs why. Global minor
 modes' =:when= has no =?app=.
 
-Minor modes have hooks, as in Emacs, named after their titles: Laftel turning
-on runs =:laftel-mode-on-hook= and turning off =:laftel-mode-off-hook=, each
-with the app (=nil= once it has quit), and either runs =:laftel-mode-hook=
+Minor modes have hooks, as in Emacs, named after their titles: VPN turning
+on runs =:vpn-mode-on-hook= and turning off =:vpn-mode-off-hook=, each
+with the app (=nil= once it has quit), and either runs =:vpn-mode-hook=
 with the app and whether it's on. =ClipPause='s are =:clip-pause-mode-…=.
 Functions are added to them with =add-hook= from =lib/hooks.fnl=, as in an
 Emacs init file; the minor mode doesn't know who listens. They run whether or
 not the app is frontmost: =lib.modes= checks the minor modes whose hooks have
 functions when apps launch, quit or switch and when such an app's window
-titles change. Nothing watches what a global minor mode's =:when= reads, so the
-module that knows calls =modes.recheck-hooks= when it changes, as =calls.fnl=
-does. A hook asks the world in the same Datalog through the macros of
+titles change or its windows resize. Nothing watches what a global minor
+mode's =:when= reads, so the module that knows calls =modes.recheck-hooks=
+when it changes, as =calls.fnl= does. A hook asks the world in the same Datalog through the macros of
 =world-macros.fnl=: =when-holds= and =if-holds= bind a query's =?x= symbols to
 its first answer, and =doq= runs once per answer. =describe-variable=
 (=Cmd-SPC h v=) lists every hook with its documentation and functions;
@@ -1269,12 +1289,15 @@ section:
 #+begin_src fennel
 (require-macros :world-macros)
 
-(fn reload-laftel [app]
-  (when-holds [[:shows app :laftel.net]]
+(fn reload-site [app site]
+  (when-holds [[:shows app site]]
     (safari.reset-connections #(reload-safari app))))
 
-(add-hook :laftel-mode-on-hook (fn [app] (vpn.hold :Laftel #(reload-laftel app))))
-(add-hook :laftel-mode-off-hook #(vpn.release :Laftel))
+(add-hook :vpn-mode-on-hook
+          (fn [app]
+            (when-holds [[:vpn-site ?site ?region] [:shows app ?site]]
+              (vpn.hold ?site #(reload-site app ?site) ?region))))
+(add-hook :vpn-mode-off-hook #(doq [[:vpn-site ?site _]] (vpn.release ?site)))
 
 (doq [[:mic-call-by ?app]] (log.i "on a call in" ?app))  ; one pass per answer
 #+end_src

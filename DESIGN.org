@@ -126,11 +126,12 @@ Hooks are Emacs': =lib/hooks.fnl= keeps named lists of functions, which
 to it only share its name. Whatever runs a hook documents it with
 =define-hook=, as Emacs' =defvar= does, so =describe-variable= lists it before
 anything is added. A minor mode's hooks are named after its title
-(=:laftel-mode-on-hook=, =-off-hook=, =-hook=) and documented when it's registered, and =config.fnl= adds to them in
+(=:vpn-mode-on-hook=, =-off-hook=, =-hook=) and documented when it's registered, and =config.fnl= adds to them in
 its Hooks section, as an Emacs init file does; a mode definition no longer
 says what happens when it turns on. A minor mode whose hooks have functions is
 watched instead of asked: an application watcher and an AX observer on such an
-app's title changes (navigating changes a browser window's title) schedule a
+app's title changes (navigating changes a browser window's title) and window
+resizes (a slideshow going full screen keeps its title) schedule a
 debounced check, which asks only those minor modes and runs the hooks of the
 ones that turned on or off. Which ones are watched is decided at each check,
 so a hook added later counts. The decision is the pure =hook-transitions=; the
@@ -140,13 +141,18 @@ the rest. A function reads the world in the Datalog of the minor modes'
 turn a query's =?x= symbols into variables, ask =world.ask= (=datalog.ask=,
 which proves a whole body), and bind the answers to locals of the same names.
 
-Safari's =Laftel= mode, on while Safari shows laftel.net, has hooks that hold
-the VPN through =vpn.fnl=, which counts holders, connects only when it isn't
-connected, and disconnects only a connection it made, after a grace period.
-A holder can pass a callback for when traffic flows, which isn't when
-=scutil= says Connected but when the exit address changes. Laftel's asks
-=when-holds [[:shows app :laftel.net]]=, then restarts Safari's networking
-process and reloads: connections made before a tunnel keep going around it.
+Safari's =VPN= mode is on while Safari shows a site that =world.fnl= lists
+as =[:vpn-site site region]=, such as laftel.net in Korea. Its hooks hold the
+VPN through =vpn.fnl= on the site's behalf, which counts holders, connects
+only when it isn't connected, and disconnects only a connection it made,
+after a grace period. A holder can pass a callback for when traffic flows,
+which isn't when =scutil= says Connected but when the exit address changes,
+and the region it needs: the exit's country, from Cloudflare's trace, is
+checked against it once traffic flows (or right away if the VPN was already
+up), and a message says to choose a server there, since Proton VPN connects
+to the server last chosen in the app. The callback asks
+=when-holds [[:shows app site]]=, then restarts Safari's networking process
+and reloads: connections made before a tunnel keep going around it.
 
 =lib.modes= turns each =:when= into an =:on?= when a mode is registered: a
 rule =[:on ?app]= (=[:on]= for a global minor mode), with the =:when= as its
@@ -154,7 +160,7 @@ body, joins =config.fnl='s =:rules= in a theory of its own. Asking it is
 =holds?= on =[:on app]=, a fraction of a millisecond. =world.fnl='s rules wrap
 the modules that know, required lazily, so a module's state is read only when
 a question reaches it. A hook asks the same questions through =world.holds?=,
-as Laftel's reload does: still on Laftel, once the tunnel is up?
+as the VPN mode's reload does: still on the site, once the tunnel is up?
 
 Global minor modes take hooks too, called without an app. Nothing generic
 watches what their =:when= reads, so the module that knows when it changes calls
@@ -186,23 +192,36 @@ no answer.
 
 Holding is =lib.holders=: a resource acquired for its first holder and let go
 once none has remained for a grace period, a holder coming back within it
-keeping it without acquiring it again. The VPN and Do Not Disturb are both
-built on it, and both remember across reloads whether they turned their
-resource on, so they turn off only what they turned on. Toggling Do Not
-Disturb by hand gives it back to the user.
+keeping it without acquiring it again. The VPN, Do Not Disturb, keeping the
+display awake and pausing clipboard history are built on it, and each
+remembers whether it turned its resource on (across reloads, except the
+clipboard's, whose history is lost with them anyway), so it turns off only
+what it turned on. Toggling one by hand gives it back to the user. An input
+source has one holder at a time, the latest, and is switched back only if
+it's still the one the holder chose.
 
-Other places where hooks would fit, each a minor mode whose hooks hand a
-shared resource to the mode while it's on and give it back when it's off:
+Minor modes whose hooks hand a shared resource to the mode while it's on and
+give it back when it's off:
 
-| Minor mode                              | -mode-on-hook / -mode-off-hook                              | Builds on                         |
-|-----------------------------------------+-------------------------------------------------------------+-----------------------------------|
-| A site that needs a VPN region          | hold / release the VPN, as Laftel does                      | =vpn.fnl=, =world.fnl= =:shows=   |
-| A private browsing window               | pause / resume clipboard history                            | =clipboard.fnl= =set-paused=      |
-| A slideshow playing (Keynote, Preview)  | keep the display awake and hold Do Not Disturb / let go     | =hs.caffeinate=, =toggles.fnl=    |
-| A Korean or Japanese site or document   | switch the input source / switch back                       | =hs.keycodes.currentSourceID=     |
-| Video playing full screen (mpv, Safari) | keep the display awake / let it sleep                       | =hs.caffeinate=, =mpv.fnl=        |
+| Minor mode                         | =:when=                                       | -mode-on-hook / -mode-off-hook                          | Builds on                              |
+|------------------------------------+-----------------------------------------------+---------------------------------------------------------+----------------------------------------|
+| =VPN= (Safari)                     | =[:vpn-site ?site _] [:shows ?app ?site]=     | hold / release the VPN for the site, in its region      | =vpn.fnl=                              |
+| =Private= (browsers)               | =[:frontmost ?app] [:private ?app]=           | pause / resume clipboard history                        | =clipboard.fnl= =hold-pause=           |
+| =Korean=, =Japanese= (browsers)    | =[:frontmost ?app] [:language ?app :ko]=      | switch the input source / switch back                   | =input-method.fnl= =hold-source=       |
+| =Slideshow= (Preview)              | =[:slideshow ?app]=                           | keep the display awake and hold Do Not Disturb / let go | =toggles.fnl=, =preview.fnl=           |
+| =Call= (global)                    | =[:call]=                                     | hold / release Do Not Disturb                           | =calls.fnl=, =toggles.fnl=             |
 
-They follow the same rules as Laftel's and Call's. A hook that changes
+A private window is one whose title ends in "Private Browsing", which Safari
+keeps after a page loads. A page's language comes from its title's script, at
+least two Hangul or kana characters and more of one than the other (kanji
+alone could be Chinese), else from a =.kr= or =.jp= domain; WebKit leaves the
+page's =AXLanguage= empty. Both ask the frontmost app because the input
+source and clipboard are the user's, not a background window's. A Preview
+slideshow is its window full screen with View › Slideshow disabled; Preview
+holds no power assertion of its own. Video playing full screen needed no
+mode: mpv and WebKit already hold a display-sleep assertion while they play.
+
+They follow the same rules. A hook that changes
 something should undo only what it changed, like the VPN, which disconnects
 only connections it made. A resource more than one mode can want, such as Do
 Not Disturb or keeping the display awake, goes through =lib.holders=, so it is
