@@ -462,6 +462,22 @@ M-RET hovers.
                 (and ok hit (not= (: hit :pid) pid))))
             [[0.5 0.5] [0.25 0.25] [0.75 0.25] [0.25 0.75] [0.75 0.75]])))
 
+;; The status menu items' windows, on the status window level.
+(local status-layer 25)
+
+(fn scan.window-owners [infos ?layer]
+  "The apps owning a window among INFOS, `hs.window.list`'s, on ?LAYER if
+  given. The window server lists windows in a few milliseconds, while asking
+  every app over accessibility takes a request each, and an app that doesn't
+  answer, such as each of Safari's web content processes, costs a timeout.
+  Looking the owners up by pid also beats listing all running apps, which
+  takes tens of milliseconds when its cache is cold."
+  (->> infos
+       (c.keep #(when (or (= nil ?layer) (= $.kCGWindowLayer ?layer))
+                  $.kCGWindowOwnerPID))
+       (c.distinct)
+       (c.keep hs.application.applicationForPID)))
+
 (fn screen-clip []
   (bounds (c.map #(: $ :fullFrame) (hs.screen.allScreens))))
 
@@ -516,19 +532,20 @@ M-RET hovers.
 
                  (visit win 0)))))
 
-(fn window-order []
-  "Window id -> position in the on-screen stacking order, front first."
-  (into {} (c.map-indexed (fn [i info] [info.kCGWindowNumber (+ i 1)])
-                          (or (hs.window.list true) []))))
+(fn window-order [infos]
+  "Window id -> position in the on-screen stacking order, front first, from
+  INFOS, `hs.window.list`'s for the windows on screen."
+  (into {} (c.map-indexed (fn [i info] [info.kCGWindowNumber (+ i 1)]) infos)))
 
-(fn window-roots [floating ?panels]
-  "Visible standard windows, front to back, each clipped to its screen and
+(fn window-roots [infos floating ?panels]
+  "Visible standard windows, front to back, of INFOS, `hs.window.list`'s for
+  the windows on screen, each clipped to its screen and
   occluded by the windows in front of it, including their resize margins,
   and by the FLOATING panel frames in front of it (a panel's window can lie
   behind, e.g. Steam's). A window in front of one of the ?PANELS roots
   occludes it in turn. A transparent overlay as large as the screen, such as
   Gogh's desktop avatar, only occludes what it draws."
-  (let [order (window-order)
+  (let [order (window-order infos)
         step (fn [{: roots : occluders &as acc} win]
                ;; A tooltip goes away as soon as the pointer moves to click.
                (if (or (>= (length roots) max-windows)
@@ -572,17 +589,18 @@ M-RET hovers.
                                           :window win})
                                  roots)
                       :occluders (c.concat occluders covers)})))]
-    (. (c.reduce step {:roots [] :occluders []} (ordered-windows true)) :roots)))
+    (. (c.reduce step {:roots [] :occluders []} (ordered-windows true infos))
+       :roots)))
 
-(fn panel-roots [clip]
+(fn panel-roots [infos clip]
   "Windows of agent (menu-bar-only) apps, which `hs.window.orderedWindows`
   leaves out, e.g. the Emoji & Symbols picker and Character Viewer, and
   system alerts such as a crash report. A popover can extend far past its
   anchor window, so each panel is clipped to the bounds of its window and
   popovers. Panels are taken front to back, each covered by those in front,
   as alerts pile up in the middle of the screen. Returns the roots and the
-  frames they cover."
-  (let [order (window-order)
+  frames they cover. INFOS is `hs.window.list`'s for the windows on screen."
+  (let [order (window-order infos)
         panel (fn [win]
                 (let [popovers (c.keep #(when (= (attr $ :AXRole) :AXPopover)
                                           (attr $ :AXFrame))
@@ -598,7 +616,7 @@ M-RET hovers.
                      : covered
                      : id
                      :rank (or (and id (. order id)) math.huge)})))
-        panels (->> (hs.application.runningApplications)
+        panels (->> (scan.window-owners infos)
                     (c.mapcat (fn [app]
                                 ;; Hammerspoon is an agent app too: skip our own overlays.
                                 (if (and (= (: app :kind) 0)
@@ -664,7 +682,9 @@ M-RET hovers.
                      (attr :AXMenuBar))
         ;; Each status item, as a root, or as a candidate where it shows once
         ;; its hidden bar does; app by app, each item read as it's found.
-        items (->> (hs.application.runningApplications)
+        ;; Off screen too: a hidden menu bar's items are.
+        items (->> (scan.window-owners (or (hs.window.list false) [])
+                                       status-layer)
                    ;; Background-only processes never own menu extras.
                    (c.filter #(>= (: $ :kind) 0))
                    (c.mapcat (fn [app]
@@ -768,8 +788,9 @@ M-RET hovers.
                 :web-pids {}}
         started (now)
         clip (screen-clip)
-        (panels floating) (panel-roots clip)
-        windows (window-roots floating panels)
+        infos (or (hs.window.list true) [])
+        (panels floating) (panel-roots infos clip)
+        windows (window-roots infos floating panels)
         ;; Each panel and window walked, with its possible scroll areas.
         scanned []
         ;; What the walk showed, for `scan.repick`: :roots, from the panels
@@ -2506,8 +2527,9 @@ them up from noise.)"
   (scan.short-timeouts true)
   (let [budget {:visited 0 :deadline (+ (now) time-budget-ns)}
         clip (screen-clip)
-        (panels floating) (panel-roots clip)
-        roots (c.concat panels (window-roots floating panels))
+        infos (or (hs.window.list true) [])
+        (panels floating) (panel-roots infos clip)
+        roots (c.concat panels (window-roots infos floating panels))
         scanned (c.map (fn [root]
                          (let [acc []]
                            (collect-tree root.element root acc budget

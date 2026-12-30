@@ -39,7 +39,7 @@
             (pcall #(element:attributeValue :AXWindows)))
           (let [slow? (or (not element)
                           (>= (- (hs.timer.absoluteTime) started)
-                              (* 0.9 probe-timeout 1e9)))]
+                              (* 0.9 probe-timeout 1000000000)))]
             (swap! unresponsive assoc pid
                    (when slow?
                      (let [wait (if skipped
@@ -59,12 +59,13 @@
             (app:visibleWindows)
             []))))
 
-(fn ordered-windows [?own?]
+(fn ordered-windows [?own? ?infos]
   "Visible windows, front to back, of the apps that respond. With ?OWN?,
   Hammerspoon's own standard windows too, such as the console, but not its
-  canvases; it has no Dock icon, so it is otherwise left out."
+  canvases; it has no Dock icon, so it is otherwise left out. ?INFOS is
+  `(hs.window.list true)`, if the caller has it already."
   (let [pids (distinct (keep #$1.kCGWindowOwnerPID
-                             (or (hs.window.list false) [])))
+                             (or ?infos (hs.window.list true) [])))
         by-id (reduce (fn [m win]
                         (assoc! m (or (win:id) -1) win))
                       {} (mapcat #(windows-of $1 ?own?) pids))]
