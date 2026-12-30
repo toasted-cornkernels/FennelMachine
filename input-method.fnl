@@ -2,42 +2,97 @@
 Input methods: Cmd-Shift-J for Japanese, -K for Korean and -E for U.S., and a
 source switched to on behalf of a holder, such as a minor mode for a site in a
 language, and switched back once it lets go.
+
+Selecting a source the usual way (TIS) changes the menu bar, but the focused
+app often keeps typing with the old one, or composes Hangul half-way (ㅎㅏ),
+until it is activated again. So bin/select-input-source.swift asks the app
+itself to switch, as the Input menu does; where it can't, or the helper isn't
+built, Hammerspoon is activated for a moment and the window focused back.
 "
 
 (require-macros :lib.clojure)
-(local {: atom : deref : reset!} (require :lib.core))
-(local minibuffer (require :lib.minibuffer))
+(local {: atom : deref : reset! : swap! : assoc : find-first : concat}
+       (require :lib.core))
 
-(local refocus-timer (atom nil))
+(local str (require :lib.string))
+(local minibuffer (require :lib.minibuffer))
+(local swift (require :lib.swift))
+
+(local log (hs.logger.new :input-method :info))
+
+(local with-helper
+       (swift.builder {:name :select-input-source
+                       :unavailable #(log.i "selecting sources with TIS:" $1)}))
+
+;; The running helper task, and the source a Cmd-Shift chord selects with TIS
+;; once it is let go.
+(local state (atom {:task nil :pending nil}))
 
 (fn refocus []
-  "Activate Hammerspoon and focus the frontmost window again, so its app takes
-  up the input source just selected: an app keeps typing with the old one, or
-  composes half-way, until it is activated again."
+  "Activate Hammerspoon and focus the frontmost window again, so that its app
+  takes up the source just selected with TIS."
   (let [me hs.processInfo.processID
         app (hs.application.frontmostApplication)
         win (hs.window.focusedWindow)]
     (when (and app (not= (: app :pid) me))
       (: (hs.application.applicationForPID me) :activate)
-      (reset! refocus-timer
-              (hs.timer.doAfter 0.03 #(if win (: win :focus) (: app :activate)))))
+      (if win (: win :focus) (: app :activate)))
     nil))
 
-(fn switch [select]
-  "Select an input source with SELECT, a function, and have the focused app
-  take it up."
-  (select)
-  (refocus)
+(fn on-reply [_ out]
+  (doseq [line (str.split (str.trim out) "\n")]
+         (when (= line :refocus) (refocus))
+         (when (line:find :^unknown) (log.w line)))
+  true)
+
+(fn helper-task [path]
+  "The running helper at PATH, started if need be."
+  (let [{: task} (deref state)]
+    (if (and task (task:isRunning)) task
+        (let [task (hs.task.new path #(log.w "select-input-source exited" $1)
+                                on-reply)]
+          (task:start)
+          (swap! state assoc :task task)
+          task))))
+
+(fn via-helper [id]
+  "Ask the helper to select the source ID; whether it was built to ask."
+  (let [asked (atom false)]
+    (with-helper (fn [path]
+                   (: (helper-task path) :setInput (.. id "\n"))
+                   (reset! asked true))
+      true)
+    (deref asked)))
+
+(fn via-tis [id]
+  (hs.keycodes.currentSourceID id)
+  (refocus))
+
+(fn select-source [id]
+  "Select the input source ID, e.g. com.apple.keylayout.US, so that the
+  focused app types with it."
+  (when (not (via-helper id)) (via-tis id))
   nil)
 
-;; The app takes up the new source only once the chord is let go.
-(hs.hotkey.bind [:cmd :shift] :j #(hs.keycodes.setMethod "ひらがな")
-                refocus)
+(fn source-id [pattern]
+  "The ID of the first enabled input source matching the Lua PATTERN."
+  (find-first #($1:find pattern)
+              (concat (hs.keycodes.methods true) (hs.keycodes.layouts true))))
 
-(hs.hotkey.bind [:cmd :shift] :k #(hs.keycodes.setMethod "2-Set Korean")
-                refocus)
+(fn bind-source [key pattern]
+  "Bind Cmd-Shift-KEY to the source matching PATTERN. The helper is asked on
+  the press, so the app has switched by the time the chord's keys go up; TIS
+  and the refocus wait for the release, as activating mid-chord doesn't take."
+  (hs.hotkey.bind [:cmd :shift] key
+                  #(swap! state assoc :pending
+                          (when-let [id (source-id pattern)]
+                                    (when (not (via-helper id)) id)))
+                  #(when-let [id (. (deref state) :pending)]
+                             (swap! state assoc :pending nil) (via-tis id))))
 
-(hs.hotkey.bind [:cmd :shift] :e #(hs.keycodes.setLayout :U.S.) refocus)
+(bind-source :j "[Hh]iragana")
+(bind-source :k "Korean%.2Set")
+(bind-source :e "keylayout%.US$")
 
 ;; Switching while the minibuffer reads keeps it reading, in the new language.
 (doseq [chord [:s-J :s-K :s-E]] (minibuffer.pass-through chord))
@@ -54,7 +109,7 @@ language, and switched back once it lets go.
         current (hs.keycodes.currentSourceID)]
     (reset! held {: holder : id :saved (or saved current)})
     (when (not= current id)
-      (switch #(hs.keycodes.currentSourceID id)))
+      (select-source id))
     nil))
 
 (fn release-source [holder]
@@ -65,7 +120,7 @@ language, and switched back once it lets go.
     (when (= state.holder holder)
       (reset! held {})
       (when (and saved (= (hs.keycodes.currentSourceID) id))
-        (switch #(hs.keycodes.currentSourceID saved))))
+        (select-source saved)))
     nil))
 
 {: hold-source : release-source}

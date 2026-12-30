@@ -222,6 +222,12 @@ prompt starts with =한=, =あ= or =ア= while it does, and =DEL= takes back the
 key of the syllable being typed. =Cmd-Shift-K=, =-J= and =-E= switch the source
 without closing the minibuffer.
 
+Everywhere else, =Cmd-Shift-K=, =-J= and =-E= ask the focused app's text input
+service to switch directly (=bin/select-input-source.swift=, built on first use;
+needs the Xcode command line tools), so the app takes the new source at once,
+without the split jamo a plain switch can cause. Without the helper they fall
+back to a switch plus a brief focus round-trip.
+
 The same strip doubles as the echo area: the global =alert= (used throughout this
 config) and the hints' messages show there for a few seconds, and are printed to
 the Hammerspoon console, which plays the part of =*Messages*=. While the
