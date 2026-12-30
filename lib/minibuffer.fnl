@@ -16,6 +16,12 @@ in any order, anywhere in a candidate.
   C-a C-e C-b C-f M-b M-f         move
   DEL C-d M-DEL C-w M-d C-k C-u   delete and kill
   C-y s-v                         yank the last kill / paste the clipboard
+
+The keys arrive here before any input method sees them, so with 2-Set Korean
+or a Japanese romaji source selected, the minibuffer composes Hangul or kana
+itself (`lib.input-compose`); DEL takes back the last key of the composition.
+Chords given to `pass-through`, such as the input method switches, go on to
+the system without ending the session.
 "
 
 (require-macros :lib.clojure)
@@ -45,6 +51,7 @@ in any order, anywhere in a candidate.
 
 (local str (require :lib.string))
 (local {: release} (require :lib.canvas))
+(local input-compose (require :lib.input-compose))
 
 (local max-rows 10)
 (local echo-seconds 3)
@@ -56,6 +63,9 @@ in any order, anywhere in a candidate.
 ;; The last completing-read, for `repeat`: its prompt, collection, opts, and
 ;; the input and selected text it ended with.
 (local last-read (atom nil))
+;; Chords that pass through to the system without ending the session.
+(local passing (atom {}))
+(local scheme-indicators {:hangul "한" :hiragana "あ" :katakana "ア"})
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Drawing
@@ -304,11 +314,15 @@ in any order, anywhere in a candidate.
                                             (tostring text)))
                                  nil))))
         flash (. (deref session) :flash)
+        indicator (. scheme-indicators
+                     (input-compose.scheme (hs.keycodes.currentSourceID)))
         after (input:sub (+ point 1))
         cursor-end (next-char input point)
         under (if (= point (length input)) " "
                   (input:sub (+ point 1) cursor-end))]
-    (.. (styled count palette.dim) (styled prompt palette.prefix)
+    (.. (styled count palette.dim)
+        (if indicator (styled (.. indicator " ") palette.key)
+            (styled "" palette.fg)) (styled prompt palette.prefix)
         (styled (input:sub 1 point) palette.fg)
         (styled under palette.bg palette.key)
         (styled (if (= point (length input))
@@ -393,6 +407,31 @@ in any order, anywhere in a candidate.
       (set-input (.. (input:sub 1 from) (input:sub (+ to 1))) from))))
 
 (fn move [point] (swap! session assoc :point point))
+
+(fn set-run [{: start : text : scheme} keys final?]
+  "Show what SCHEME makes of the typed KEYS in place of the composition run's
+  TEXT at START, ending the run if FINAL? or KEYS is empty."
+  (let [{: input} (deref session)
+        composed (if (= keys "") ""
+                     (input-compose.compose scheme keys final?))]
+    (set-input (.. (input:sub 1 start) composed
+                   (input:sub (+ start (length text) 1)))
+               (+ start (length composed)))
+    (swap! session assoc :run
+           (when (and (not final?) (not= keys ""))
+             {: start :text composed : keys : scheme}))))
+
+(fn compose-key [scheme chars]
+  "Add CHARS to the composition run, starting one at point."
+  (let [{: point : run} (deref session)
+        run (or run {:start point :text "" :keys "" : scheme})]
+    (set-run run (.. run.keys chars))))
+
+(fn compose-back [{: run}]
+  (set-run run (run.keys:sub 1 -2)))
+
+(fn end-run []
+  (when-let [run (. (deref session) :run)] (set-run run run.keys true)))
 
 (fn next-candidate [{: selected}] (select (+ selected 1)))
 (fn previous-candidate [{: selected}] (select (- selected 1)))
@@ -482,7 +521,21 @@ in any order, anywhere in a candidate.
                           hs.eventtap.event.properties.keyboardEventAutorepeat))
         desc (and key (emacs-key (mods-of flags) key))
         command (. commands desc)
-        {: actions : keys} (deref session)
+        scheme (when (not (or flags.cmd flags.ctrl flags.alt))
+                 (input-compose.scheme (hs.keycodes.currentSourceID)))
+        ;; The key as typed on U.S. QWERTY, which the schemes are laid out on:
+        ;; under an input method, CHARS may already be its translation.
+        typed (when (and scheme key (= (length key) 1))
+                (if (not flags.shift) key
+                    (key:find "^%a$") (key:upper)
+                    nil))
+        compose? (input-compose.composes? scheme typed)
+        run (. (deref session) :run)
+        _ (when (and run
+                     (not (and (= scheme run.scheme)
+                               (or compose? (= desc :DEL)))))
+            (end-run))
+        {: actions : keys : run} (deref session)
         action (and desc actions (. actions desc))
         key-fn (and desc keys (if (= (type keys) :function)
                                   #(keys desc chars)
@@ -491,18 +544,29 @@ in any order, anywhere in a candidate.
                  (run-action action) true)
         ;; A session key that declines (returns false) gets the usual meaning.
         (and key-fn (key-fn)) (do
-                               (render) true)
-        (and flags.cmd (= key :v)) (do
-                                    (insert (or (hs.pasteboard.getContents) ""))
-                                    (render)
-                                    true)
-        (or (= key :return) (= key :padenter))
+                               (end-run)
+                               (render)
+                               true) compose?
+        (do
+          (compose-key scheme typed)
+          (render) true) (and run (= desc :DEL))
+        (do
+          (compose-back (deref session))
+          (render) true) (and flags.cmd (= key :v))
+        (do
+          (insert (or (hs.pasteboard.getContents) ""))
+          (render)
+          true) (or (= key :return) (= key :padenter))
         (do
           (accept flags) true)
         ;; C-m is RET, as in Emacs, so it's not a C-RET.
         (= desc :C-m) (do
                        (accept (dissoc flags :ctrl))
-                       true)
+                       true) (. (deref passing) desc)
+        (do
+          ;; Once the system has handled it, e.g. switched the input source.
+          (hs.timer.doAfter 0.1 #(when (deref session) (render)))
+          false)
         ;; Other Cmd shortcuts belong to the system, e.g. Cmd-Tab.
         flags.cmd (do
                    (cancel) false)
@@ -640,6 +704,12 @@ in any order, anywhere in a candidate.
                       (select (inc i)))
             (render)) (message "No earlier minibuffer session")))
 
+(fn pass-through [desc]
+  "Let the chord DESC, e.g. s-K, go on to the system while the minibuffer reads,
+  without ending the session, as for a hotkey that switches the input method."
+  (swap! passing assoc desc true)
+  nil)
+
 (fn clear-history []
   "Forget the last session, so `repeat` can't bring back its input."
   (reset! last-read nil))
@@ -651,11 +721,13 @@ in any order, anywhere in a candidate.
           "Clear the echo area unless the minibuffer is reading."
           (when (not (deref session)) (hide)))
  : completing-read
+ : pass-through
  : repeat
  : max-chars
  :set-input (fn [input]
               "Replace the input of the active `completing-read`."
               (when (deref session)
+                (swap! session dissoc :run)
                 (set-input input (length input))
                 (render)))
  : set-collection

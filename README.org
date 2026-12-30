@@ -215,6 +215,13 @@ selection is highlighted.
 | =C-k= =C-u= =C-y=, =s-v=            | kill line, yank (or paste the clipboard)   |
 | =C-g=, =ESC=                        | quit                                       |
 
+The minibuffer reads keys before any input method sees them, so it composes
+text itself: with 2-Set Korean selected it types Hangul, with macSKK (or another
+Japanese romaji source) hiragana or katakana, without kanji conversion. The
+prompt starts with =한=, =あ= or =ア= while it does, and =DEL= takes back the last
+key of the syllable being typed. =Cmd-Shift-K=, =-J= and =-E= switch the source
+without closing the minibuffer.
+
 The same strip doubles as the echo area: the global =alert= (used throughout this
 config) and the hints' messages show there for a few seconds, and are printed to
 the Hammerspoon console, which plays the part of =*Messages*=. While the

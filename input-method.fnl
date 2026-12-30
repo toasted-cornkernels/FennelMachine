@@ -4,7 +4,9 @@ source switched to on behalf of a holder, such as a minor mode for a site in a
 language, and switched back once it lets go.
 "
 
+(require-macros :lib.clojure)
 (local {: atom : deref : reset!} (require :lib.core))
+(local minibuffer (require :lib.minibuffer))
 
 (hs.hotkey.bind [:cmd :shift] :j
                 (fn []
@@ -19,6 +21,9 @@ language, and switched back once it lets go.
 (hs.hotkey.bind [:cmd :shift] :e
                 (fn []
                   (hs.keycodes.setLayout :U.S.)) nil nil)
+
+;; Switching while the minibuffer reads keeps it reading, in the new language.
+(doseq [chord [:s-J :s-K :s-E]] (minibuffer.pass-through chord))
 
 ;; The holder that switched the source, the source it switched to, and the one
 ;; it switched from; one holder at a time, the latest.
