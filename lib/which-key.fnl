@@ -247,7 +247,11 @@ echo line such as `SPC w-` underneath.
      : label}))
 
 (fn hide []
-  (when-let [c (deref canvas)] (c:hide))
+  "Hide the panel and the modeline. The canvas is deleted, not kept: a
+  long-lived canvas can be dropped by the window server (e.g. across sleep)
+  while still reporting itself as showing, so each menu gets a fresh one."
+  (when-let [c (deref canvas)] (c:delete))
+  (reset! canvas nil)
   (modeline.hide))
 
 (fn show [menu history]

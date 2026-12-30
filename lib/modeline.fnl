@@ -319,7 +319,7 @@
     (refresh-global-modes)))
 
 (fn show [menu-frame]
-  "Show the modeline above MENU-FRAME using its existing canvas."
+  "Show the modeline above MENU-FRAME."
   (let [previous (deref state)]
     (when previous.enabled
       (reset! state (assoc previous :visible true :frame
@@ -338,14 +338,16 @@
     nil))
 
 (fn hide []
-  "Hide the modeline while retaining its canvas and idle update services."
+  "Hide the modeline, keeping its idle update services. Its canvas is deleted
+  so the next `show` draws on a fresh one, as which-key's panel does."
   (let [previous (deref state)]
     (when previous.visible
       (when previous.timer (previous.timer:stop))
       (when previous.system-timer (previous.system-timer:stop))
       (when previous.watcher (previous.watcher:stop)))
-    (when previous.canvas (previous.canvas:hide))
-    (reset! state (assoc previous :visible false :frame nil)))
+    (when previous.canvas (previous.canvas:delete))
+    (reset! state (assoc previous :visible false :frame nil :canvas nil :last
+                         nil)))
   nil)
 
 (fn dispose []
