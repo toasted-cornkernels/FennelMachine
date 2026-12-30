@@ -1701,16 +1701,21 @@ M-RET hovers.
   (when-let [state (c.deref session)]
             (when state.voice
               ((. (require :voice) :cancel-hearing)))
-            (: state.tap :stop)
-            (when state.scroller
-              (: state.scroller :stop))
-            (when state.rescanner
-              (: state.rescanner :stop))
-            (when state.follower
-              (: state.follower :stop))
-            (when state.guard
-              (: state.guard :stop))
-            (doseq [{: canvas} state.canvases] (: canvas :delete))
+            (doseq [{: canvas} state.canvases]
+                   ((. (require :lib.canvas) :release) canvas))
+            ;; Hammerspoon keeps a timer's or tap's callback until the timer
+            ;; itself is collected, and these callbacks close over the
+            ;; session: unless the session lets go of them, the cycle keeps it
+            ;; alive, full-screen canvases and all.
+            (doseq [k
+                    [:tap
+                     :guard
+                     :restack
+                     :rescanner
+                     :scroller
+                     :follower
+                     :revealer]]
+                   (when-let [v (. state k)] (: v :stop) (tset state k nil)))
             (c.reset! session nil) nil))
 
 (fn label! [candidates]
@@ -2119,7 +2124,8 @@ them up from noise.)"
 
 (fn hide-search-overlay []
   (when-let [canvases (c.deref search-canvases)]
-            (doseq [{: canvas} canvases] (: canvas :delete))
+            (doseq [{: canvas} canvases]
+                   ((. (require :lib.canvas) :release) canvas))
             (c.reset! search-canvases nil)))
 
 (local max-outlines 200)

@@ -35,6 +35,7 @@ segmented ones with a hanging indent under their second segment.
         : some?} (require :lib.core))
 
 (local str (require :lib.string))
+(local {: release} (require :lib.canvas))
 
 ;; Faces name palette roles, read as drawn so a theme switch shows at once.
 (local faces {:fg :fg :heading :prefix :key :key :dim :dim})
@@ -227,7 +228,7 @@ segmented ones with a hanging indent under their second segment.
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
 (fn close []
-  (when-let [{: tap : canvas} (deref hud)] (: tap :stop) (: canvas :delete)
+  (when-let [{: tap : canvas} (deref hud)] (: tap :stop) (release canvas)
             (reset! hud nil)))
 
 (fn scroll-to [top]

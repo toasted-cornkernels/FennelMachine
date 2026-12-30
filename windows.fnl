@@ -34,6 +34,7 @@
 (local minibuffer (require :lib.minibuffer))
 (local {: ordered-windows} (require :lib.ordered-windows))
 (local canvas (require :hs.canvas))
+(local {: release} (require :lib.canvas))
 
 ;; Target ===========================================
 ;; ==================================================
@@ -701,7 +702,7 @@
 (fn hide-display-numbers []
   "Hides big numbers at the corner of each screen that are used for
    guidance in multi-monitor setups."
-  (doseq [c (deref screen-number-canvases)] (: c :delete 0.4))
+  (doseq [c (deref screen-number-canvases)] (release c 0.4))
   (reset! screen-number-canvases []))
 
 (fn monitor-item [screen i]

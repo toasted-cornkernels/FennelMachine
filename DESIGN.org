@@ -236,6 +236,12 @@ Everything is drawn with =hs.canvas= to look like Emacs:
   and compact system status fields.
 - =lib.help=: a =less=-like viewer for long text, such as the describe
   commands' output.
+- =lib.canvas=: =release= deletes a canvas. A deleted canvas keeps its window,
+  and the window's backing store, until Lua collects the userdata, and Lua
+  sees no memory pressure from such a small object. So =release= runs a full
+  collection a second after the last release. Overlays get a fresh canvas each
+  time they open: a long-lived one can be dropped by the window server, e.g.
+  across sleep, while still reporting itself as showing.
 - =lib.theme=: one shared =palette= that all of the above read when they draw.
   Switching themes updates the palette in place, so whatever draws next uses
   the new colours. This is a deliberate exception to "state lives in atoms":

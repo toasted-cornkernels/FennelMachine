@@ -43,6 +43,7 @@ in any order, anywhere in a candidate.
         : some?} (require :lib.core))
 
 (local str (require :lib.string))
+(local {: release} (require :lib.canvas))
 
 (local max-rows 10)
 (local echo-seconds 3)
@@ -86,7 +87,7 @@ in any order, anywhere in a candidate.
 
 (fn hide []
   (when-let [timer (deref echo-timer)] (: timer :stop) (reset! echo-timer nil))
-  (when-let [c (deref canvas)] (: c :delete) (reset! canvas nil)))
+  (when-let [c (deref canvas)] (release c) (reset! canvas nil)))
 
 (fn draw [lines selected-line]
   "Show LINES, each {:left styled-text :right styled-text? :bg colour?}, in a full-width

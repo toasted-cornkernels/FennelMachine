@@ -3,6 +3,7 @@
 
 (require-macros :lib.clojure)
 (local {: palette : font-name} (require :lib.which-key))
+(local {: release} (require :lib.canvas))
 (local {: find-first
         : some
         : some?
@@ -203,7 +204,7 @@ fi
   (let [{: refresh-timer : hide-timer : canvas} (deref hud)]
     (when refresh-timer (: refresh-timer :stop))
     (when hide-timer (: hide-timer :stop))
-    (when canvas (: canvas :delete)))
+    (release canvas))
   (swap! hud dissoc :canvas :refresh-timer :hide-timer)
   nil)
 

@@ -25,6 +25,7 @@ on screen, numbered left to right like winum.
 (local minibuffer (require :lib.minibuffer))
 (local {: palette : font-name} (require :lib.which-key))
 (local {: ordered-windows} (require :lib.ordered-windows))
+(local {: release} (require :lib.canvas))
 
 (local label-chars :asdfghjkl)
 (local label-size 64)
@@ -34,7 +35,7 @@ on screen, numbered left to right like winum.
 
 (fn hide []
   (when-let [s (deref state)] (when s.tap (s.tap:stop))
-            (doseq [item s.items] (item.canvas:delete)) (reset! state nil)))
+            (doseq [item s.items] (release item.canvas)) (reset! state nil)))
 
 (fn label-canvas [win label]
   (let [frame (win:frame)

@@ -13,6 +13,7 @@
 (local theme (require :lib.theme))
 (local palette theme.palette)
 (local str (require :lib.string))
+(local {: release} (require :lib.canvas))
 
 (local height 35)
 (local frame-border 15)
@@ -345,7 +346,7 @@
       (when previous.timer (previous.timer:stop))
       (when previous.system-timer (previous.system-timer:stop))
       (when previous.watcher (previous.watcher:stop)))
-    (when previous.canvas (previous.canvas:delete))
+    (release previous.canvas)
     (reset! state (assoc previous :visible false :frame nil :canvas nil :last
                          nil)))
   nil)
@@ -356,7 +357,7 @@
     (when system-timer (system-timer:stop))
     (when watcher (watcher:stop))
     (when bluetooth-task (bluetooth-task:terminate))
-    (when canvas (canvas:delete))
+    (release canvas)
     (reset! state {:enabled false
                    :visible false
                    :canvas nil

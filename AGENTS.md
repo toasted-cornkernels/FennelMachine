@@ -107,6 +107,13 @@ The building blocks:
     once at load, `(local f (let [helper …] (fn f […] …)))`, or use `#(…)`.
   - Fennel's `icollect`/`accumulate` are acceptable in measured hot paths only.
 
+- **Canvases, timers and taps.** Delete canvases with `lib.canvas`'s `release`,
+  not `canvas:delete`, so their windows are freed. A timer or eventtap keeps
+  its callback until the timer itself is collected, so a callback that closes
+  over the table holding that timer keeps the table alive forever, even after
+  `stop`. When you dispose of such a table, stop its timers and drop them from
+  it.
+
 ## Formatting
 
 All final code must be formatted with `fnlfmt` (`fnlfmt --fix FILE`, or

@@ -6,6 +6,7 @@ reading from a distance. Any key or click dismisses it.
 (require-macros :lib.clojure)
 (local {: palette} (require :lib.which-key))
 (local {: atom : deref : reset! : some?} (require :lib.core))
+(local {: release} (require :lib.canvas))
 
 (local font "Helvetica Neue")
 (local max-size 180)
@@ -16,7 +17,7 @@ reading from a distance. Any key or click dismisses it.
 
 (fn hide []
   (when-let [t (deref tap)] (: t :stop) (reset! tap nil))
-  (when-let [c (deref canvas)] (: c :delete) (reset! canvas nil)))
+  (when-let [c (deref canvas)] (release c) (reset! canvas nil)))
 
 (fn fitting-size [text max-w max-h]
   (loop [size max-size] (if (and (> size min-size)

@@ -21,6 +21,7 @@
         : concat} (require :lib.core))
 
 (local {: palette : font-name} (require :lib.which-key))
+(local {: release} (require :lib.canvas))
 
 (local width 420)
 (local base-height 76)
@@ -96,7 +97,7 @@ half of listening: macOS withholding it, or a muted input."
                    (if (and (> from 1) (< units live-units))
                        (recur (- from 1)
                               (+ units
-                                 (if (>= (. chars (- from 1) 1) 0x1100)
+                                 (if (>= (. chars (- from 1) 1) 4352)
                                      2
                                      1)))
                        from))]
@@ -114,7 +115,7 @@ half of listening: macOS withholding it, or a muted input."
   "Hide the recording HUD."
   (let [{: timer : canvas} (deref hud)]
     (when timer (timer:stop))
-    (when canvas (canvas:delete))
+    (release canvas)
     (swap! hud dissoc :timer :canvas)
     nil))
 
