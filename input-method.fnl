@@ -8,19 +8,36 @@ language, and switched back once it lets go.
 (local {: atom : deref : reset!} (require :lib.core))
 (local minibuffer (require :lib.minibuffer))
 
-(hs.hotkey.bind [:cmd :shift] :j
-                (fn []
-                  (hs.keycodes.setMethod "ひらがな")) nil
-                nil)
+(local refocus-timer (atom nil))
 
-(hs.hotkey.bind [:cmd :shift] :k
-                (fn []
-                  (hs.keycodes.setMethod "2-Set Korean")) nil
-                nil)
+(fn refocus []
+  "Activate Hammerspoon and focus the frontmost window again, so its app takes
+  up the input source just selected: an app keeps typing with the old one, or
+  composes half-way, until it is activated again."
+  (let [me hs.processInfo.processID
+        app (hs.application.frontmostApplication)
+        win (hs.window.focusedWindow)]
+    (when (and app (not= (: app :pid) me))
+      (: (hs.application.applicationForPID me) :activate)
+      (reset! refocus-timer
+              (hs.timer.doAfter 0.03 #(if win (: win :focus) (: app :activate)))))
+    nil))
 
-(hs.hotkey.bind [:cmd :shift] :e
-                (fn []
-                  (hs.keycodes.setLayout :U.S.)) nil nil)
+(fn switch [select]
+  "Select an input source with SELECT, a function, and have the focused app
+  take it up."
+  (select)
+  (refocus)
+  nil)
+
+;; The app takes up the new source only once the chord is let go.
+(hs.hotkey.bind [:cmd :shift] :j #(hs.keycodes.setMethod "ひらがな")
+                refocus)
+
+(hs.hotkey.bind [:cmd :shift] :k #(hs.keycodes.setMethod "2-Set Korean")
+                refocus)
+
+(hs.hotkey.bind [:cmd :shift] :e #(hs.keycodes.setLayout :U.S.) refocus)
 
 ;; Switching while the minibuffer reads keeps it reading, in the new language.
 (doseq [chord [:s-J :s-K :s-E]] (minibuffer.pass-through chord))
@@ -37,7 +54,7 @@ language, and switched back once it lets go.
         current (hs.keycodes.currentSourceID)]
     (reset! held {: holder : id :saved (or saved current)})
     (when (not= current id)
-      (hs.keycodes.currentSourceID id))
+      (switch #(hs.keycodes.currentSourceID id)))
     nil))
 
 (fn release-source [holder]
@@ -48,7 +65,7 @@ language, and switched back once it lets go.
     (when (= state.holder holder)
       (reset! held {})
       (when (and saved (= (hs.keycodes.currentSourceID) id))
-        (hs.keycodes.currentSourceID saved)))
+        (switch #(hs.keycodes.currentSourceID saved))))
     nil))
 
 {: hold-source : release-source}
