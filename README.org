@@ -208,7 +208,7 @@ selection is highlighted.
 |-------------------------------------+--------------------------------------------|
 | =C-n= =C-p=, =TAB= =S-TAB=, arrows  | next / previous candidate                  |
 | =C-v= =M-v=                         | a page down / up                           |
-| =RET=                               | click, choose the menu item, focus window  |
+| =RET=, =C-m=                        | click, choose the menu item, focus window  |
 | =S-RET= =s-RET= =C-RET= =M-RET=     | right click, Cmd-click, double click, move |
 | =C-a= =C-e= =C-b= =C-f= =M-b= =M-f= | move point                                 |
 | =DEL= =C-d= =M-DEL= =C-w= =M-d=     | delete / kill backward and forward         |

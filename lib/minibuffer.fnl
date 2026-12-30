@@ -11,7 +11,7 @@ in any order, anywhere in a candidate.
 
   C-n C-p TAB S-TAB <down> <up>   select the next/previous candidate
   C-v M-v                         scroll the candidates by a page
-  RET                             accept (modifiers are passed on)
+  RET C-m                         accept (RET passes its modifiers on)
   C-g ESC                         quit
   C-a C-e C-b C-f M-b M-f         move
   DEL C-d M-DEL C-w M-d C-k C-u   delete and kill
@@ -33,6 +33,7 @@ in any order, anywhere in a candidate.
         : reset!
         : swap!
         : assoc
+        : dissoc
         : map
         : filter
         : concat
@@ -498,6 +499,10 @@ in any order, anywhere in a candidate.
         (or (= key :return) (= key :padenter))
         (do
           (accept flags) true)
+        ;; C-m is RET, as in Emacs, so it's not a C-RET.
+        (= desc :C-m) (do
+                       (accept (dissoc flags :ctrl))
+                       true)
         ;; Other Cmd shortcuts belong to the system, e.g. Cmd-Tab.
         flags.cmd (do
                    (cancel) false)
