@@ -659,9 +659,9 @@
         {:mods [:ctrl :alt] :key :space :action "hints:search"}
         {:mods [:cmd :ctrl] :key :delete :action (activate :Brave)}
         {:mods [:cmd :ctrl] :key :o :action "emacs:edit-with-emacs"}
-        ;; Same chord as voice-dictate (C-s-l) in Emacs, which
+        ;; Same chord as voice-dictate (C-s-m) in Emacs, which
         ;; it hands over to there.
-        {:mods [:cmd :ctrl] :key :l :action "voice:dictate"}])
+        {:mods [:cmd :ctrl] :key :m :action "voice:dictate"}])
 
 ;; App Specific Config ==============================
 ;; ==================================================

@@ -9,7 +9,7 @@ audio-input entitlement. So Hammerspoon records and Emacs drives it over hs.ipc:
   hs -c 'return require(\"voice\").stop()'   -- path of the finished WAV
 
 Emacs transcribes its own recordings; the global client here (`dictate', on
-Ctrl-Cmd-L) transcribes and pastes into whatever app is in front, handing
+Ctrl-Cmd-M) transcribes and pastes into whatever app is in front, handing
 over to Emacs's voice-dictate when Emacs is. Both go through the same learned
 corrections (`correct', `remember'), kept in ~/.local/share/voice/, and
 dictation carries out spoken markers (\"new line\", \"question mark\",
